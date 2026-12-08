@@ -1,0 +1,27 @@
+{
+  "name": "keystow",
+  "version": "0.0.0",
+  "description": "Developer secrets on macOS: layered Keychain storage, per-repository injection into the commands you launch, and a Touch ID tier for the keys that matter most.",
+  "author": "craftsamo",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/craftsamo/keystow.git"
+  },
+  "homepage": "https://github.com/craftsamo/keystow#readme",
+  "bugs": "https://github.com/craftsamo/keystow/issues",
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "node -e \"const fs=require('fs'),{execFileSync}=require('child_process');if(fs.existsSync('.git')){if(fs.existsSync('node_modules/husky'))execFileSync('husky',{stdio:'inherit'});if(fs.existsSync('node_modules/@craftsamo/repo-kit'))execFileSync('repo-kit',['agents','sync'],{stdio:'inherit'})}\""
+  },
+  "devDependencies": {
+    "@craftsamo/repo-kit": "^1.4.0",
+    "husky": "^9.1.7",
+    "prettier": "3.9.10"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@11.5.3"
+}
