@@ -1,6 +1,6 @@
 # Startup measurements
 
-These programs measure how long a process takes to start, for choosing keystow's implementation language and the form its binary ships in. None of them calls the Keychain: the calls in them sit behind a condition that is false when they are timed.
+These programs measure how long a process takes to start, for choosing keystow's implementation language and the form its binary ships in. Their results, and the decision they support, are in [decision 0001](../../docs/decisions/0001-language-and-binary-form.md). None of them calls the Keychain: the calls in them sit behind a condition that is false when they are timed.
 
 | Program                   | What it measures                                                                                  |
 | ------------------------- | ------------------------------------------------------------------------------------------------- |
