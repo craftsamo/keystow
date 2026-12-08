@@ -2,8 +2,8 @@
 
 keystow is a developer secrets manager for macOS: it keeps secrets in the Keychain in project, repository and stage
 layers, injects a repository's secrets into the commands launched in it, and keeps high-value secrets behind Touch ID.
-The design is settled in #2 and recorded in `docs/design.md` once it lands; until then the repository holds only its
-tooling.
+The plan is tracked in #8. Each design decision is settled in its own issue and recorded under `docs/decisions/` before
+the code that rests on it is written; the programs behind a record's measurements live under `research/`.
 
 ## Rules
 
