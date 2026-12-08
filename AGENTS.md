@@ -1,0 +1,19 @@
+# AGENTS
+
+keystow is a developer secrets manager for macOS: it keeps secrets in the Keychain in project, repository and stage
+layers, injects a repository's secrets into the commands launched in it, and keeps high-value secrets behind Touch ID.
+The design is settled in #2 and recorded in `docs/design.md` once it lands; until then the repository holds only its
+tooling.
+
+## Rules
+
+- Never print, log, commit or pass on a command line a secret value, in code, tests, fixtures or examples.
+- Tests use throwaway keychains they create and remove themselves, and never read or write the user's own.
+- Nothing about one machine is built in: no personal paths, project names or lists of wrapped commands. What differs
+  between users is configuration with a neutral default.
+- Commits and pull requests follow [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Commands
+
+- `pnpm install` (also installs the commit hook and syncs the shared agents)
+- `pnpm run format` / `pnpm run format:check`
