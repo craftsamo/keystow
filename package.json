@@ -1,7 +1,7 @@
 {
   "name": "keystow",
   "version": "0.0.0",
-  "description": "Developer secrets on macOS: layered Keychain storage, per-repository injection into the commands you launch, and a Touch ID tier for the keys that matter most.",
+  "description": "Developer secrets on macOS: a keychain of keystow's own, declared secrets injected into the commands you launch, and a Touch ID tier for the keys that matter most.",
   "author": "craftsamo",
   "private": true,
   "repository": {
