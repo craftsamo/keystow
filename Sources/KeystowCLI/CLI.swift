@@ -48,6 +48,6 @@ struct Root: ParsableCommand {
     commandName: "keystow",
     abstract: "Keep developer secrets in a keychain of keystow's own.",
     version: Keystow.version,
-    subcommands: [SetCommand.self, GetCommand.self]
+    subcommands: [SetCommand.self, EditCommand.self, RmCommand.self, GetCommand.self]
   )
 }
