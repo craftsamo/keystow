@@ -11,6 +11,9 @@ public struct Context: Sendable {
   /// Whether standard output is a terminal.
   public var outputIsTerminal: Bool
 
+  /// The store's path, which `check` reports even when the store cannot be opened.
+  public var storePath: String
+
   /// Opens the store; nothing is opened until a command calls it.
   public var makeStore: @Sendable () throws -> Store
 
@@ -19,12 +22,14 @@ public struct Context: Sendable {
 
   public init(
     streams: any Streams, environment: [String: String], input: any InputSource, outputIsTerminal: Bool,
-    makeStore: @escaping @Sendable () throws -> Store, openURL: @escaping @Sendable (String) throws -> Void
+    storePath: String, makeStore: @escaping @Sendable () throws -> Store,
+    openURL: @escaping @Sendable (String) throws -> Void
   ) {
     self.streams = streams
     self.environment = environment
     self.input = input
     self.outputIsTerminal = outputIsTerminal
+    self.storePath = storePath
     self.makeStore = makeStore
     self.openURL = openURL
   }
@@ -49,7 +54,7 @@ public struct Context: Sendable {
   public static func standard() -> Context {
     Context(
       streams: StandardStreams(), environment: ProcessInfo.processInfo.environment, input: StandardInput(),
-      outputIsTerminal: isatty(STDOUT_FILENO) == 1,
+      outputIsTerminal: isatty(STDOUT_FILENO) == 1, storePath: defaultStorePath,
       makeStore: { try Store(path: defaultStorePath, keeper: try SecurityToolPasswordKeeper.login()) },
       openURL: openInBrowser)
   }

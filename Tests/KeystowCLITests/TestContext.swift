@@ -60,17 +60,19 @@ struct Run {
   let error: String
 }
 
-/// Runs `arguments` with `testStore` as the store, and the input, environment and terminal a test gives.
+/// Runs `arguments` with `testStore` as the store, and the input, environment and terminal a test gives. A `keeper`
+/// given in place of the store's own stands for a login keychain that no longer keeps the store's password.
 func run(
-  _ arguments: [String], store testStore: TestStore? = nil, input: FakeInput = FakeInput(),
-  environment: [String: String] = [:], outputIsTerminal: Bool = false, openings: StoreOpenings = StoreOpenings(),
-  opened: OpenedURLs = OpenedURLs()
+  _ arguments: [String], store testStore: TestStore? = nil, keeper otherKeeper: SecurityToolPasswordKeeper? = nil,
+  input: FakeInput = FakeInput(), environment: [String: String] = [:], outputIsTerminal: Bool = false,
+  openings: StoreOpenings = StoreOpenings(), opened: OpenedURLs = OpenedURLs()
 ) -> Run {
   let streams = CapturedStreams()
   let path = testStore?.path
-  let keeper = testStore?.keeper
+  let keeper = otherKeeper ?? testStore?.keeper
   let context = Context(
     streams: streams, environment: environment, input: input, outputIsTerminal: outputIsTerminal,
+    storePath: path ?? "/nonexistent/keystow.keychain-db",
     makeStore: {
       openings.record()
       guard let path, let keeper else { throw KeystowError.storeUnavailable(reason: "the test gave no store") }

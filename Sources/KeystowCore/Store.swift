@@ -39,6 +39,17 @@ public final class Store {
   /// Whether the store's file exists.
   public var exists: Bool { FileManager.default.fileExists(atPath: path) }
 
+  /// Throws when the store's file is missing while its password is still kept, as when the file was moved away. Such
+  /// a store is unavailable rather than absent, and it is not made again: the file may come back from a backup, and
+  /// only the kept password unlocks it.
+  public func checkItsFileIsNotLost() throws {
+    guard try exists || keeper.password(for: path) == nil else {
+      throw KeystowError.storeUnavailable(
+        reason: "its file is missing while its password is kept; restore the file, or forget the password to start anew"
+      )
+    }
+  }
+
   // MARK: Reading
 
   /// Every item, sorted by name and read in one call; none when the store does not exist yet.
@@ -273,17 +284,11 @@ public final class Store {
   }
 
   /// The open keychain, created first when the store does not exist yet: a random password that the keeper keeps and
-  /// that is read back, and no automatic lock.
-  ///
-  /// A store whose file is missing while its password is still kept is not created again: the file may come back
-  /// from a backup, and only the kept password unlocks it.
+  /// that is read back, and no automatic lock. A store that lost its file is not created again
+  /// (``checkItsFileIsNotLost()``).
   private func keychainCreatingIt() throws -> SecKeychain {
     if let keychain = try keychain() { return keychain }
-    guard try keeper.password(for: path) == nil else {
-      throw KeystowError.storeUnavailable(
-        reason: "its file is missing while its password is kept; restore the file, or forget the password to start anew"
-      )
-    }
+    try checkItsFileIsNotLost()
     let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
     try? FileManager.default.createDirectory(
       at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

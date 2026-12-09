@@ -49,8 +49,8 @@ struct Root: ParsableCommand {
     abstract: "Keep developer secrets in a keychain of keystow's own.",
     version: Keystow.version,
     subcommands: [
-      LsCommand.self, ShowCommand.self, OpenCommand.self, SetCommand.self, EditCommand.self, MvCommand.self,
-      RmCommand.self, GetCommand.self,
+      LsCommand.self, ShowCommand.self, CheckCommand.self, OpenCommand.self, SetCommand.self, EditCommand.self,
+      MvCommand.self, RmCommand.self, GetCommand.self,
     ]
   )
 }

@@ -45,6 +45,16 @@ import Testing
     }
   }
 
+  @Test func tellsAStoreThatLostItsFileFromOneNotMadeYet() throws {
+    try withTestStore { testStore in
+      try testStore.open().checkItsFileIsNotLost()
+      try testStore.open().add(name, value: value, document: document)
+      try testStore.open().checkItsFileIsNotLost()
+      testStore.removeFile()
+      expectExitCode(7) { try testStore.open().checkItsFileIsNotLost() }
+    }
+  }
+
   @Test func readsBackAnItemItStored() throws {
     try withTestStore { testStore in
       try testStore.open().add(name, value: value, document: document)
