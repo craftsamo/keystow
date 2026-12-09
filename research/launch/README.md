@@ -1,0 +1,25 @@
+# Launch measurements
+
+`launch.swift` is a prototype of the path a launch takes, measured for [decision 0004](../../docs/decisions/0004-injection.md). Started through a link named after a wrapped command, it reads the configuration and the repository's declaration, checks that the declaration is allowed, reads the declared items from the store, and replaces itself with the real command found further down `PATH`. It leaves out what adds no Keychain call: variants, `required`, `KEYSTOW_NO_REVEAL` and the checks on a declaration's keys.
+
+It works only in a throwaway directory that `run.zsh` creates: the configuration, the data directory and the store must lie in a `keystow-launch.*` directory, or it refuses to run. `fixture.swift` makes the throwaway store, with twenty items that may reach a launch, one whose exposure keeps it from launches and 300 items in other folders, and records declarations as allowed, as `keystow allow` would. A Keychain call that would ask the user fails instead of showing a dialog, and no value is printed. The real command `check` reports only how many variables reached it.
+
+| Case        | What the launch does                                                                                                |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| `true`      | `/usr/bin/true` started directly, for comparison                                                                    |
+| `nothing`   | A wrapped `true` in a repository with no declaration: it reads the configuration and the `.env` names, and no store |
+| `one`       | The same in a repository whose allowed declaration maps one variable to an item                                     |
+| `twenty`    | Twenty variables mapped to twenty items, one by one                                                                 |
+| `folder`    | One folder of twenty items, which also holds an item whose exposure keeps it from launches, found among 321 items   |
+| `unallowed` | A declaration that is not allowed: the launch hashes it, finds no record, warns and injects nothing                 |
+
+`launchbench.c` is [`research/startup/spawnbench.c`](../startup/spawnbench.c) with a label and a working directory for each case, and it counts the starts that do not exit with 0. `run.zsh` builds the three programs into `build/`, which git ignores, sets up the store, the configuration and the repositories, shows what reaches the real command in each repository, times the cases and removes the store.
+
+## Running
+
+On a Mac with the Command Line Tools:
+
+```sh
+research/launch/run.zsh        # 1,000 starts of each case
+research/launch/run.zsh 200    # or as many as given
+```

@@ -5,7 +5,7 @@ Settled on 2026-12-09 in [#9](https://github.com/craftsamo/keystow/issues/9).
 ## Decision
 
 - keystow is written in **Swift**.
-- keystow ships as **one executable**. Started as `keystow`, it is the command-line interface. Started under any other name, through a link named after a wrapped command, it is that command's shim: it gathers the secrets the command should receive and replaces itself with the real command. How wrapped commands and their links are declared is decided in [#12](https://github.com/craftsamo/keystow/issues/12).
+- keystow ships as **one executable**. Started as `keystow`, it is the command-line interface. Started under any other name, through a link named after a wrapped command, it is that command's shim: it gathers the secrets the command should receive and replaces itself with the real command. How wrapped commands and their links are declared is decided in [decision 0004](0004-injection.md).
 
 ## Context
 
@@ -57,4 +57,4 @@ keystow reads and writes the Keychain through Security. Its Touch ID tier may us
 
 From one run to the next, a program's median moved by up to 0.2 ms; within a run the programs alternate, so their differences compare.
 
-The Keychain figures above come from the earlier measurement, which timed lookups of a missing item from a zsh loop. The programs here leave the Keychain alone; [#12](https://github.com/craftsamo/keystow/issues/12) measures the launch path against a throwaway keychain.
+The Keychain figures above come from the earlier measurement, which timed lookups of a missing item from a zsh loop. The programs here leave the Keychain alone; [decision 0004](0004-injection.md) measures the launch path against a throwaway keychain.

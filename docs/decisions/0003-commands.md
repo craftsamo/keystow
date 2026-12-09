@@ -1,22 +1,22 @@
 # Commands and their output
 
-Settled on 2026-12-09 in [#11](https://github.com/craftsamo/keystow/issues/11). The default exposure, the picker, what field text and usage errors refuse to hold, the prompt's signals and `protected` items before Touch ID were brought up to date on 2026-12-09 in [#15](https://github.com/craftsamo/keystow/issues/15).
+Settled on 2026-12-09 in [#11](https://github.com/craftsamo/keystow/issues/11). The default exposure, the picker, what field text and usage errors refuse to hold, the prompt's signals and `protected` items before Touch ID were brought up to date on 2026-12-09 in [#15](https://github.com/craftsamo/keystow/issues/15). The commands of injection, and what a launch does under `KEYSTOW_NO_REVEAL`, were added on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12).
 
 ## Decision
 
 - **Three kinds of command.** Every command is one of three kinds, and the kind of each is part of this record:
 
-  | Kind   | What it does                                                   | Commands                              |
-  | ------ | -------------------------------------------------------------- | ------------------------------------- |
-  | read   | prints names and fields, never a value                         | `ls`, `show`, `check`, `open`, `help` |
-  | write  | stores, changes or removes items, and never prints a value     | `set`, `edit`, `mv`, `rm`             |
-  | reveal | prints a value, or hands it to a process that keystow launches | `get`                                 |
+  | Kind   | What it does                                                                                   | Commands                                               |
+  | ------ | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+  | read   | prints names and fields, never a value                                                         | `ls`, `show`, `check`, `open`, `help`                  |
+  | write  | stores, changes or removes items, or keystow's own links and records, and never prints a value | `set`, `edit`, `mv`, `rm`, `link`, `allow`             |
+  | reveal | prints a value, or hands it to a process that keystow launches                                 | `get`, `export`, and every launch of a wrapped command |
 
   A command never moves to a riskier kind. Commands added later, for injection ([#12](https://github.com/craftsamo/keystow/issues/12)) and for Touch ID ([#13](https://github.com/craftsamo/keystow/issues/13)), take a kind by the same rule. So would an interactive picker of keystow's own, which would show names and fields only. For now keystow has none, and leaves picking to tools such as `fzf` reading `keystow ls`.
 
-- **The kind follows from the name alone.** No option turns a read or write command into one that prints a value. Each command has one name, with no aliases and no abbreviations, and no option comes before the command name: `keystow --help`, `keystow -h` and `keystow --version` stand alone. A harness that runs commands for a coding agent can therefore allow read commands such as `keystow ls`, `keystow show` and `keystow check` by name, ask about the write commands, and refuse `keystow get`.
-- **`KEYSTOW_NO_REVEAL` turns `get` off.** When the variable is set and not empty, whatever its value, as `NO_COLOR` is read ([no-color.org](https://no-color.org)), `get` fails with exit code 8 before it opens the store. A harness sets it for the commands its agents run. It holds however the command line is written, but a process that unsets it gets around it: it guards against mistakes, not against a process that means to read a value. How the launch commands and shims of [#12](https://github.com/craftsamo/keystow/issues/12) behave under it, and with which exit code, is decided there.
-- **A value never travels on a command line.** It comes in on standard input or through a hidden prompt, and leaves on the standard output of `get` or in a process that keystow launches. No command takes a value as an argument, and no message, warning or listing holds one; the value of an `identifier` item is a value too. Since an argument may be a value passed by mistake, a usage error says only that the command line is not valid and shows the command's usage, and repeats no argument.
+- **The kind follows from the name alone.** No option turns a read or write command into one that prints a value. Each command has one name, with no aliases and no abbreviations, and no option comes before the command name: `keystow --help`, `keystow -h` and `keystow --version` stand alone. A harness that runs commands for a coding agent can therefore allow read commands such as `keystow ls`, `keystow show` and `keystow check` by name, ask about the write commands, and refuse `keystow get` and `keystow export`.
+- **`KEYSTOW_NO_REVEAL` turns `get` off.** When the variable is set and not empty, whatever its value, as `NO_COLOR` is read ([no-color.org](https://no-color.org)), `get` fails with exit code 8 before it opens the store. A harness sets it for the commands its agents run. It holds however the command line is written, but a process that unsets it gets around it: it guards against mistakes, not against a process that means to read a value. Under it a launch withholds every secret, and `export` and `allow` exit with 8 as `get` does ([decision 0004](0004-injection.md)).
+- **A value never travels on a command line.** It comes in on standard input or through a hidden prompt, and leaves on the standard output of `get` and `export` or in a process that keystow launches. No command takes a value as an argument, and no message, warning or listing holds one; the value of an `identifier` item is a value too. Since an argument may be a value passed by mistake, a usage error says only that the command line is not valid and shows the command's usage, and repeats no argument.
 - **Standard output carries a command's result and nothing else**: names, a JSON document or a value, and nothing at all from a write command. Messages, warnings and errors go to standard error. The one name per line that `ls` prints is stable; the human forms of `show` and `check` may change, and scripts read their `--json`.
 
 ## The commands
@@ -62,7 +62,7 @@ Changes an item's fields and exposure, and never its value. `--ref KEY=NAME` set
 
 ### `mv OLD NEW` — write
 
-Renames the item OLD to NEW. When both end in `/`, it renames every item under the folder OLD, at any depth, to the same name under NEW, and NEW may not lie inside OLD; when only one of them ends in `/`, it is a usage error. Every reference that names a moved item is rewritten to its new name. keystow checks every name before it changes anything: a missing OLD, or a folder with no item, fails with 4, and a NEW name already taken with 5. Declarations in repositories ([#12](https://github.com/craftsamo/keystow/issues/12)) are not rewritten.
+Renames the item OLD to NEW. When both end in `/`, it renames every item under the folder OLD, at any depth, to the same name under NEW, and NEW may not lie inside OLD; when only one of them ends in `/`, it is a usage error. Every reference that names a moved item is rewritten to its new name. keystow checks every name before it changes anything: a missing OLD, or a folder with no item, fails with 4, and a NEW name already taken with 5. Declarations, in repositories and in keystow's configuration ([decision 0004](0004-injection.md)), are not rewritten.
 
 ### `rm NAME...` — write
 
@@ -104,19 +104,20 @@ A field may be written on the command line because fields never hold a secret (d
 
 ## Exit codes
 
-| Code       | Meaning                                                                                                                                                                                                                                           |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0          | Success.                                                                                                                                                                                                                                          |
-| 1          | A failure no other code covers, such as a keychain error keystow does not expect, a write that does not read back as written, or a prompt that cannot turn echo off.                                                                              |
-| 2          | Usage: an unknown command or option, a missing or extra argument, an option before the command name, or a name, folder, field or option value that breaks the rules above.                                                                        |
-| 3          | Cancelled: a prompt closed with no input, or Touch ID cancelled ([#13](https://github.com/craftsamo/keystow/issues/13)).                                                                                                                          |
-| 4          | Not found: a named item does not exist, the folder that `mv` names holds no item, or the item that `open` names has no `url`.                                                                                                                     |
-| 5          | Already exists: `set` without `--replace` names an existing item, or a name `mv` would write is taken.                                                                                                                                            |
-| 6          | Value refused: the value is empty, holds a NUL character or is not UTF-8, or a prompt received more than one line.                                                                                                                                |
-| 7          | Store unavailable: the store's file does not open or unlock, for example because its password is missing from the login keychain, or an item the command must read or change is in a format this version cannot read. `check` reports it instead. |
-| 8          | Refused: `get` while `KEYSTOW_NO_REVEAL` is set and not empty.                                                                                                                                                                                    |
-| 9          | `check` found a problem.                                                                                                                                                                                                                          |
-| 125 to 127 | Kept for commands that launch a process ([#12](https://github.com/craftsamo/keystow/issues/12)), which otherwise exit with the launched process's status, as POSIX `env` and GNU `timeout` do.                                                    |
+| Code       | Meaning                                                                                                                                                                                                                                                                       |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0          | Success.                                                                                                                                                                                                                                                                      |
+| 1          | A failure no other code covers, such as a keychain error keystow does not expect, a write that does not read back as written, a prompt that cannot turn echo off, or a configuration or declaration that cannot be read ([decision 0004](0004-injection.md)).                 |
+| 2          | Usage: an unknown command or option, a missing or extra argument, an option before the command name, or a name, folder, field or option value that breaks the rules above.                                                                                                    |
+| 3          | Cancelled: a prompt closed with no input, or Touch ID cancelled ([#13](https://github.com/craftsamo/keystow/issues/13)).                                                                                                                                                      |
+| 4          | Not found: a named item does not exist, the folder that `mv` names holds no item, the item that `open` names has no `url`, `allow` finds no declaration to allow, or `export` is asked for a variant that the declaration lacks.                                              |
+| 5          | Already exists: `set` without `--replace` names an existing item, or a name `mv` would write is taken.                                                                                                                                                                        |
+| 6          | Value refused: the value is empty, holds a NUL character or is not UTF-8, or a prompt received more than one line.                                                                                                                                                            |
+| 7          | Store unavailable: the store's file does not open or unlock, for example because its password is missing from the login keychain, or an item the command must read or change is in a format this version cannot read. `check` reports it instead.                             |
+| 8          | Refused: `get`, `export` or `allow` while `KEYSTOW_NO_REVEAL` is set and not empty, or `export` asked, inside a launch, for a variant other than the launch's.                                                                                                                |
+| 9          | `check` found a problem.                                                                                                                                                                                                                                                      |
+| 10         | Required variable missing: `export` could not supply a variable that a declaration lists in `required`, and printed nothing.                                                                                                                                                  |
+| 125 to 127 | A launch of a wrapped command: 125 when keystow refuses or fails, 126 when the real command cannot be run, and 127 when there is none ([decision 0004](0004-injection.md)). Otherwise a launch exits with the launched process's status, as POSIX `env` and GNU `timeout` do. |
 
 A code keeps its meaning once released; a new condition gets a new code.
 
@@ -219,6 +220,6 @@ keystow writes the value nowhere but standard output: not to a log, a file or a 
 ## Consequences
 
 - The exit codes and JSON format 1 are a contract from the first release: a code keeps its meaning, and format 1 only gains keys.
-- The launch commands of [#12](https://github.com/craftsamo/keystow/issues/12) are reveal commands, and #12 decides how they and the shims behave under `KEYSTOW_NO_REVEAL`. The Touch ID reads of [#13](https://github.com/craftsamo/keystow/issues/13) go through `get`.
-- No command takes the store's path, which decision 0002 lets the user change; [#12](https://github.com/craftsamo/keystow/issues/12) decides where keystow's configuration holds it.
+- Launches and `export` are reveals, and [decision 0004](0004-injection.md) has them withhold every secret under `KEYSTOW_NO_REVEAL`. The Touch ID reads of [#13](https://github.com/craftsamo/keystow/issues/13) go through `get`.
+- No command takes the store's path, which decision 0002 lets the user change; [decision 0004](0004-injection.md) puts it in keystow's configuration.
 - The implementation maps Swift ArgumentParser's usage error to exit code 2, and refuses options before the command name.
