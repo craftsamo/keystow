@@ -1,9 +1,10 @@
 # AGENTS
 
-keystow is a developer secrets manager for macOS: it keeps secrets in the Keychain in project, repository and stage
-layers, injects a repository's secrets into the commands launched in it, and keeps high-value secrets behind Touch ID.
-The plan is tracked in #8. Each design decision is settled in its own issue and recorded under `docs/decisions/` before
-the code that rests on it is written; the programs behind a record's measurements live under `research/`.
+keystow is a developer secrets manager for macOS: it keeps secrets by name in a keychain of its own, injects the
+secrets a repository or a command declares into the commands launched through it, and keeps high-value secrets behind
+Touch ID. The plan is tracked in #8. Each design decision is settled in its own issue and recorded under
+`docs/decisions/` before the code that rests on it is written; the programs behind a record's measurements live under
+`research/`.
 
 ## Rules
 
