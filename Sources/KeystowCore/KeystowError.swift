@@ -13,6 +13,18 @@ public enum KeystowError: Error, Equatable, Sendable {
   case invalidFieldName(reason: String)
   /// A field's contents that break the rules, under a valid field name.
   case invalidField(key: String, reason: String)
+  /// A field assignment that is not `KEY=TEXT`; it is not repeated.
+  case invalidAssignment
+  /// An option, or a combination of arguments, that a command does not accept.
+  case invalidUsage(reason: String)
+  /// A prompt closed with no input.
+  case cancelled
+  /// A prompt that cannot be shown or cannot turn echo off.
+  case promptUnavailable(reason: String)
+  /// A reveal command while `KEYSTOW_NO_REVEAL` is set.
+  case refused(reason: String)
+  /// A `protected` item, which this version cannot read.
+  case protected(ItemName)
   /// The item does not exist.
   case notFound(ItemName)
   /// The item exists already.
@@ -31,12 +43,14 @@ public enum KeystowError: Error, Equatable, Sendable {
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
     switch self {
-    case .invalidName, .invalidFolder, .invalidFieldName, .invalidField: 2
+    case .invalidName, .invalidFolder, .invalidFieldName, .invalidField, .invalidAssignment, .invalidUsage: 2
+    case .cancelled: 3
     case .notFound: 4
     case .alreadyExists: 5
     case .valueRefused: 6
-    case .storeUnavailable, .unreadable: 7
-    case .keychain, .notVerified: 1
+    case .storeUnavailable, .unreadable, .protected: 7
+    case .refused: 8
+    case .keychain, .notVerified, .promptUnavailable: 1
     }
   }
 
@@ -51,6 +65,18 @@ public enum KeystowError: Error, Equatable, Sendable {
       "a field name \(reason)"
     case .invalidField(let key, let reason):
       "field \(key): \(reason)"
+    case .invalidAssignment:
+      "a field is written KEY=TEXT, or KEY= to remove it"
+    case .invalidUsage(let reason):
+      reason
+    case .cancelled:
+      "cancelled"
+    case .promptUnavailable(let reason):
+      "the value cannot be asked for: \(reason)"
+    case .refused(let reason):
+      reason
+    case .protected(let name):
+      "\(name): the item is protected, and this version of keystow cannot read protected items"
     case .notFound(let name):
       "\(name): no such item"
     case .alreadyExists(let name):

@@ -12,4 +12,4 @@ guard programName == "keystow" else {
     Data("keystow: started as \(programName), but wrapped commands are not supported yet\n".utf8))
   exit(launchFailureExitCode)
 }
-exit(CLI.run(Array(CommandLine.arguments.dropFirst()), streams: StandardStreams()))
+exit(CLI.run(Array(CommandLine.arguments.dropFirst()), context: .standard()))

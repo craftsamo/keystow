@@ -26,7 +26,7 @@ let package = Package(
     // Throwaway keychains for tests, which never reach a keychain of the user.
     .target(name: "KeystowTestSupport", dependencies: ["KeystowCore"], path: "Tests/KeystowTestSupport"),
     .testTarget(name: "KeystowCoreTests", dependencies: ["KeystowCore", "KeystowTestSupport"]),
-    .testTarget(name: "KeystowCLITests", dependencies: ["KeystowCLI", "KeystowCore"]),
+    .testTarget(name: "KeystowCLITests", dependencies: ["KeystowCLI", "KeystowCore", "KeystowTestSupport"]),
     .testTarget(name: "KeystowTestSupportTests", dependencies: ["KeystowTestSupport"]),
   ]
 )

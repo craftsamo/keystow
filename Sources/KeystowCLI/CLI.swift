@@ -1,29 +1,44 @@
 import ArgumentParser
 import KeystowCore
 
-/// keystow's command-line interface, run with a command line and the streams it writes to.
+/// keystow's command-line interface, run with a command line and a ``Context``.
 public enum CLI {
   /// The exit code of a usage error: an unknown command or option, a missing or extra argument, or an option before
   /// the command name. ArgumentParser's own code for it, `EX_USAGE`, is mapped to this one.
   public static let usageExitCode: Int32 = 2
 
-  /// Parses `arguments`, the command line without the program's name, runs the command they name, and returns the
-  /// exit code. Help and the version go to standard output, and errors to standard error.
-  public static func run(_ arguments: [String], streams: some Streams) -> Int32 {
+  /// Parses `arguments`, the command line without the program's name, runs the command they name in `context`, and
+  /// returns the exit code of decision 0003. Help and the version go to standard output, and errors to standard error.
+  public static func run(_ arguments: [String], context: Context) -> Int32 {
     do {
       var command = try Root.parseAsRoot(arguments)
-      try command.run()
+      try Context.$current.withValue(context) { try command.run() }
       return 0
+    } catch let error as KeystowError {
+      context.streams.error("keystow: \(error.message)\n")
+      return error.exitCode
     } catch {
       let code = Root.exitCode(for: error)
       let message = Root.fullMessage(for: error)
       if code == .success {
-        if !message.isEmpty { streams.output(message + "\n") }
+        if !message.isEmpty { context.streams.output(message + "\n") }
         return 0
       }
-      if !message.isEmpty { streams.error(message + "\n") }
-      return code == .validationFailure ? usageExitCode : code.rawValue
+      if code == .validationFailure {
+        context.streams.error(usageError(message))
+        return usageExitCode
+      }
+      if !message.isEmpty { context.streams.error(message + "\n") }
+      return code.rawValue
     }
+  }
+
+  /// The message for a usage error. ArgumentParser's own message quotes the arguments, and an argument may be a value
+  /// passed by mistake, so only its usage lines, which come from the commands' definitions, are kept.
+  static func usageError(_ message: String) -> String {
+    let lines = message.split(separator: "\n", omittingEmptySubsequences: false)
+    let usage = lines.drop { !$0.hasPrefix("Usage:") }.joined(separator: "\n")
+    return "keystow: the command line is not valid\n" + (usage.isEmpty ? "" : usage + "\n")
   }
 }
 
