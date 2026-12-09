@@ -18,3 +18,6 @@ Touch ID. The plan is tracked in #8. Each design decision is settled in its own 
 
 - `pnpm install` (also installs the commit hook and syncs the shared agents)
 - `pnpm run format` / `pnpm run format:check`
+- `swift build` / `swift test`
+- `swift format --in-place --recursive Sources Tests Package.swift` /
+  `swift format lint --strict --recursive Sources Tests Package.swift`
