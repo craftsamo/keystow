@@ -1,6 +1,6 @@
 # Commands and their output
 
-Settled on 2026-12-09 in [#11](https://github.com/craftsamo/keystow/issues/11). The default exposure and the picker were brought up to date on 2026-12-09 in [#15](https://github.com/craftsamo/keystow/issues/15).
+Settled on 2026-12-09 in [#11](https://github.com/craftsamo/keystow/issues/11). The default exposure, the picker and the characters that field text refuses were brought up to date on 2026-12-09 in [#15](https://github.com/craftsamo/keystow/issues/15).
 
 ## Decision
 
@@ -87,7 +87,7 @@ Print the usage of keystow or of one command, and keystow's version. `-h` is the
 - **Names.** An item's name is a path of parts separated by `/`, as [decision 0002](0002-keychain-storage.md) defines, with no `/` at either end and no empty part. A folder is written the same way and ends in `/`, such as `acme/web/`. A name may be both an item and a folder: `aws/prod` and `aws/prod/ACCESS_KEY` can both exist. An argument after `--` is never read as an option, so a name that starts with `-` is written after it, as in `keystow show -- -draft`.
 - **Fields.** `KEY=TEXT` sets the field KEY to TEXT, `KEY=` removes the field KEY, and `--ref KEY=NAME` sets it to a reference to NAME. The removal works for a field of either kind. The first `=` ends KEY, and a KEY given twice in one command is a usage error.
 - **Field names.** KEY is a well-known field of decision 0002 or a free-form field: letters, digits, `_` and `-`, starting with a letter. `value` and `exposure` are refused as field names: `value=` would put a secret on the command line and in every listing, and the exposure is set with `--exposure`. A free-form name that differs from one of these, or from a well-known field, only in case is refused too, so `VALUE=` and `Type=` fail instead of making a new field.
-- **Field contents.** TEXT is one line with no control characters. keystow checks the well-known fields: `type` is one of the types of decision 0002, `url` an absolute `https:` or `http:` URL, and `expires` a date written `YYYY-MM-DD`.
+- **Field contents.** TEXT is one line with no control characters, no line or paragraph separators, and no characters that change the direction of text, which could make a listing read as something it is not. keystow checks the well-known fields: `type` is one of the types of decision 0002, `url` an absolute `https:` or `http:` URL, and `expires` a date written `YYYY-MM-DD`.
 - **References to missing items.** A reference to an item that does not exist yet is written, with a warning.
 
 A field may be written on the command line because fields never hold a secret (decision 0002). A value may not.
