@@ -29,6 +29,28 @@ import Testing
     #expect(document.type == .token)
   }
 
+  @Test func listsItsReferencesByField() throws {
+    let document = ItemDocument(
+      exposure: .inject,
+      fields: [
+        try FieldKey("passphrase"): .reference(try ItemName("keys/pass")),
+        FieldKey(.account): .reference(try ItemName("me/work-email")),
+        try FieldKey("region"): .text("eu"),
+      ])
+    #expect(document.references.map(\.field.rawValue) == ["account", "passphrase"])
+    #expect(document.references.map(\.target.rawValue) == ["me/work-email", "keys/pass"])
+  }
+
+  @Test func renamesTheReferencesItIsToldAbout() throws {
+    let old = try ItemName("me/work-email")
+    let new = try ItemName("people/me/email")
+    let document = try sample()
+    let renamed = try #require(document.renamingReferences { $0 == old ? new : nil })
+    #expect(renamed.fields[FieldKey(.account)] == .reference(new))
+    #expect(renamed.fields[try FieldKey("region")] == .text("eu"))
+    #expect(document.renamingReferences { _ in nil } == nil)
+  }
+
   @Test(arguments: [
     #"{"v":2,"exposure":"inject","fields":{}}"#,
     #"{"v":"1","exposure":"inject","fields":{}}"#,

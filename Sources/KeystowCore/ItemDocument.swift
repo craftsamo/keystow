@@ -23,6 +23,24 @@ public struct ItemDocument: Equatable, Sendable {
     return ItemType(rawValue: text)
   }
 
+  /// The document's references: each field that holds one, with the name it holds, sorted by field.
+  public var references: [(field: FieldKey, target: ItemName)] {
+    fields.compactMap { key, value in
+      guard case .reference(let target) = value else { return nil }
+      return (field: key, target: target)
+    }.sorted { $0.field < $1.field }
+  }
+
+  /// The document with each reference that `newName(for:)` gives a new name for pointing at that name, or `nil` when
+  /// no reference changes.
+  public func renamingReferences(_ newName: (ItemName) -> ItemName?) -> ItemDocument? {
+    var changed = self
+    for (field, target) in references {
+      if let renamed = newName(target) { changed.fields[field] = .reference(renamed) }
+    }
+    return changed == self ? nil : changed
+  }
+
   /// The document as the store writes it: JSON with sorted keys, so the same document is always the same bytes.
   public func encoded() -> [UInt8] {
     var fieldsObject: [String: Any] = [:]
