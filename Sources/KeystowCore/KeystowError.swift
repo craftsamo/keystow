@@ -27,6 +27,8 @@ public enum KeystowError: Error, Equatable, Sendable {
   case protected(ItemName)
   /// The item does not exist.
   case notFound(ItemName)
+  /// The folder holds no item.
+  case emptyFolder(Folder)
   /// The item exists already.
   case alreadyExists(ItemName)
   /// A value that is empty, holds a NUL character or is not UTF-8.
@@ -45,7 +47,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     switch self {
     case .invalidName, .invalidFolder, .invalidFieldName, .invalidField, .invalidAssignment, .invalidUsage: 2
     case .cancelled: 3
-    case .notFound: 4
+    case .notFound, .emptyFolder: 4
     case .alreadyExists: 5
     case .valueRefused: 6
     case .storeUnavailable, .unreadable, .protected: 7
@@ -79,6 +81,8 @@ public enum KeystowError: Error, Equatable, Sendable {
       "\(name): the item is protected, and this version of keystow cannot read protected items"
     case .notFound(let name):
       "\(name): no such item"
+    case .emptyFolder(let folder):
+      "\(folder): the folder holds no item"
     case .alreadyExists(let name):
       "\(name): the item exists already"
     case .valueRefused(let reason):
