@@ -106,6 +106,54 @@ public final class Store {
     try verify(name, value: value, document: encoded, in: keychain)
   }
 
+  /// Changes an item's value, its document or both, and reads it back. What is not given stays as it is. An item
+  /// whose document this version cannot read is refused.
+  public func update(_ name: ItemName, value: SecretValue? = nil, document: ItemDocument? = nil) throws {
+    guard let keychain = try keychain() else { throw KeystowError.notFound(name) }
+    try requireReadable(name, in: keychain)
+    let encoded = document?.encoded()
+    var changes: [String: Any] = [:]
+    if let value { changes[kSecValueData as String] = Data(value.data) }
+    if let encoded { changes[kSecAttrGeneric as String] = Data(encoded) }
+    guard !changes.isEmpty else { return }
+    let status = SecItemUpdate(itemQuery(name, keychain) as CFDictionary, changes as CFDictionary)
+    guard status == errSecSuccess else { throw Self.error(status, "changing \(name)", name) }
+    try verify(name, value: value, document: encoded, in: keychain)
+  }
+
+  /// Renames an item, and reads it back under its new name. A name that is taken is refused, and so is an item whose
+  /// document this version cannot read.
+  public func rename(_ name: ItemName, to newName: ItemName) throws {
+    guard let keychain = try keychain() else { throw KeystowError.notFound(name) }
+    let before = try requireReadable(name, in: keychain)
+    guard try attributes(of: newName, in: keychain) == nil else { throw KeystowError.alreadyExists(newName) }
+    let changes: [String: Any] = [
+      kSecAttrAccount as String: newName.rawValue, kSecAttrLabel as String: newName.rawValue,
+    ]
+    let status = SecItemUpdate(itemQuery(name, keychain) as CFDictionary, changes as CFDictionary)
+    if status == errSecDuplicateItem { throw KeystowError.alreadyExists(newName) }
+    guard status == errSecSuccess else { throw Self.error(status, "renaming \(name)", name) }
+    let document = (before[kSecAttrGeneric as String] as? Data).map(Array.init)
+    try verify(newName, value: nil, document: document, in: keychain)
+    guard try attributes(of: name, in: keychain) == nil else { throw KeystowError.notVerified(name) }
+  }
+
+  /// Removes an item, whatever its document, and checks that it is gone.
+  public func remove(_ name: ItemName) throws {
+    guard let keychain = try keychain() else { throw KeystowError.notFound(name) }
+    let status = SecItemDelete(itemQuery(name, keychain) as CFDictionary)
+    guard status == errSecSuccess else { throw Self.error(status, "removing \(name)", name) }
+    guard try attributes(of: name, in: keychain) == nil else { throw KeystowError.notVerified(name) }
+  }
+
+  /// The attributes of `name`, which must exist and hold a document this version can read.
+  @discardableResult
+  private func requireReadable(_ name: ItemName, in keychain: SecKeychain) throws -> [String: Any] {
+    guard let attributes = try attributes(of: name, in: keychain) else { throw KeystowError.notFound(name) }
+    guard Self.storedItem(attributes)?.document != nil else { throw KeystowError.unreadable(name) }
+    return attributes
+  }
+
   /// Checks that `name` reads back with `value` and `document`, each when given.
   func verify(_ name: ItemName, value: SecretValue?, document: [UInt8]?, in keychain: SecKeychain) throws {
     guard let attributes = try attributes(of: name, in: keychain) else { throw KeystowError.notVerified(name) }
