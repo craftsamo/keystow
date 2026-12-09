@@ -1,0 +1,224 @@
+# Commands and their output
+
+Settled on 2026-12-09 in [#11](https://github.com/craftsamo/keystow/issues/11).
+
+## Decision
+
+- **Three kinds of command.** Every command is one of three kinds, and the kind of each is part of this record:
+
+  | Kind   | What it does                                                   | Commands                              |
+  | ------ | -------------------------------------------------------------- | ------------------------------------- |
+  | read   | prints names and fields, never a value                         | `ls`, `show`, `check`, `open`, `help` |
+  | write  | stores, changes or removes items, and never prints a value     | `set`, `edit`, `mv`, `rm`             |
+  | reveal | prints a value, or hands it to a process that keystow launches | `get`                                 |
+
+  A command never moves to a riskier kind. Commands added later, for injection ([#12](https://github.com/craftsamo/keystow/issues/12)) and for Touch ID ([#13](https://github.com/craftsamo/keystow/issues/13)), take a kind by the same rule. So does the interactive picker that [#15](https://github.com/craftsamo/keystow/issues/15) plans, which this record leaves open: whether keystow has one of its own, or leaves picking to tools such as `fzf` reading `keystow ls`, it shows names and fields only.
+
+- **The kind follows from the name alone.** No option turns a read or write command into one that prints a value. Each command has one name, with no aliases and no abbreviations, and no option comes before the command name: `keystow --help`, `keystow -h` and `keystow --version` stand alone. A harness that runs commands for a coding agent can therefore allow read commands such as `keystow ls`, `keystow show` and `keystow check` by name, ask about the write commands, and refuse `keystow get`.
+- **`KEYSTOW_NO_REVEAL` turns `get` off.** When the variable is set and not empty, whatever its value, as `NO_COLOR` is read ([no-color.org](https://no-color.org)), `get` fails with exit code 8 before it opens the store. A harness sets it for the commands its agents run. It holds however the command line is written, but a process that unsets it gets around it: it guards against mistakes, not against a process that means to read a value. How the launch commands and shims of [#12](https://github.com/craftsamo/keystow/issues/12) behave under it, and with which exit code, is decided there.
+- **A value never travels on a command line.** It comes in on standard input or through a hidden prompt, and leaves on the standard output of `get` or in a process that keystow launches. No command takes a value as an argument, and no message, warning or listing holds one; the value of an `identifier` item is a value too.
+- **Standard output carries a command's result and nothing else**: names, a JSON document or a value, and nothing at all from a write command. Messages, warnings and errors go to standard error. The one name per line that `ls` prints is stable; the human forms of `show` and `check` may change, and scripts read their `--json`.
+
+## The commands
+
+### `ls [FOLDER]` — read
+
+Prints the name of every item under FOLDER, at any depth, or of every item when FOLDER is left out: one full name per line, sorted by their bytes. Folders themselves are not printed. FOLDER may be written with or without its final `/`.
+
+| Option                  | Keeps the items that                         |
+| ----------------------- | -------------------------------------------- |
+| `--type TYPE`           | have that type                               |
+| `--exposure EXPOSURE`   | have that exposure                           |
+| `--field KEY`           | have the field KEY, of either kind           |
+| `--field KEY=TEXT`      | hold exactly TEXT, as text, in the field KEY |
+| `--refers-to NAME`      | hold a reference to NAME in any field        |
+| `--expires-before DATE` | expire before DATE, a `YYYY-MM-DD`           |
+
+An item is listed when it passes every option given, and `--field` may be repeated. TEXT is compared exactly, case included, and `--field KEY=` is a usage error; a reference is found with `--refers-to`, whose NAME need not exist, so that references to a missing item can be listed. `--json` prints the JSON document described below instead of names. Listing nothing is not a failure.
+
+### `show NAME` — read
+
+Prints one item: its name, type, exposure and fields, the names that its references hold, marked as references, the names of the items that refer to it, and when it was created and last changed. It never prints the value. `--json` prints the JSON document.
+
+### `check` — read
+
+Prints the store's path, its state and every problem it finds. The state is `absent` when the store does not exist yet, `unlocked` when keystow opened it, and `unavailable` when it exists but does not open or unlock. An unavailable store is a problem, and its items are then not checked. The other problems are a reference to a missing item, an item past its `expires` date, and an item that this version cannot read. `check` exits with 9 when it finds a problem; an absent store has none. `--json` prints the JSON document.
+
+### `open NAME` — read
+
+Opens the item's `url` in the default browser, through macOS's `open` command, and prints nothing. Since `url` holds only an `https:` or `http:` URL, `open` starts the browser and nothing else. An item with no `url` fails with 4.
+
+### `set NAME [KEY=TEXT...]` — write
+
+Stores a new item with a value read as [Values in and out](#values-in-and-out) describes, and the fields given.
+
+- Without `--replace`, `set` refuses an existing NAME with exit code 5. With `--replace`, an existing item gets the new value and the fields and exposure given, and keeps the others; a missing one is created.
+- `--ref KEY=NAME` and `--exposure EXPOSURE` work as in `edit`. Without `--exposure`, a new item gets the default exposure that [#12](https://github.com/craftsamo/keystow/issues/12) decides for its type, or for an item with no type.
+- keystow checks that NAME may be written before it asks for the value. The first write creates the store.
+
+### `edit NAME [KEY=TEXT...]` — write
+
+Changes an item's fields and exposure, and never its value. `--ref KEY=NAME` sets a reference, and `--exposure EXPOSURE` sets the exposure to `inject`, `explicit` or `protected`. It needs at least one assignment, `--ref` or `--exposure`; one that changes nothing, such as removing a field the item lacks, still succeeds.
+
+### `mv OLD NEW` — write
+
+Renames the item OLD to NEW. When both end in `/`, it renames every item under the folder OLD, at any depth, to the same name under NEW, and NEW may not lie inside OLD; when only one of them ends in `/`, it is a usage error. Every reference that names a moved item is rewritten to its new name. keystow checks every name before it changes anything: a missing OLD, or a folder with no item, fails with 4, and a NEW name already taken with 5. Declarations in repositories ([#12](https://github.com/craftsamo/keystow/issues/12)) are not rewritten.
+
+### `rm NAME...` — write
+
+Removes the named items. keystow checks every name first: when one is missing, it removes nothing and exits with 4. `rm` takes no folder. It warns about each item left with a reference to a removed one.
+
+### `get NAME` — reveal
+
+Writes the value of NAME to standard output, as [Values in and out](#values-in-and-out) describes. `get` reads its command line first, so a usage error exits with 2 and `--help` prints its usage; then, under `KEYSTOW_NO_REVEAL`, it exits with 8 before it opens the store. Reading a `protected` item needs Touch ID, as [#13](https://github.com/craftsamo/keystow/issues/13) decides.
+
+### `help [COMMAND]`, `--help`, `--version` — read
+
+Print the usage of keystow or of one command, and keystow's version. `-h` is the same as `--help`, and `COMMAND --help` the same as `help COMMAND`.
+
+### What every command does
+
+- **A store that does not exist yet is empty.** `ls` prints nothing, `check` reports it `absent`, and `show`, `open`, `edit`, `mv`, `rm` and `get` exit with 4. Only `set` creates the store.
+- **An item this version cannot read**, written by a later keystow in a later format, is listed by `ls` under its name and passes no option but FOLDER. `show` prints its name and marks it unreadable, `check` reports it, and `rm` removes it. `get`, `open`, `edit`, `set --replace` and `mv` refuse it with exit code 7 before they change anything, and a `mv` warns that it could not rewrite the references such items hold.
+- **Writes are read back.** `set` and `edit` change one item in one keychain call. `mv` and `rm` check every name first, then change one item at a time; when a keychain error stops them partway, they exit with 1 and list on standard error the items they already changed. A write that does not read back as written exits with 1 and names the item.
+
+## Names, fields and references on the command line
+
+- **Names.** An item's name is a path of parts separated by `/`, as [decision 0002](0002-keychain-storage.md) defines, with no `/` at either end and no empty part. A folder is written the same way and ends in `/`, such as `acme/web/`. A name may be both an item and a folder: `aws/prod` and `aws/prod/ACCESS_KEY` can both exist. An argument after `--` is never read as an option, so a name that starts with `-` is written after it, as in `keystow show -- -draft`.
+- **Fields.** `KEY=TEXT` sets the field KEY to TEXT, `KEY=` removes the field KEY, and `--ref KEY=NAME` sets it to a reference to NAME. The removal works for a field of either kind. The first `=` ends KEY, and a KEY given twice in one command is a usage error.
+- **Field names.** KEY is a well-known field of decision 0002 or a free-form field: letters, digits, `_` and `-`, starting with a letter. `value` and `exposure` are refused as field names: `value=` would put a secret on the command line and in every listing, and the exposure is set with `--exposure`. A free-form name that differs from one of these, or from a well-known field, only in case is refused too, so `VALUE=` and `Type=` fail instead of making a new field.
+- **Field contents.** TEXT is one line with no control characters. keystow checks the well-known fields: `type` is one of the types of decision 0002, `url` an absolute `https:` or `http:` URL, and `expires` a date written `YYYY-MM-DD`.
+- **References to missing items.** A reference to an item that does not exist yet is written, with a warning.
+
+A field may be written on the command line because fields never hold a secret (decision 0002). A value may not.
+
+## Values in and out
+
+- **From standard input.** When standard input is not a terminal, `set` reads it to its end. When the only newline in it is its last character, that newline is removed, so `echo "$TOKEN" | keystow set …` stores the token alone. Any other input is stored as given, so a PEM key or a JSON document keeps every line and its final newline.
+- **From a prompt.** When standard input is a terminal, `set` asks once, through a prompt that does not echo, and reads one line. The prompt is written to the terminal, not to standard output, and the end of the line is not part of the value.
+  - Input still waiting after that line, as when a value with several lines is pasted, is discarded, so the shell never runs it, and the value is refused with exit code 6: a value with several lines comes on standard input.
+  - When keystow cannot turn echo off, it does not ask, and exits with 1.
+  - A prompt closed with no input (Control-D) cancels with exit code 3. Control-C restores the terminal and ends keystow by the signal, so the shell sees 130.
+- **Values refused.** A value that is empty, holds a NUL character or is not UTF-8 is refused with exit code 6.
+- **`get`'s output.** `get` writes the value as it is stored. It adds a newline only when standard output is a terminal and the value does not end with one.
+
+## Exit codes
+
+| Code       | Meaning                                                                                                                                                                                                                                           |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0          | Success.                                                                                                                                                                                                                                          |
+| 1          | A failure no other code covers, such as a keychain error keystow does not expect, a write that does not read back as written, or a prompt that cannot turn echo off.                                                                              |
+| 2          | Usage: an unknown command or option, a missing or extra argument, an option before the command name, or a name, folder, field or option value that breaks the rules above.                                                                        |
+| 3          | Cancelled: a prompt closed with no input, or Touch ID cancelled ([#13](https://github.com/craftsamo/keystow/issues/13)).                                                                                                                          |
+| 4          | Not found: a named item does not exist, the folder that `mv` names holds no item, or the item that `open` names has no `url`.                                                                                                                     |
+| 5          | Already exists: `set` without `--replace` names an existing item, or a name `mv` would write is taken.                                                                                                                                            |
+| 6          | Value refused: the value is empty, holds a NUL character or is not UTF-8, or a prompt received more than one line.                                                                                                                                |
+| 7          | Store unavailable: the store's file does not open or unlock, for example because its password is missing from the login keychain, or an item the command must read or change is in a format this version cannot read. `check` reports it instead. |
+| 8          | Refused: `get` while `KEYSTOW_NO_REVEAL` is set and not empty.                                                                                                                                                                                    |
+| 9          | `check` found a problem.                                                                                                                                                                                                                          |
+| 125 to 127 | Kept for commands that launch a process ([#12](https://github.com/craftsamo/keystow/issues/12)), which otherwise exit with the launched process's status, as POSIX `env` and GNU `timeout` do.                                                    |
+
+A code keeps its meaning once released; a new condition gets a new code.
+
+## JSON
+
+`ls`, `show` and `check` take `--json` and then print one JSON document whose `format` is `1`:
+
+```json
+{
+  "format": 1,
+  "items": [
+    {
+      "name": "acme/web/TOKEN",
+      "exposure": "inject",
+      "fields": { "type": "token", "expires": "2027-03-31", "account": { "ref": "me/work-email" } },
+      "created": "2026-12-09T06:38:10Z",
+      "modified": "2026-12-09T06:38:10Z"
+    }
+  ]
+}
+```
+
+- **An item** has its `name`, its `exposure`, its `fields`, and the dates it was `created` and last `modified`, in UTC as RFC 3339. `fields` holds the fields as decision 0002 stores them: a text as a string, a reference as `{"ref": "<name>"}`, and a field the item lacks is left out. An item that this version cannot read has only its `name` and `"readable": false`.
+- **`ls`** prints `{"format": 1, "items": [...]}`, in the order of its names.
+- **`show`** prints `{"format": 1, "item": {...}}`, whose item also has `referred_by`: the names of the items that refer to it.
+- **`check`** prints `{"format": 1, "store": {"path": "...", "state": "unlocked"}, "problems": [...]}`, with the `state` `absent`, `unlocked` or `unavailable`. Each problem has a `kind`, and a problem about an item names it in `item`:
+  - `store-unavailable`;
+  - `missing-reference`, with the `field` and the `target` it names;
+  - `expired`, with the `expires` date;
+  - `unreadable`.
+- **A command that fails prints no document**, except `check`, which prints its document when it exits with 9. The exit code and the message on standard error say why.
+- **Format 1 only gains keys**: none is removed or renamed, and none changes its meaning or its type. A reader ignores the keys it does not know, and allows for values it does not know in `kind`, `type` and `exposure`, which a later version may add within format 1. A change that breaks this makes format 2, which keystow prints only when asked for it.
+
+## Context
+
+keystow's commands are run by people, by scripts and by coding agents. An agent runs commands through a harness that allows each one, asks about it or refuses it, by rules that the user writes. Whatever a command prints becomes part of the agent's transcript. A script needs to tell failures apart without reading messages, and to read listings in a form that does not change under it.
+
+## Why the kind follows from the name
+
+- Harnesses match a command by its text or its leading arguments. Claude Code and opencode match the text with `*` wildcards, Codex matches a prefix of the arguments, and Gemini CLI and Cursor match a prefix of the text ([Claude Code](https://code.claude.com/docs/en/permissions), [Codex](https://learn.chatgpt.com/docs/config-file/config-advanced), [opencode](https://opencode.ai/docs/permissions), [Gemini CLI](https://geminicli.com/docs/reference/policy-engine/), [Cursor](https://cursor.com/docs/reference/permissions)).
+- A rule written for a subcommand misses the same command written with an option before the subcommand, with a full path or inside `sh -c`, and Claude Code's documentation warns that such a rule is not a security boundary. A deny rule therefore fails open on a form its author did not foresee. An allow rule fails safe: in a harness that asks before running what no rule allows, a command the rule does not match is asked about.
+- So the rules that matter are allow rules for the read commands. They work only when a read command can never print a value, whatever options follow its name. Several secrets CLIs reveal a value through an option of a command that otherwise conceals it, such as `op item get --reveal`, `security find-generic-password -w` and gopass `--unsafe` ([op item](https://developer.1password.com/docs/cli/reference/management-commands/item/), [security](https://keith.github.io/xcode-man-pages/security.1.html), [gopass](https://man.archlinux.org/man/gopass.1.en)). With such a command, `show` could not be allowed by name.
+- One name per command keeps each rule to one line, and refusing options before the command name closes one of the forms that a deny rule on `keystow get` would miss.
+
+## Why `KEYSTOW_NO_REVEAL`
+
+keystow reads the variable itself, so it holds where a harness's rules do not: behind a full path, inside `sh -c`, in a script that an agent runs, and in a `get` nested in an allowed command. `keystow show "$(keystow get X)"` passes a rule that allows `keystow show` by its text, and the not-found message would then print the value.
+
+Claude Code sets a variable for an agent's commands with its `env` setting, Codex with `shell_environment_policy.set` and opencode with a plugin hook. Gemini CLI and Cursor document no such setting, so the variable is exported before they start ([Claude Code settings](https://code.claude.com/docs/en/settings-reference), [opencode plugins](https://opencode.ai/docs/build/plugins/effect/), [Gemini CLI shell](https://geminicli.com/docs/tools/shell/), [Cursor sandbox](https://cursor.com/docs/reference/sandbox)). Codex and Gemini CLI can also drop inherited variables whose names contain `KEY`, as `KEYSTOW_NO_REVEAL`'s does. Both filters are off by default, and Codex keeps a value its own `set` adds. The variable is a second guard, behind the harness's rules.
+
+## Why these commands
+
+- **`get` alone reveals.** It is the verb that `bw get`, `keyring get`, `vault kv get` and `doppler secrets get` use for reading a value. `ls`, `mv` and `rm` follow `pass` and gopass, which name secrets by paths as keystow does.
+- **`show` never prints a value**, unlike `pass show` and `gopass show`. Someone who expects a value from it gets the item's fields, which is the safe way round for a mix-up.
+- **`mv`** exists because references hold names: renaming an item by hand would leave the references that name it pointing at nothing.
+- **`check`** gathers the missing references and the expired items that decision 0002 promises to report, in a form an automation can act on.
+- **`open`** opens the page that issues or manages a secret, which decision 0002 gives as a reason for the well-known `url`, so rotating a value starts from one command.
+
+## Why `set` creates only
+
+A keychain item keeps no earlier value, so a value overwritten by mistake is gone. Refusing an existing name stops such an overwrite, for example by a setup step run twice; rotating a value takes `--replace`. `security add-generic-password` refuses an existing item unless given `-U`, `pass insert` asks before overwriting unless given `--force`, and Vault writes only a new key with `-cas=0` ([pass](https://man.archlinux.org/man/pass.1.en), [vault kv put](https://developer.hashicorp.com/vault/docs/commands/kv/put)).
+
+## Why `key=text` and `--ref`
+
+Writing a field as `key=text` is short and matches how 1Password and Vault take fields. A reference written as `key=@name` could not be told from text that starts with `@`, such as a handle in `account`, so references take an option of their own. An empty assignment is the one way to remove a field, whichever kind it holds.
+
+## Why fixed exit codes
+
+A script has to tell a missing item from a locked store without parsing messages, which may change. Few secrets CLIs document their exit codes: gopass keeps a fixed table of small numbers, one per condition, and Vault uses 0, 1 and 2 ([gopass](https://github.com/gopasspw/gopass/blob/v1.17.7/internal/action/exit/errors.go), [Vault](https://developer.hashicorp.com/vault/docs/commands)). keystow keeps a fixed table as gopass does, with numbers of its own. 2 for usage is what gopass and many Unix tools use, though Swift ArgumentParser exits with 64, its `EX_USAGE`, unless told otherwise ([Platform.swift](https://github.com/apple/swift-argument-parser/blob/56a2bc5f22e05cce8d3dfddda6112bd7aca01141/Sources/ArgumentParser/Utilities/Platform.swift#L154-L163)). 125 to 127 stay free because a launcher returns its child's status, and POSIX `env` and GNU `timeout` use those codes for their own failures ([env](https://pubs.opengroup.org/onlinepubs/9699919799/utilities/env.html), [timeout](https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html)).
+
+## Why a format number in the JSON
+
+None of the secrets CLIs reviewed versions its JSON, so a reader cannot tell which shape it was given. Homebrew does version its JSON: it adds fields within a version and makes a new version for a breaking change ([Homebrew](https://docs.brew.sh/Querying-Brew)). keystow puts the number in the document, so that a reader can check it, and keeps format 1 for as long as it only gains keys.
+
+## Alternatives turned down
+
+- **Reveal commands under a shared prefix**, such as `keystow value get`: it would shorten deny rules, which are the weak side, and lengthen every `get`.
+- **An option that reveals a value**, such as `show --reveal`: `show` could no longer be allowed by name.
+- **Aliases and abbreviations**, such as `list` for `ls`: each is one more rule for every harness to carry.
+- **Options before the command name**, such as a global `--verbose`: a deny rule on `keystow get` would miss `keystow --verbose get`.
+- **`set` replacing an existing item by default**: an overwritten value cannot be recovered.
+- **`key=@name` for references**: ambiguous with text that starts with `@`.
+- **Options for every field**, such as `--field key=text` and `--unset key`: longer, for no gain in clarity.
+- **The codes of `sysexits.h`**: FreeBSD calls them deprecated and not portable ([sysexits](https://man.freebsd.org/cgi/man.cgi?query=sysexits&sektion=3)), and they name mail-delivery conditions rather than a missing item or a cancelled prompt.
+- **Only 0, 1 and 2**: a script would parse messages to tell a missing item from a locked store.
+- **Unversioned JSON**: a reader could not tell a new shape from the old one.
+- **Removing every trailing newline from standard input, or none**: the first would change files that end with a newline, such as PEM keys, and the second would keep a newline at the end of every token that `echo` pipes in.
+
+## Where a value goes after `get`
+
+keystow writes the value nowhere but standard output: not to a log, a file or a message. A shell's history keeps the command, and so only the name. Where the output goes decides the rest:
+
+- **A coding agent's command**: the output becomes part of the agent's transcript, which is sent to the model's provider and kept with the session. This is why harnesses refuse `get` and set `KEYSTOW_NO_REVEAL`.
+- **A terminal**: the value stays in the scrollback, and some terminals save window contents to restore them later.
+- **A file**, as in `keystow get … > file`: the value is on disk, in backups of it, and in a repository if the file is committed.
+- **The clipboard**, as in `keystow get … | pbcopy`: other applications can read it, and clipboard managers may keep it in their history.
+- **A variable**, as in `export TOKEN="$(keystow get …)"`: every process the shell starts afterwards receives it.
+- **An argument of another command**, as in `tool --token "$(keystow get …)"`: other processes of the user can see the argument while the command runs, and `set -x` prints it to standard error. Standard input, as in `keystow get … | tool --token-stdin`, or injection ([#12](https://github.com/craftsamo/keystow/issues/12)) avoids both.
+
+## Consequences
+
+- The exit codes and JSON format 1 are a contract from the first release: a code keeps its meaning, and format 1 only gains keys.
+- The launch commands of [#12](https://github.com/craftsamo/keystow/issues/12) are reveal commands, and #12 decides how they and the shims behave under `KEYSTOW_NO_REVEAL`. The Touch ID reads of [#13](https://github.com/craftsamo/keystow/issues/13) go through `get`.
+- No command takes the store's path, which decision 0002 lets the user change; [#12](https://github.com/craftsamo/keystow/issues/12) decides where keystow's configuration holds it, together with the default exposure that `set` gives a new item.
+- The implementation maps Swift ArgumentParser's usage error to exit code 2, and refuses options before the command name.
