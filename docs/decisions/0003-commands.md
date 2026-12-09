@@ -1,6 +1,6 @@
 # Commands and their output
 
-Settled on 2026-12-09 in [#11](https://github.com/craftsamo/keystow/issues/11).
+Settled on 2026-12-09 in [#11](https://github.com/craftsamo/keystow/issues/11). The default exposure, the picker, what field text and usage errors refuse to hold, the prompt's signals and `protected` items before Touch ID were brought up to date on 2026-12-09 in [#15](https://github.com/craftsamo/keystow/issues/15).
 
 ## Decision
 
@@ -12,11 +12,11 @@ Settled on 2026-12-09 in [#11](https://github.com/craftsamo/keystow/issues/11).
   | write  | stores, changes or removes items, and never prints a value     | `set`, `edit`, `mv`, `rm`             |
   | reveal | prints a value, or hands it to a process that keystow launches | `get`                                 |
 
-  A command never moves to a riskier kind. Commands added later, for injection ([#12](https://github.com/craftsamo/keystow/issues/12)) and for Touch ID ([#13](https://github.com/craftsamo/keystow/issues/13)), take a kind by the same rule. So does the interactive picker that [#15](https://github.com/craftsamo/keystow/issues/15) plans, which this record leaves open: whether keystow has one of its own, or leaves picking to tools such as `fzf` reading `keystow ls`, it shows names and fields only.
+  A command never moves to a riskier kind. Commands added later, for injection ([#12](https://github.com/craftsamo/keystow/issues/12)) and for Touch ID ([#13](https://github.com/craftsamo/keystow/issues/13)), take a kind by the same rule. So would an interactive picker of keystow's own, which would show names and fields only. For now keystow has none, and leaves picking to tools such as `fzf` reading `keystow ls`.
 
 - **The kind follows from the name alone.** No option turns a read or write command into one that prints a value. Each command has one name, with no aliases and no abbreviations, and no option comes before the command name: `keystow --help`, `keystow -h` and `keystow --version` stand alone. A harness that runs commands for a coding agent can therefore allow read commands such as `keystow ls`, `keystow show` and `keystow check` by name, ask about the write commands, and refuse `keystow get`.
 - **`KEYSTOW_NO_REVEAL` turns `get` off.** When the variable is set and not empty, whatever its value, as `NO_COLOR` is read ([no-color.org](https://no-color.org)), `get` fails with exit code 8 before it opens the store. A harness sets it for the commands its agents run. It holds however the command line is written, but a process that unsets it gets around it: it guards against mistakes, not against a process that means to read a value. How the launch commands and shims of [#12](https://github.com/craftsamo/keystow/issues/12) behave under it, and with which exit code, is decided there.
-- **A value never travels on a command line.** It comes in on standard input or through a hidden prompt, and leaves on the standard output of `get` or in a process that keystow launches. No command takes a value as an argument, and no message, warning or listing holds one; the value of an `identifier` item is a value too.
+- **A value never travels on a command line.** It comes in on standard input or through a hidden prompt, and leaves on the standard output of `get` or in a process that keystow launches. No command takes a value as an argument, and no message, warning or listing holds one; the value of an `identifier` item is a value too. Since an argument may be a value passed by mistake, a usage error says only that the command line is not valid and shows the command's usage, and repeats no argument.
 - **Standard output carries a command's result and nothing else**: names, a JSON document or a value, and nothing at all from a write command. Messages, warnings and errors go to standard error. The one name per line that `ls` prints is stable; the human forms of `show` and `check` may change, and scripts read their `--json`.
 
 ## The commands
@@ -34,7 +34,7 @@ Prints the name of every item under FOLDER, at any depth, or of every item when 
 | `--refers-to NAME`      | hold a reference to NAME in any field        |
 | `--expires-before DATE` | expire before DATE, a `YYYY-MM-DD`           |
 
-An item is listed when it passes every option given, and `--field` may be repeated. TEXT is compared exactly, case included, and `--field KEY=` is a usage error; a reference is found with `--refers-to`, whose NAME need not exist, so that references to a missing item can be listed. `--json` prints the JSON document described below instead of names. Listing nothing is not a failure.
+An item is listed when it passes every option given, and `--field` may be repeated. TEXT is compared exactly, byte for byte and case included, and `--field KEY=` is a usage error; a reference is found with `--refers-to`, whose NAME need not exist, so that references to a missing item can be listed. `--json` prints the JSON document described below instead of names. Listing nothing is not a failure.
 
 ### `show NAME` — read
 
@@ -42,18 +42,18 @@ Prints one item: its name, type, exposure and fields, the names that its referen
 
 ### `check` — read
 
-Prints the store's path, its state and every problem it finds. The state is `absent` when the store does not exist yet, `unlocked` when keystow opened it, and `unavailable` when it exists but does not open or unlock. An unavailable store is a problem, and its items are then not checked. The other problems are a reference to a missing item, an item past its `expires` date, and an item that this version cannot read. `check` exits with 9 when it finds a problem; an absent store has none. `--json` prints the JSON document.
+Prints the store's path, its state and every problem it finds. The state is `absent` when the store does not exist yet, `unlocked` when keystow opened it, and `unavailable` when it does not open or unlock, or when its file is missing while its password is kept, a store that decision 0002 does not make again. An unavailable store is a problem, and its items are then not checked. The other problems are a reference to a missing item, an item past its `expires` date in the user's time zone, and an item that this version cannot read. `check` exits with 9 when it finds a problem; an absent store has none. `--json` prints the JSON document.
 
 ### `open NAME` — read
 
-Opens the item's `url` in the default browser, through macOS's `open` command, and prints nothing. Since `url` holds only an `https:` or `http:` URL, `open` starts the browser and nothing else. An item with no `url` fails with 4.
+Opens the item's `url` in the default browser, through macOS's `open -u`, and prints nothing. Since `url` holds only an `https:` or `http:` URL, and `-u` takes it as a URL even where a file of the same name exists, `open` starts the browser and nothing else. An item with no `url` fails with 4.
 
 ### `set NAME [KEY=TEXT...]` — write
 
 Stores a new item with a value read as [Values in and out](#values-in-and-out) describes, and the fields given.
 
 - Without `--replace`, `set` refuses an existing NAME with exit code 5. With `--replace`, an existing item gets the new value and the fields and exposure given, and keeps the others; a missing one is created.
-- `--ref KEY=NAME` and `--exposure EXPOSURE` work as in `edit`. Without `--exposure`, a new item gets the default exposure that [#12](https://github.com/craftsamo/keystow/issues/12) decides for its type, or for an item with no type.
+- `--ref KEY=NAME` and `--exposure EXPOSURE` work as in `edit`. Without `--exposure`, a new item gets the default exposure of its type that decision 0002 gives: `explicit` for `private-key` and `mnemonic-phrase`, and `inject` for any other type or none.
 - keystow checks that NAME may be written before it asks for the value. The first write creates the store.
 
 ### `edit NAME [KEY=TEXT...]` — write
@@ -70,7 +70,7 @@ Removes the named items. keystow checks every name first: when one is missing, i
 
 ### `get NAME` — reveal
 
-Writes the value of NAME to standard output, as [Values in and out](#values-in-and-out) describes. `get` reads its command line first, so a usage error exits with 2 and `--help` prints its usage; then, under `KEYSTOW_NO_REVEAL`, it exits with 8 before it opens the store. Reading a `protected` item needs Touch ID, as [#13](https://github.com/craftsamo/keystow/issues/13) decides.
+Writes the value of NAME to standard output, as [Values in and out](#values-in-and-out) describes. `get` reads its command line first, so a usage error exits with 2 and `--help` prints its usage; then, under `KEYSTOW_NO_REVEAL`, it exits with 8 before it opens the store. Reading a `protected` item needs Touch ID, as [#13](https://github.com/craftsamo/keystow/issues/13) decides. Until keystow has Touch ID, `--exposure protected` is refused as a usage error, and `get`, `edit` and `set --replace` refuse a `protected` item with exit code 7, so its exposure cannot be lowered either.
 
 ### `help [COMMAND]`, `--help`, `--version` — read
 
@@ -78,16 +78,16 @@ Print the usage of keystow or of one command, and keystow's version. `-h` is the
 
 ### What every command does
 
-- **A store that does not exist yet is empty.** `ls` prints nothing, `check` reports it `absent`, and `show`, `open`, `edit`, `mv`, `rm` and `get` exit with 4. Only `set` creates the store.
+- **A store that does not exist yet is empty.** `ls` prints nothing, `check` reports it `absent`, and `show`, `open`, `edit`, `mv`, `rm` and `get` exit with 4. Only `set` creates the store. A store whose file is missing while its password is kept reads as empty too, but `check` reports it `unavailable`, and `set` does not make it again.
 - **An item this version cannot read**, written by a later keystow in a later format, is listed by `ls` under its name and passes no option but FOLDER. `show` prints its name and marks it unreadable, `check` reports it, and `rm` removes it. `get`, `open`, `edit`, `set --replace` and `mv` refuse it with exit code 7 before they change anything, and a `mv` warns that it could not rewrite the references such items hold.
 - **Writes are read back.** `set` and `edit` change one item in one keychain call. `mv` and `rm` check every name first, then change one item at a time; when a keychain error stops them partway, they exit with 1 and list on standard error the items they already changed. A write that does not read back as written exits with 1 and names the item.
 
 ## Names, fields and references on the command line
 
 - **Names.** An item's name is a path of parts separated by `/`, as [decision 0002](0002-keychain-storage.md) defines, with no `/` at either end and no empty part. A folder is written the same way and ends in `/`, such as `acme/web/`. A name may be both an item and a folder: `aws/prod` and `aws/prod/ACCESS_KEY` can both exist. An argument after `--` is never read as an option, so a name that starts with `-` is written after it, as in `keystow show -- -draft`.
-- **Fields.** `KEY=TEXT` sets the field KEY to TEXT, `KEY=` removes the field KEY, and `--ref KEY=NAME` sets it to a reference to NAME. The removal works for a field of either kind. The first `=` ends KEY, and a KEY given twice in one command is a usage error.
+- **Fields.** `KEY=TEXT` sets the field KEY to TEXT, `KEY=` removes the field KEY, and `--ref KEY=NAME` sets it to a reference to NAME. The removal works for a field of either kind. The first `=` ends KEY, and a KEY given twice in one command is a usage error. TEXT may not start with `=`: a base64 value passed by mistake, such as `dGVzdA==`, would otherwise become a field that every listing shows, so it is refused without being repeated.
 - **Field names.** KEY is a well-known field of decision 0002 or a free-form field: letters, digits, `_` and `-`, starting with a letter. `value` and `exposure` are refused as field names: `value=` would put a secret on the command line and in every listing, and the exposure is set with `--exposure`. A free-form name that differs from one of these, or from a well-known field, only in case is refused too, so `VALUE=` and `Type=` fail instead of making a new field.
-- **Field contents.** TEXT is one line with no control characters. keystow checks the well-known fields: `type` is one of the types of decision 0002, `url` an absolute `https:` or `http:` URL, and `expires` a date written `YYYY-MM-DD`.
+- **Field contents.** TEXT is one line with no control characters, no line or paragraph separators, and no characters that change the direction of text, which could make a listing read as something it is not. keystow checks the well-known fields: `type` is one of the types of decision 0002, `url` an absolute `https:` or `http:` URL, and `expires` a date written `YYYY-MM-DD`.
 - **References to missing items.** A reference to an item that does not exist yet is written, with a warning.
 
 A field may be written on the command line because fields never hold a secret (decision 0002). A value may not.
@@ -98,7 +98,7 @@ A field may be written on the command line because fields never hold a secret (d
 - **From a prompt.** When standard input is a terminal, `set` asks once, through a prompt that does not echo, and reads one line. The prompt is written to the terminal, not to standard output, and the end of the line is not part of the value.
   - Input still waiting after that line, as when a value with several lines is pasted, is discarded, so the shell never runs it, and the value is refused with exit code 6: a value with several lines comes on standard input.
   - When keystow cannot turn echo off, it does not ask, and exits with 1.
-  - A prompt closed with no input (Control-D) cancels with exit code 3. Control-C restores the terminal and ends keystow by the signal, so the shell sees 130.
+  - A prompt closed with no input (Control-D) cancels with exit code 3. Control-C, Control-\, a hangup or a termination restores the terminal and ends keystow by the signal, so the shell sees 130 for Control-C, and Control-Z waits until the prompt is done, so the terminal is never left without echo.
 - **Values refused.** A value that is empty, holds a NUL character or is not UTF-8 is refused with exit code 6.
 - **`get`'s output.** `get` writes the value as it is stored. It adds a newline only when standard output is a terminal and the value does not end with one.
 
@@ -220,5 +220,5 @@ keystow writes the value nowhere but standard output: not to a log, a file or a 
 
 - The exit codes and JSON format 1 are a contract from the first release: a code keeps its meaning, and format 1 only gains keys.
 - The launch commands of [#12](https://github.com/craftsamo/keystow/issues/12) are reveal commands, and #12 decides how they and the shims behave under `KEYSTOW_NO_REVEAL`. The Touch ID reads of [#13](https://github.com/craftsamo/keystow/issues/13) go through `get`.
-- No command takes the store's path, which decision 0002 lets the user change; [#12](https://github.com/craftsamo/keystow/issues/12) decides where keystow's configuration holds it, together with the default exposure that `set` gives a new item.
+- No command takes the store's path, which decision 0002 lets the user change; [#12](https://github.com/craftsamo/keystow/issues/12) decides where keystow's configuration holds it.
 - The implementation maps Swift ArgumentParser's usage error to exit code 2, and refuses options before the command name.

@@ -11,13 +11,14 @@ Thank you for helping. This guide covers how to propose a change, set up the rep
 
 ## Setup
 
-You need Node.js `>=24`.
+You need macOS 15 or later with Xcode, whose Swift must be 6.0 or later, and Node.js `>=24` for the formatting tools.
 
 ```sh
 git clone https://github.com/craftsamo/keystow.git
 cd keystow
 corepack enable
 pnpm install
+swift build
 ```
 
 ## Checks
@@ -26,7 +27,11 @@ Run these before you push:
 
 ```sh
 pnpm run format:check
+swift format lint --strict --recursive Sources Tests Package.swift
+swift test
 ```
+
+`pnpm run format` and `swift format --in-place --recursive Sources Tests Package.swift` fix what the formatting checks report. The tests create throwaway keychains in the temporary directory and delete them, and never read or write a keychain of yours.
 
 ## Commits
 

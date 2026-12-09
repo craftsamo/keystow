@@ -1,0 +1,32 @@
+// swift-tools-version:6.0
+import PackageDescription
+
+let package = Package(
+  name: "keystow",
+  platforms: [.macOS(.v15)],
+  products: [
+    .executable(name: "keystow", targets: ["keystow"])
+  ],
+  dependencies: [
+    .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.0")
+  ],
+  targets: [
+    // The item model and the store, shared with the shims and free of the command-line parser.
+    .target(name: "KeystowCore"),
+    // The commands, which take the store and the standard streams from their caller.
+    .target(
+      name: "KeystowCLI",
+      dependencies: [
+        "KeystowCore",
+        .product(name: "ArgumentParser", package: "swift-argument-parser"),
+      ]
+    ),
+    // The executable: the command-line interface when started as `keystow`.
+    .executableTarget(name: "keystow", dependencies: ["KeystowCLI"]),
+    // Throwaway keychains for tests, which never reach a keychain of the user.
+    .target(name: "KeystowTestSupport", dependencies: ["KeystowCore"], path: "Tests/KeystowTestSupport"),
+    .testTarget(name: "KeystowCoreTests", dependencies: ["KeystowCore", "KeystowTestSupport"]),
+    .testTarget(name: "KeystowCLITests", dependencies: ["KeystowCLI", "KeystowCore", "KeystowTestSupport"]),
+    .testTarget(name: "KeystowTestSupportTests", dependencies: ["KeystowTestSupport"]),
+  ]
+)

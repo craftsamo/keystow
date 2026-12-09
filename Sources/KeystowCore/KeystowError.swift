@@ -1,0 +1,114 @@
+import Security
+
+/// What can go wrong, each case with the exit code that decision 0003 gives it.
+///
+/// No message holds a value. A name, folder or field name that breaks the rules is not repeated either, since a value
+/// passed by mistake where one of them belongs would otherwise be printed.
+public enum KeystowError: Error, Equatable, Sendable {
+  /// A name that breaks the rules of decision 0002.
+  case invalidName
+  /// A folder that breaks the rules: a name, ending in `/`.
+  case invalidFolder
+  /// A field name that breaks the rules; it is not repeated.
+  case invalidFieldName(reason: String)
+  /// A field's contents that break the rules, under a valid field name.
+  case invalidField(key: String, reason: String)
+  /// A field assignment that is not `KEY=TEXT`; it is not repeated.
+  case invalidAssignment
+  /// An option, or a combination of arguments, that a command does not accept.
+  case invalidUsage(reason: String)
+  /// A prompt closed with no input.
+  case cancelled
+  /// A prompt that cannot be shown or cannot turn echo off.
+  case promptUnavailable(reason: String)
+  /// A reveal command while `KEYSTOW_NO_REVEAL` is set.
+  case refused(reason: String)
+  /// A `protected` item, which this version cannot read.
+  case protected(ItemName)
+  /// The item does not exist.
+  case notFound(ItemName)
+  /// The folder holds no item.
+  case emptyFolder(Folder)
+  /// The item has no `url` field to open.
+  case noURL(ItemName)
+  /// macOS could not open the URL.
+  case openFailed
+  /// The item exists already.
+  case alreadyExists(ItemName)
+  /// A value that is empty, holds a NUL character or is not UTF-8.
+  case valueRefused(reason: String)
+  /// The store cannot be opened, unlocked or created.
+  case storeUnavailable(reason: String)
+  /// The item's document is in a format this version cannot read.
+  case unreadable(ItemName)
+  /// A Keychain call failed in a way keystow does not expect.
+  case keychain(operation: String, status: OSStatus)
+  /// A write that did not read back as written.
+  case notVerified(ItemName)
+
+  /// The exit code of decision 0003.
+  public var exitCode: Int32 {
+    switch self {
+    case .invalidName, .invalidFolder, .invalidFieldName, .invalidField, .invalidAssignment, .invalidUsage: 2
+    case .cancelled: 3
+    case .notFound, .emptyFolder, .noURL: 4
+    case .alreadyExists: 5
+    case .valueRefused: 6
+    case .storeUnavailable, .unreadable, .protected: 7
+    case .refused: 8
+    case .keychain, .notVerified, .promptUnavailable, .openFailed: 1
+    }
+  }
+
+  /// The message for standard error.
+  public var message: String {
+    switch self {
+    case .invalidName:
+      "a name is parts separated by /, each made of letters, digits, '.', '_' and '-'"
+    case .invalidFolder:
+      "a folder is a name that ends in /"
+    case .invalidFieldName(let reason):
+      "a field name \(reason)"
+    case .invalidField(let key, let reason):
+      "field \(key): \(reason)"
+    case .invalidAssignment:
+      "a field is written KEY=TEXT, or KEY= to remove it"
+    case .invalidUsage(let reason):
+      reason
+    case .cancelled:
+      "cancelled"
+    case .promptUnavailable(let reason):
+      "the value cannot be asked for: \(reason)"
+    case .refused(let reason):
+      reason
+    case .protected(let name):
+      "\(name): the item is protected, and this version of keystow cannot read protected items"
+    case .notFound(let name):
+      "\(name): no such item"
+    case .emptyFolder(let folder):
+      "\(folder): the folder holds no item"
+    case .noURL(let name):
+      "\(name): the item has no url field to open"
+    case .openFailed:
+      "the URL cannot be opened"
+    case .alreadyExists(let name):
+      "\(name): the item exists already"
+    case .valueRefused(let reason):
+      "the value \(reason)"
+    case .storeUnavailable(let reason):
+      "the store is unavailable: \(reason)"
+    case .unreadable(let name):
+      "\(name): the item is in a format this version of keystow cannot read"
+    case .keychain(let operation, let status):
+      "\(operation) failed: \(Self.describe(status))"
+    case .notVerified(let name):
+      "\(name): the item did not read back as written"
+    }
+  }
+
+  /// A Keychain status with Apple's message for it.
+  static func describe(_ status: OSStatus) -> String {
+    let message = SecCopyErrorMessageString(status, nil) as String? ?? "unknown error"
+    return "\(status) \(message)"
+  }
+}

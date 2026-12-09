@@ -1,0 +1,125 @@
+import Darwin
+import Dispatch
+import KeystowCore
+import Synchronization
+import Testing
+
+@testable import KeystowCLI
+
+/// Each test opens a pseudo-terminal: it types on the primary side, and the prompt reads the secondary side. The
+/// prompt changes process-wide signal handlers while it reads, so these tests run one at a time.
+@Suite(.serialized) struct TerminalPromptTests {
+  @Test func readsOneLineWithEchoOffAndPutsTheTerminalBack() throws {
+    let result = try prompt(typing: [Array("not-a-real-token\n".utf8)])
+    #expect(result.answer == .line(Array("not-a-real-token".utf8)))
+    #expect(result.shown.contains("Value: "))
+    #expect(!result.shown.contains("not-a-real-token"))
+    #expect(result.echoesAfterwards)
+  }
+
+  @Test func refusesASecondLineEvenWithoutItsEnd() throws {
+    let result = try prompt(typing: [Array("first\nsecond-not-a-real".utf8)])
+    #expect(result.answer == .severalLines)
+    #expect(!result.shown.contains("second-not-a-real"))
+    #expect(result.leftover == 0)
+  }
+
+  @Test func discardsAPasteLargerThanTheTerminalBuffer() throws {
+    let paste = Array((0..<128).map { "line \($0) of not-a-real key material, 0123456789\n" }.joined().utf8)
+    let chunks = stride(from: 0, to: paste.count, by: 512).map { Array(paste[$0..<min($0 + 512, paste.count)]) }
+    let result = try prompt(typing: chunks)
+    #expect(result.answer == .severalLines)
+    #expect(!result.shown.contains("not-a-real"))
+    #expect(result.leftover == 0)
+    #expect(result.echoesAfterwards)
+  }
+
+  @Test func cancelsWhenControlDComesFirst() throws {
+    #expect(try prompt(typing: [[0x04]]).answer == .cancelled)
+  }
+}
+
+/// What a prompt on a pseudo-terminal answered, what the terminal showed, how many bytes were left unread, and whether
+/// the terminal echoes again afterwards.
+private struct Prompted {
+  let answer: PromptAnswer
+  let shown: String
+  let leftover: Int
+  let echoesAfterwards: Bool
+}
+
+private struct NoPseudoTerminal: Error {}
+
+/// The answer of a prompt that runs on another thread, for the test to wait for.
+private final class AnswerBox: Sendable {
+  let answer = Mutex<Result<PromptAnswer, any Error>?>(nil)
+  let done = DispatchSemaphore(value: 0)
+}
+
+/// Shows a prompt on a new pseudo-terminal, types `chunks` once the prompt is up, and waits for its answer.
+private func prompt(typing chunks: [[UInt8]]) throws -> Prompted {
+  var primary: Int32 = -1
+  var secondary: Int32 = -1
+  guard openpty(&primary, &secondary, nil, nil, nil) == 0 else { throw NoPseudoTerminal() }
+  defer {
+    close(primary)
+    close(secondary)
+  }
+  let box = AnswerBox()
+  let terminal = secondary
+  DispatchQueue.global().async {
+    let answer = Result { try TerminalPrompt.ask("Value: ", reading: terminal, writing: terminal) }
+    box.answer.withLock { $0 = answer }
+    box.done.signal()
+  }
+  // The prompt writes its message only once echo is off, so typing starts after it shows.
+  var shown = shownText(primary, until: "Value: ")
+  for chunk in chunks {
+    var written = 0
+    while written < chunk.count {
+      let count = chunk[written...].withUnsafeBytes { write(primary, $0.baseAddress, $0.count) }
+      guard count > 0 else { break }
+      written += count
+    }
+    usleep(5_000)
+  }
+  guard box.done.wait(timeout: .now() + 10) == .success, let answer = box.answer.withLock({ $0 }) else {
+    throw NoPseudoTerminal()
+  }
+  shown += shownText(primary, until: nil)
+  var settings = termios()
+  tcgetattr(secondary, &settings)
+  return Prompted(
+    answer: try answer.get(), shown: shown, leftover: unreadBytes(secondary),
+    echoesAfterwards: settings.c_lflag & tcflag_t(ECHO) != 0)
+}
+
+/// What the primary side shows, read until `marker` appears or the terminal stays quiet for a while.
+private func shownText(_ primary: Int32, until marker: String?) -> String {
+  var shown: [UInt8] = []
+  var buffer = [UInt8](repeating: 0, count: 1024)
+  var waiting = pollfd(fd: primary, events: Int16(POLLIN), revents: 0)
+  while poll(&waiting, 1, marker == nil ? 100 : 5_000) > 0 {
+    let count = read(primary, &buffer, buffer.count)
+    guard count > 0 else { break }
+    shown += buffer[0..<count]
+    if let marker, String(decoding: shown, as: UTF8.self).contains(marker) { break }
+  }
+  return String(decoding: shown, as: UTF8.self)
+}
+
+/// How many bytes wait unread on the secondary side, partial lines included.
+private func unreadBytes(_ secondary: Int32) -> Int {
+  var settings = termios()
+  tcgetattr(secondary, &settings)
+  var raw = settings
+  raw.c_lflag &= ~tcflag_t(ICANON)
+  withUnsafeMutableBytes(of: &raw.c_cc) { characters in
+    characters[Int(VMIN)] = 0
+    characters[Int(VTIME)] = 0
+  }
+  tcsetattr(secondary, TCSANOW, &raw)
+  defer { tcsetattr(secondary, TCSANOW, &settings) }
+  var buffer = [UInt8](repeating: 0, count: 8192)
+  return max(0, read(secondary, &buffer, buffer.count))
+}
