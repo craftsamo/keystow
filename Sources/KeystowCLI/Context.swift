@@ -14,15 +14,19 @@ public struct Context: Sendable {
   /// Opens the store; nothing is opened until a command calls it.
   public var makeStore: @Sendable () throws -> Store
 
+  /// Opens a URL in the default browser.
+  public var openURL: @Sendable (String) throws -> Void
+
   public init(
     streams: any Streams, environment: [String: String], input: any InputSource, outputIsTerminal: Bool,
-    makeStore: @escaping @Sendable () throws -> Store
+    makeStore: @escaping @Sendable () throws -> Store, openURL: @escaping @Sendable (String) throws -> Void
   ) {
     self.streams = streams
     self.environment = environment
     self.input = input
     self.outputIsTerminal = outputIsTerminal
     self.makeStore = makeStore
+    self.openURL = openURL
   }
 
   /// The context of the command that is running.
@@ -40,13 +44,35 @@ public struct Context: Sendable {
       .appendingPathComponent("Library/Application Support/keystow/keystow.keychain-db").path
   }
 
-  /// The context of the `keystow` process: its own streams, environment and terminal, and the store at the default
-  /// path, whose password the login keychain keeps.
+  /// The context of the `keystow` process: its own streams, environment and terminal, the store at the default path,
+  /// whose password the login keychain keeps, and macOS's `open` command for URLs.
   public static func standard() -> Context {
     Context(
       streams: StandardStreams(), environment: ProcessInfo.processInfo.environment, input: StandardInput(),
       outputIsTerminal: isatty(STDOUT_FILENO) == 1,
-      makeStore: { try Store(path: defaultStorePath, keeper: try SecurityToolPasswordKeeper.login()) })
+      makeStore: { try Store(path: defaultStorePath, keeper: try SecurityToolPasswordKeeper.login()) },
+      openURL: openInBrowser)
+  }
+
+  /// The arguments of macOS's `open` for `url`. `-u` opens it as a URL even when a file at the same relative path
+  /// exists, so a file a repository holds can never start in its place.
+  static func openArguments(_ url: String) -> [String] {
+    ["-u", url]
+  }
+
+  /// Opens `url`, which a field holds and so is no secret, with macOS's `open` command, from the root directory.
+  private static func openInBrowser(_ url: String) throws {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    process.arguments = openArguments(url)
+    process.currentDirectoryURL = URL(fileURLWithPath: "/")
+    do {
+      try process.run()
+    } catch {
+      throw KeystowError.openFailed
+    }
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else { throw KeystowError.openFailed }
   }
 }
 

@@ -29,6 +29,10 @@ public enum KeystowError: Error, Equatable, Sendable {
   case notFound(ItemName)
   /// The folder holds no item.
   case emptyFolder(Folder)
+  /// The item has no `url` field to open.
+  case noURL(ItemName)
+  /// macOS could not open the URL.
+  case openFailed
   /// The item exists already.
   case alreadyExists(ItemName)
   /// A value that is empty, holds a NUL character or is not UTF-8.
@@ -47,12 +51,12 @@ public enum KeystowError: Error, Equatable, Sendable {
     switch self {
     case .invalidName, .invalidFolder, .invalidFieldName, .invalidField, .invalidAssignment, .invalidUsage: 2
     case .cancelled: 3
-    case .notFound, .emptyFolder: 4
+    case .notFound, .emptyFolder, .noURL: 4
     case .alreadyExists: 5
     case .valueRefused: 6
     case .storeUnavailable, .unreadable, .protected: 7
     case .refused: 8
-    case .keychain, .notVerified, .promptUnavailable: 1
+    case .keychain, .notVerified, .promptUnavailable, .openFailed: 1
     }
   }
 
@@ -83,6 +87,10 @@ public enum KeystowError: Error, Equatable, Sendable {
       "\(name): no such item"
     case .emptyFolder(let folder):
       "\(folder): the folder holds no item"
+    case .noURL(let name):
+      "\(name): the item has no url field to open"
+    case .openFailed:
+      "the URL cannot be opened"
     case .alreadyExists(let name):
       "\(name): the item exists already"
     case .valueRefused(let reason):

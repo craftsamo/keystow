@@ -46,6 +46,13 @@ final class StoreOpenings: Sendable {
   func record() { count.withLock { $0 += 1 } }
 }
 
+/// Records the URLs a command asked to open, in place of the browser.
+final class OpenedURLs: Sendable {
+  private let urls = Mutex<[String]>([])
+  var value: [String] { urls.withLock { $0 } }
+  func record(_ url: String) { urls.withLock { $0.append(url) } }
+}
+
 /// The result of running a command line: its exit code and what it wrote.
 struct Run {
   let code: Int32
@@ -56,7 +63,8 @@ struct Run {
 /// Runs `arguments` with `testStore` as the store, and the input, environment and terminal a test gives.
 func run(
   _ arguments: [String], store testStore: TestStore? = nil, input: FakeInput = FakeInput(),
-  environment: [String: String] = [:], outputIsTerminal: Bool = false, openings: StoreOpenings = StoreOpenings()
+  environment: [String: String] = [:], outputIsTerminal: Bool = false, openings: StoreOpenings = StoreOpenings(),
+  opened: OpenedURLs = OpenedURLs()
 ) -> Run {
   let streams = CapturedStreams()
   let path = testStore?.path
@@ -67,7 +75,8 @@ func run(
       openings.record()
       guard let path, let keeper else { throw KeystowError.storeUnavailable(reason: "the test gave no store") }
       return try Store(path: path, keeper: keeper)
-    })
+    },
+    openURL: { opened.record($0) })
   let code = CLI.run(arguments, context: context)
   return Run(code: code, output: streams.output, error: streams.error)
 }
