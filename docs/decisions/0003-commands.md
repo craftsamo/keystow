@@ -1,6 +1,6 @@
 # Commands and their output
 
-Settled on 2026-12-09 in [#11](https://github.com/craftsamo/keystow/issues/11).
+Settled on 2026-12-09 in [#11](https://github.com/craftsamo/keystow/issues/11). The default exposure and the picker were brought up to date on 2026-12-09 in [#15](https://github.com/craftsamo/keystow/issues/15).
 
 ## Decision
 
@@ -12,7 +12,7 @@ Settled on 2026-12-09 in [#11](https://github.com/craftsamo/keystow/issues/11).
   | write  | stores, changes or removes items, and never prints a value     | `set`, `edit`, `mv`, `rm`             |
   | reveal | prints a value, or hands it to a process that keystow launches | `get`                                 |
 
-  A command never moves to a riskier kind. Commands added later, for injection ([#12](https://github.com/craftsamo/keystow/issues/12)) and for Touch ID ([#13](https://github.com/craftsamo/keystow/issues/13)), take a kind by the same rule. So does the interactive picker that [#15](https://github.com/craftsamo/keystow/issues/15) plans, which this record leaves open: whether keystow has one of its own, or leaves picking to tools such as `fzf` reading `keystow ls`, it shows names and fields only.
+  A command never moves to a riskier kind. Commands added later, for injection ([#12](https://github.com/craftsamo/keystow/issues/12)) and for Touch ID ([#13](https://github.com/craftsamo/keystow/issues/13)), take a kind by the same rule. So would an interactive picker of keystow's own, which would show names and fields only. For now keystow has none, and leaves picking to tools such as `fzf` reading `keystow ls`.
 
 - **The kind follows from the name alone.** No option turns a read or write command into one that prints a value. Each command has one name, with no aliases and no abbreviations, and no option comes before the command name: `keystow --help`, `keystow -h` and `keystow --version` stand alone. A harness that runs commands for a coding agent can therefore allow read commands such as `keystow ls`, `keystow show` and `keystow check` by name, ask about the write commands, and refuse `keystow get`.
 - **`KEYSTOW_NO_REVEAL` turns `get` off.** When the variable is set and not empty, whatever its value, as `NO_COLOR` is read ([no-color.org](https://no-color.org)), `get` fails with exit code 8 before it opens the store. A harness sets it for the commands its agents run. It holds however the command line is written, but a process that unsets it gets around it: it guards against mistakes, not against a process that means to read a value. How the launch commands and shims of [#12](https://github.com/craftsamo/keystow/issues/12) behave under it, and with which exit code, is decided there.
@@ -53,7 +53,7 @@ Opens the item's `url` in the default browser, through macOS's `open` command, a
 Stores a new item with a value read as [Values in and out](#values-in-and-out) describes, and the fields given.
 
 - Without `--replace`, `set` refuses an existing NAME with exit code 5. With `--replace`, an existing item gets the new value and the fields and exposure given, and keeps the others; a missing one is created.
-- `--ref KEY=NAME` and `--exposure EXPOSURE` work as in `edit`. Without `--exposure`, a new item gets the default exposure that [#12](https://github.com/craftsamo/keystow/issues/12) decides for its type, or for an item with no type.
+- `--ref KEY=NAME` and `--exposure EXPOSURE` work as in `edit`. Without `--exposure`, a new item gets the default exposure of its type that decision 0002 gives: `explicit` for `private-key` and `mnemonic-phrase`, and `inject` for any other type or none.
 - keystow checks that NAME may be written before it asks for the value. The first write creates the store.
 
 ### `edit NAME [KEY=TEXT...]` — write
@@ -220,5 +220,5 @@ keystow writes the value nowhere but standard output: not to a log, a file or a 
 
 - The exit codes and JSON format 1 are a contract from the first release: a code keeps its meaning, and format 1 only gains keys.
 - The launch commands of [#12](https://github.com/craftsamo/keystow/issues/12) are reveal commands, and #12 decides how they and the shims behave under `KEYSTOW_NO_REVEAL`. The Touch ID reads of [#13](https://github.com/craftsamo/keystow/issues/13) go through `get`.
-- No command takes the store's path, which decision 0002 lets the user change; [#12](https://github.com/craftsamo/keystow/issues/12) decides where keystow's configuration holds it, together with the default exposure that `set` gives a new item.
+- No command takes the store's path, which decision 0002 lets the user change; [#12](https://github.com/craftsamo/keystow/issues/12) decides where keystow's configuration holds it.
 - The implementation maps Swift ArgumentParser's usage error to exit code 2, and refuses options before the command name.

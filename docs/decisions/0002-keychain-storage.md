@@ -1,6 +1,6 @@
 # Keychain storage and the item model
 
-Settled on 2026-12-09 in [#10](https://github.com/craftsamo/keystow/issues/10).
+Settled on 2026-12-09 in [#10](https://github.com/craftsamo/keystow/issues/10). The default exposure of each type was added on 2026-12-09 in [#15](https://github.com/craftsamo/keystow/issues/15).
 
 ## Decision
 
@@ -58,7 +58,7 @@ Settled on 2026-12-09 in [#10](https://github.com/craftsamo/keystow/issues/10).
   | `identifier`      | a value that is private but not secret, such as an email address or an account ID |
 
 - **References.** A reference names another item and is stored as `{"ref": "<name>"}`. A listing shows the name a reference holds, never a value. keystow reports a reference to a missing item, and lists the items that refer to a given one.
-- **Exposure.** `inject`: a launch may receive the item. `explicit`: only an explicit read, or a run that names the item, reaches it. `protected`: the item is behind Touch ID ([#13](https://github.com/craftsamo/keystow/issues/13)). Which items a launch receives, and the default exposure of each type, are decided in [#12](https://github.com/craftsamo/keystow/issues/12).
+- **Exposure.** `inject`: a launch may receive the item. `explicit`: only an explicit read, or a run that names the item, reaches it. `protected`: the item is behind Touch ID ([#13](https://github.com/craftsamo/keystow/issues/13)). Which items a launch receives is decided in [#12](https://github.com/craftsamo/keystow/issues/12). A new item gets `explicit` when its type is `private-key` or `mnemonic-phrase`, and `inject` for any other type or none; no type defaults to `protected`.
 - **`identifier` values** are shown only where a secret's value would be: an explicit read or a launch, never a listing.
 
 ## Context
@@ -83,6 +83,7 @@ An item created without an access object trusts only the program that created it
 
 - **Names instead of layers.** A store of project, repository and stage layers decides what a launch receives from where an item is kept, and injects every item of a layer. Declarations ([#12](https://github.com/craftsamo/keystow/issues/12)) name what a repository or a command receives instead: a launch gets only what it needs, a fresh clone can list what it is missing, and one item can be passed under different variable names. The store then needs nothing but a name for each item.
 - **Well-known fields are those keystow acts on.** `type` filters listings and sets a default exposure, `url` can be opened, `expires` is warned about, and `description` and `account` are shown and filtered. Everything else stays free-form.
+- **Default exposures.** A private key acts as its owner, and a mnemonic phrase yields every key derived from it, so either reaches a launch only when a run names it. Any other secret is what launches are for. Nothing defaults to `protected`, which needs the Touch ID tier ([#13](https://github.com/craftsamo/keystow/issues/13)).
 - **Relations are references in fields.** A key and its passphrase, a key and the phrase it was derived from, a client secret and its client ID: relations differ from one kind of secret to another, so keystow fixes none of them. A reference gets the same handling in any field: its name in listings, a missing item reported, and a list of what refers to an item.
 - **`identifier` for private values.** An email address or an account ID is not a secret, but it is better stored once than written into every repository that needs it, and listings do not show it.
 - **Values may span lines**, so PEM keys and JSON credentials fit. A type does not check a value, since keys and connection strings come in more forms than a check would allow.
