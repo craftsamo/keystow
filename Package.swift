@@ -24,7 +24,7 @@ let package = Package(
     // The executable: the command-line interface when started as `keystow`.
     .executableTarget(name: "keystow", dependencies: ["KeystowCLI"]),
     // Throwaway keychains for tests, which never reach a keychain of the user.
-    .target(name: "KeystowTestSupport", path: "Tests/KeystowTestSupport"),
+    .target(name: "KeystowTestSupport", dependencies: ["KeystowCore"], path: "Tests/KeystowTestSupport"),
     .testTarget(name: "KeystowCoreTests", dependencies: ["KeystowCore", "KeystowTestSupport"]),
     .testTarget(name: "KeystowCLITests", dependencies: ["KeystowCLI", "KeystowCore"]),
     .testTarget(name: "KeystowTestSupportTests", dependencies: ["KeystowTestSupport"]),

@@ -1,0 +1,176 @@
+import Foundation
+import KeystowTestSupport
+import Security
+import Testing
+
+@testable import KeystowCore
+
+/// Every store here lives in a throwaway directory, with its password in a throwaway keychain.
+@Suite struct StoreTests {
+  private let name = try! ItemName("acme/web/TOKEN")
+  private let value = try! SecretValue(Array("not-a-real-token".utf8))
+  private let document = ItemDocument(exposure: .inject, fields: [FieldKey(.type): .text("token")])
+
+  @Test func isEmptyBeforeItsFirstWrite() throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      #expect(!store.exists)
+      #expect(try store.items().isEmpty)
+      #expect(throws: KeystowError.notFound(name)) { try store.item(name) }
+      #expect(throws: KeystowError.notFound(name)) { try store.value(of: name) }
+      #expect(!store.exists)
+    }
+  }
+
+  @Test func createsItselfOnItsFirstWriteAndKeepsItsPassword() throws {
+    try withTestStore { testStore in
+      try testStore.open().add(name, value: value, document: document)
+      #expect(FileManager.default.fileExists(atPath: testStore.path))
+      let password = try #require(try testStore.keeper.password(for: testStore.path))
+      #expect(password.count == 64)
+      let searchList = searchListPaths()
+      #expect(!searchList.contains(resolved(testStore.path)))
+      #expect(!searchList.contains(resolved(testStore.keeperKeychain.path)))
+    }
+  }
+
+  @Test func refusesToCreateItselfAgainWhileItsPasswordIsKept() throws {
+    try withTestStore { testStore in
+      try testStore.open().add(name, value: value, document: document)
+      let kept = try testStore.keeper.password(for: testStore.path)
+      testStore.removeFile()
+      expectExitCode(7) { try testStore.open().add(name, value: value, document: document) }
+      #expect(!FileManager.default.fileExists(atPath: testStore.path))
+      #expect(try testStore.keeper.password(for: testStore.path) == kept)
+    }
+  }
+
+  @Test func readsBackAnItemItStored() throws {
+    try withTestStore { testStore in
+      try testStore.open().add(name, value: value, document: document)
+      let store = try testStore.open()
+      let item = try store.item(name)
+      #expect(item.document == document)
+      #expect(item.created != nil && item.modified != nil)
+      #expect(try store.value(of: name) == value)
+    }
+  }
+
+  @Test func refusesAnExistingName() throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      try store.add(name, value: value, document: document)
+      let other = try SecretValue(Array("another".utf8))
+      #expect(throws: KeystowError.alreadyExists(name)) { try store.add(name, value: other, document: document) }
+      #expect(try store.value(of: name) == value)
+    }
+  }
+
+  @Test func listsEveryItemSortedByName() throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      for raw in ["b/one", "a/two", "B/three"] {
+        try store.add(try ItemName(raw), value: value, document: document)
+      }
+      let items = try testStore.open().items()
+      #expect(items.map(\.name.rawValue) == ["B/three", "a/two", "b/one"])
+      #expect(items.allSatisfy { $0.document == document })
+    }
+  }
+
+  @Test func unlocksALockedStoreWithItsKeptPassword() throws {
+    try withTestStore { testStore in
+      try testStore.open().add(name, value: value, document: document)
+      testStore.lock()
+      #expect(try testStore.open().value(of: name) == value)
+    }
+  }
+
+  @Test func isUnavailableWhenItsPasswordIsMissing() throws {
+    try withTestStore { testStore in
+      try testStore.open().add(name, value: value, document: document)
+      testStore.lock()
+      try withThrowawayKeychain { empty in
+        let store = try testStore.open(keeper: try SecurityToolPasswordKeeper(keychainPath: empty.path))
+        expectExitCode(7) { try store.value(of: name) }
+        expectExitCode(7) { try store.items() }
+      }
+    }
+  }
+
+  @Test(arguments: [
+    "/Users/someone/Library/Keychains/k.keychain-db", "relative/k.keychain-db", "/tmp/somewhere/login.keychain-db",
+  ])
+  func refusesAPathItCannotUse(_ path: String) throws {
+    try withThrowawayKeychain { keychain in
+      let keeper = try SecurityToolPasswordKeeper(keychainPath: keychain.path)
+      #expect(throws: KeystowError.self) { try Store(path: path, keeper: keeper) }
+    }
+  }
+
+  @Test func letsAnyProgramDecryptAnItem() throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      try store.add(name, value: value, document: document)
+      let keychain = try #require(try store.keychain())
+      var query = store.itemQuery(name, keychain)
+      query[kSecReturnRef as String] = true
+      var result: CFTypeRef?
+      #expect(SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess)
+      var access: SecAccess?
+      #expect(SecKeychainItemCopyAccess(result as! SecKeychainItem, &access) == errSecSuccess)
+      let entries = SecAccessCopyMatchingACLList(try #require(access), kSecACLAuthorizationDecrypt) as? [SecACL] ?? []
+      #expect(!entries.isEmpty)
+      for entry in entries {
+        var applications: CFArray?
+        var description: CFString?
+        var prompt = SecKeychainPromptSelector()
+        #expect(SecACLCopyContents(entry, &applications, &description, &prompt) == errSecSuccess)
+        #expect(applications == nil)
+      }
+    }
+  }
+
+  @Test func listsAnItemOfALaterFormatButRefusesToReadItsValue() throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      try store.add(name, value: value, document: document)
+      let later = try ItemName("acme/later")
+      try testStore.addItemOfALaterFormat(later.rawValue)
+      let items = try testStore.open().items()
+      #expect(items.map(\.name) == [later, name])
+      #expect(items.first?.document == nil)
+      #expect(try store.item(later).document == nil)
+      expectExitCode(7) { try store.value(of: later) }
+    }
+  }
+}
+
+/// Expects `body` to fail with a ``KeystowError`` of exit code `code`.
+func expectExitCode(_ code: Int32, sourceLocation: SourceLocation = #_sourceLocation, _ body: () throws -> some Any) {
+  do {
+    _ = try body()
+    Issue.record("expected exit code \(code), but nothing failed", sourceLocation: sourceLocation)
+  } catch let error as KeystowError {
+    #expect(error.exitCode == code, "\(error.message)", sourceLocation: sourceLocation)
+  } catch {
+    Issue.record("expected a KeystowError, got \(error)", sourceLocation: sourceLocation)
+  }
+}
+
+/// `path` with its symbolic links resolved, as the search list holds paths.
+func resolved(_ path: String) -> String {
+  URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+}
+
+/// The paths of the keychains in the user's search list.
+func searchListPaths() -> [String] {
+  var list: CFArray?
+  guard SecKeychainCopySearchList(&list) == errSecSuccess, let keychains = list as? [SecKeychain] else { return [] }
+  return keychains.compactMap { keychain in
+    var length = UInt32(PATH_MAX)
+    var buffer = [CChar](repeating: 0, count: Int(length))
+    guard SecKeychainGetPath(keychain, &length, &buffer) == errSecSuccess else { return nil }
+    return resolved(String(cString: buffer))
+  }
+}
