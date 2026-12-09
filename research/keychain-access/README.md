@@ -1,6 +1,6 @@
 # Keychain access probe
 
-`probe.swift` and `run.zsh` show which programs a file-based keychain lets read an item without asking: the program that created it, a copy of it at another path, the same program rebuilt, and Apple's `security` command.
+`probe.swift` and `run.zsh` show which programs a file-based keychain lets read an item without asking: the program that created it, a copy of it at another path, the same program rebuilt, and Apple's `security` command. Their results, and the decision they support, are in [decision 0002](../../docs/decisions/0002-keychain-storage.md).
 
 The probe works only on a throwaway keychain that `run.zsh` creates and deletes, and refuses any other path. It turns user interaction off for its own process, so a read that needs approval fails instead of showing a dialog, and it never prints a value. The keychain's password is random and lives only in the process that creates it.
 
