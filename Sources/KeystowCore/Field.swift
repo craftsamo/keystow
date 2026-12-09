@@ -34,6 +34,11 @@ public struct FieldKey: Hashable, Comparable, Sendable, CustomStringConvertible 
     rawValue = string
   }
 
+  /// The key of a well-known field.
+  public init(_ field: WellKnownField) {
+    rawValue = field.rawValue
+  }
+
   public var description: String { rawValue }
 
   /// The well-known field this key names, if any.
