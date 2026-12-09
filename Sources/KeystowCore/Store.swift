@@ -67,6 +67,12 @@ public final class Store {
   /// One item's value. An item whose document this version cannot read is refused, since a later format may guard
   /// its value in a way this version does not know.
   public func value(of name: ItemName) throws -> SecretValue {
+    try reveal(name).value
+  }
+
+  /// One item's document and value, read together in one call, so that what the document says about the value, such
+  /// as its exposure, is about that very value. An item whose document this version cannot read is refused.
+  public func reveal(_ name: ItemName) throws -> (document: ItemDocument, value: SecretValue) {
     guard let keychain = try keychain() else { throw KeystowError.notFound(name) }
     var query = itemQuery(name, keychain)
     query[kSecReturnAttributes as String] = true
@@ -77,11 +83,11 @@ public final class Store {
     guard status == errSecSuccess, let found = result as? [String: Any] else {
       throw Self.error(status, "reading \(name)", name)
     }
-    guard Self.storedItem(found)?.document != nil else { throw KeystowError.unreadable(name) }
+    guard let document = Self.storedItem(found)?.document else { throw KeystowError.unreadable(name) }
     guard let data = found[kSecValueData as String] as? Data else {
       throw KeystowError.keychain(operation: "reading \(name)", status: status)
     }
-    return try SecretValue(Array(data))
+    return (document, try SecretValue(Array(data)))
   }
 
   // MARK: Writing
