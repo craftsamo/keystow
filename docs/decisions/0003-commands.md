@@ -34,7 +34,7 @@ Prints the name of every item under FOLDER, at any depth, or of every item when 
 | `--refers-to NAME`      | hold a reference to NAME in any field        |
 | `--expires-before DATE` | expire before DATE, a `YYYY-MM-DD`           |
 
-An item is listed when it passes every option given, and `--field` may be repeated. TEXT is compared exactly, case included, and `--field KEY=` is a usage error; a reference is found with `--refers-to`, whose NAME need not exist, so that references to a missing item can be listed. `--json` prints the JSON document described below instead of names. Listing nothing is not a failure.
+An item is listed when it passes every option given, and `--field` may be repeated. TEXT is compared exactly, byte for byte and case included, and `--field KEY=` is a usage error; a reference is found with `--refers-to`, whose NAME need not exist, so that references to a missing item can be listed. `--json` prints the JSON document described below instead of names. Listing nothing is not a failure.
 
 ### `show NAME` — read
 
@@ -42,11 +42,11 @@ Prints one item: its name, type, exposure and fields, the names that its referen
 
 ### `check` — read
 
-Prints the store's path, its state and every problem it finds. The state is `absent` when the store does not exist yet, `unlocked` when keystow opened it, and `unavailable` when it exists but does not open or unlock. An unavailable store is a problem, and its items are then not checked. The other problems are a reference to a missing item, an item past its `expires` date, and an item that this version cannot read. `check` exits with 9 when it finds a problem; an absent store has none. `--json` prints the JSON document.
+Prints the store's path, its state and every problem it finds. The state is `absent` when the store does not exist yet, `unlocked` when keystow opened it, and `unavailable` when it does not open or unlock, or when its file is missing while its password is kept, a store that decision 0002 does not make again. An unavailable store is a problem, and its items are then not checked. The other problems are a reference to a missing item, an item past its `expires` date in the user's time zone, and an item that this version cannot read. `check` exits with 9 when it finds a problem; an absent store has none. `--json` prints the JSON document.
 
 ### `open NAME` — read
 
-Opens the item's `url` in the default browser, through macOS's `open` command, and prints nothing. Since `url` holds only an `https:` or `http:` URL, `open` starts the browser and nothing else. An item with no `url` fails with 4.
+Opens the item's `url` in the default browser, through macOS's `open -u`, and prints nothing. Since `url` holds only an `https:` or `http:` URL, and `-u` takes it as a URL even where a file of the same name exists, `open` starts the browser and nothing else. An item with no `url` fails with 4.
 
 ### `set NAME [KEY=TEXT...]` — write
 
@@ -78,7 +78,7 @@ Print the usage of keystow or of one command, and keystow's version. `-h` is the
 
 ### What every command does
 
-- **A store that does not exist yet is empty.** `ls` prints nothing, `check` reports it `absent`, and `show`, `open`, `edit`, `mv`, `rm` and `get` exit with 4. Only `set` creates the store.
+- **A store that does not exist yet is empty.** `ls` prints nothing, `check` reports it `absent`, and `show`, `open`, `edit`, `mv`, `rm` and `get` exit with 4. Only `set` creates the store. A store whose file is missing while its password is kept reads as empty too, but `check` reports it `unavailable`, and `set` does not make it again.
 - **An item this version cannot read**, written by a later keystow in a later format, is listed by `ls` under its name and passes no option but FOLDER. `show` prints its name and marks it unreadable, `check` reports it, and `rm` removes it. `get`, `open`, `edit`, `set --replace` and `mv` refuse it with exit code 7 before they change anything, and a `mv` warns that it could not rewrite the references such items hold.
 - **Writes are read back.** `set` and `edit` change one item in one keychain call. `mv` and `rm` check every name first, then change one item at a time; when a keychain error stops them partway, they exit with 1 and list on standard error the items they already changed. A write that does not read back as written exits with 1 and names the item.
 
