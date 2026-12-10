@@ -11,7 +11,7 @@ Thank you for helping. This guide covers how to propose a change, set up the rep
 
 ## Setup
 
-You need macOS 15 or later with Xcode, whose Swift must be 6.0 or later, and Node.js `>=24` for the formatting tools.
+You need macOS 26 or later with Xcode, whose Swift must be 6.2 or later, and Node.js `>=24` for the formatting tools.
 
 ```sh
 git clone https://github.com/craftsamo/keystow.git
