@@ -55,17 +55,22 @@ public enum KeystowError: Error, Equatable, Sendable {
   case noDeclaration(reason: String)
   /// `link` found no `keystow` in `PATH` for the links to point at.
   case noKeystowInPath
+  /// `export` was asked for a variant it cannot apply: the declaration lacks it, or the name is no variant's name.
+  case noVariant(reason: String)
+  /// `export` could not supply a `required` variable, and printed nothing.
+  case requiredMissing([String])
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
     switch self {
     case .invalidName, .invalidFolder, .invalidFieldName, .invalidField, .invalidAssignment, .invalidUsage: 2
     case .cancelled: 3
-    case .notFound, .emptyFolder, .noURL, .noDeclaration: 4
+    case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant: 4
     case .alreadyExists: 5
     case .valueRefused: 6
     case .storeUnavailable, .unreadable, .protected: 7
     case .refused: 8
+    case .requiredMissing: 10
     case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath: 1
     }
   }
@@ -123,6 +128,10 @@ public enum KeystowError: Error, Equatable, Sendable {
       reason
     case .noKeystowInPath:
       "PATH finds no keystow for the links to point at"
+    case .noVariant(let reason):
+      reason
+    case .requiredMissing(let names):
+      "nothing is printed: required and not supplied: \(names.map(DisplayText.escaped).joined(separator: ", "))"
     }
   }
 
