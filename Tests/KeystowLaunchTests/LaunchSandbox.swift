@@ -69,6 +69,12 @@ final class LaunchSandbox {
     try Data(text.utf8).write(to: URL(fileURLWithPath: path))
   }
 
+  /// Writes `text` to `path` as an executable file.
+  func writeExecutable(_ text: String, to path: String) throws {
+    try write(text, to: path)
+    try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+  }
+
   /// The context of a launch of `name`: `environment` is added to `HOME` and a `PATH` of the links, then the real
   /// commands. The keeper is made from `keeper`; when it is nil, making it fails.
   func context(
@@ -129,17 +135,26 @@ extension LaunchDecision {
     if case .refuse(let code, _) = self { code } else { nil }
   }
 
-  /// The variables added, by name, with their values as text.
-  var additions: [String: String] {
-    guard case .run(_, let additions, _) = self else { return [:] }
-    return Dictionary(uniqueKeysWithValues: additions.map { ($0.name, String(decoding: $0.value, as: UTF8.self)) })
+  /// The variables added, in order, `KEYSTOW_LAUNCH` included.
+  private var addedVariables: [Injection.Variable] {
+    guard case .run(_, let additions, _) = self else { return [] }
+    return additions
   }
 
-  /// The names of the variables added, in order.
-  var additionNames: [String] {
-    guard case .run(_, let additions, _) = self else { return [] }
-    return additions.map(\.name)
+  /// Every variable added, by name, with its value as text, `KEYSTOW_LAUNCH` included.
+  var allAdditions: [String: String] {
+    Dictionary(uniqueKeysWithValues: addedVariables.map { ($0.name, String(decoding: $0.value, as: UTF8.self)) })
   }
+
+  /// The names of every variable added, in order, `KEYSTOW_LAUNCH` included.
+  var allAdditionNames: [String] { addedVariables.map(\.name) }
+
+  /// The variables the declarations pass, by name, with their values as text: ``allAdditions`` without the mark that
+  /// a launch leaves.
+  var additions: [String: String] { allAdditions.filter { $0.key != KeystowVariable.launch } }
+
+  /// The names of the variables the declarations pass, in order.
+  var additionNames: [String] { allAdditionNames.filter { $0 != KeystowVariable.launch } }
 
   /// The lines to write.
   var messages: [String] {

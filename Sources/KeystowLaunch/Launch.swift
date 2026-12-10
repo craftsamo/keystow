@@ -70,6 +70,17 @@ public enum Launch {
   private static func notAllowed(_ file: String) -> String {
     "\(prefix)\(DisplayText.escaped(file)) is not allowed, so it is left out; run keystow allow to allow it"
   }
+  private static func reason(of refusal: VariantSelection.Refusal) -> String {
+    switch refusal {
+    case .notAName: "\(KeystowVariable.variant) does not hold a variant's name"
+    case .another:
+      "it runs inside another launch, and \(KeystowVariable.variant) asks for another variant"
+    case .unknown(let variant): "no declaration here has the variant \(DisplayText.escaped(variant))"
+    }
+  }
+  private static func variantApplied(_ variant: String) -> String {
+    "\(prefix)variant \(DisplayText.escaped(variant))"
+  }
   private static func unusable(_ items: [ItemName]) -> String {
     "\(prefix)left out, since the last part of each name cannot be a variable: "
       + items.map { DisplayText.escaped($0.rawValue) }.joined(separator: listSeparator)
@@ -133,11 +144,19 @@ public enum Launch {
     }
 
     let environment = context.environment
+    let selection: VariantSelection
+    do {
+      selection = try VariantSelection.select(environment: environment, declarations: declarations)
+    } catch {
+      return .refuse(code: refusedCode, messages: [notStarted(name, reason(of: error))])
+    }
+    if let variant = selection.variant, !selection.isInsideLaunch { messages.append(variantApplied(variant)) }
+
     let withholds = KeystowVariable.isSet(KeystowVariable.noReveal, in: environment)
     let storePath = configuration.store ?? directories.defaultStorePath
     let injection = Injection.resolve(
       InjectionRequest(
-        declarations: declarations,
+        declarations: declarations, variant: selection.variant,
         isSet: { environment[$0] != nil || namesAlreadySet.contains($0) },
         withholdsSecrets: withholds,
         openStore: { try Store(path: storePath, keeper: DeferredPasswordKeeper(context.makeKeeper)) }))
@@ -150,7 +169,12 @@ public enum Launch {
     guard injection.missingRequired.isEmpty else {
       return .refuse(code: refusedCode, messages: messages + [missingRequired(name, injection.missingRequired)])
     }
-    return .run(command: command, additions: injection.variables, messages: messages)
+    var additions = injection.variables
+    if !selection.isInsideLaunch, !additions.isEmpty || selection.variant != nil {
+      let mark = Injection.Variable(name: KeystowVariable.launch, value: Array((selection.variant ?? "").utf8))
+      additions = (additions + [mark]).sorted { $0.name < $1.name }
+    }
+    return .run(command: command, additions: additions, messages: messages)
   }
 
   /// The repository's declaration when it is there, readable, allowed and well formed; nil, with a message in

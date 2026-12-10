@@ -140,6 +140,34 @@ import Testing
     }
   }
 
+  @Test func letsALaunchInsideALaunchAddOnlyWhatIsMissing() throws {
+    try launched { sandbox, store in
+      try sandbox.configure(
+        "[commands.outer.settings]\nA = \"from-outer\"\n"
+          + "[commands.inner.settings]\nA = \"from-inner\"\nB = \"b\"\n", store: store)
+      try sandbox.installBuilt("outer", script: "inner")
+      try sandbox.installBuilt("inner", script: "printf '%s|%s|%s' \"$A\" \"$B\" \"${KEYSTOW_LAUNCH-unset}\"")
+      let outcome = try sandbox.start(sandbox.shims + "/outer")
+      #expect(outcome.output == "from-outer|b|")
+      #expect(outcome.status == 0)
+      #expect(outcome.error.isEmpty)
+    }
+  }
+
+  @Test func appliesTheVariantThatTheEnvironmentAsksFor() throws {
+    try launched { sandbox, store in
+      let commands =
+        "[commands.gh.settings]\nWHERE = \"base\"\n[commands.gh.variants.production.settings]\nWHERE = \"production\"\n"
+      try sandbox.configure(commands, store: store)
+      try sandbox.installBuilt("gh", script: "printf '%s|%s' \"$WHERE\" \"${KEYSTOW_LAUNCH-unset}\"")
+      try sandbox.writeExecutable("#!/bin/sh\nKEYSTOW_VARIANT=production exec gh\n", to: sandbox.bin + "/asks")
+      let outcome = try sandbox.start(sandbox.bin + "/asks")
+      #expect(outcome.output == "production|production")
+      #expect(outcome.error == "keystow: variant production\n")
+      #expect(outcome.status == 0)
+    }
+  }
+
   @Test func isStillTheCommandLineInterfaceUnderItsOwnName() throws {
     try launched { sandbox, _ in
       try sandbox.linkBuilt("keystow")
