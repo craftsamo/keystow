@@ -11,7 +11,7 @@ Thank you for helping. This guide covers how to propose a change, set up the rep
 
 ## Setup
 
-You need macOS 15 or later with Xcode, whose Swift must be 6.0 or later, and Node.js `>=24` for the formatting tools.
+You need macOS 26 or later with Xcode, whose Swift must be 6.2 or later, and Node.js `>=24` for the formatting tools.
 
 ```sh
 git clone https://github.com/craftsamo/keystow.git
@@ -58,10 +58,16 @@ A maintainer labels the pull request. The label decides how far the next version
 
 | Label            | Next version                  |
 | ---------------- | ----------------------------- |
-| `breaking`       | major                         |
+| `breaking`       | minor until 1.0.0, then major |
 | `feature`        | minor                         |
 | `fix`            | patch                         |
 | `documentation`  | patch                         |
 | `dependencies`   | patch                         |
 | any other        | patch                         |
 | `skip-changelog` | left out of the release notes |
+
+[Decision 0007](docs/decisions/0007-license-and-distribution.md) says what a version promises, and when 1.0.0 comes.
+
+## License
+
+keystow is under the [Apache License, Version 2.0](LICENSE). What you contribute is taken under the same license, as its section 5 says.

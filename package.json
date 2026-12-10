@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "description": "Developer secrets on macOS: a keychain of keystow's own, declared secrets injected into the commands you launch, and a Touch ID tier for the keys that matter most.",
   "author": "craftsamo",
+  "license": "Apache-2.0",
   "private": true,
   "repository": {
     "type": "git",

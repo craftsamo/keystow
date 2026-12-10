@@ -15,7 +15,7 @@ keystow reads and writes the Keychain through Security. Its Touch ID tier uses C
 
 - Swift calls Security, CryptoKit and LocalAuthentication directly. Any other language would still need Swift code for the Secure Enclave and Touch ID.
 - Startup does not separate the compiled languages: a Swift program that prints and exits starts in 1.26 ms, a Rust one in 1.43 ms ([Measurements](#measurements)). What a launch costs beyond that is loading Security, about 1.8 ms, and the Keychain calls themselves. An earlier measurement in [#9](https://github.com/craftsamo/keystow/issues/9) put a process's first `SecItemCopyMatching` at about 12 ms and each later one well under 1 ms, so a launch's cost follows the number of processes it starts more than the language.
-- Homebrew builds a Swift package with the Command Line Tools (`uses_from_macos "swift" => :build`), which Homebrew itself requires, so a formula needs no other toolchain ([language-specific formulae](https://docs.brew.sh/Language-Specific-Formulae)).
+- Homebrew builds a Swift package with the Command Line Tools (`uses_from_macos "swift" => :build`), which it asks for whenever it builds from source, so a formula needs no other toolchain ([language-specific formulae](https://docs.brew.sh/Language-Specific-Formulae), [installation](https://docs.brew.sh/Installation)).
 
 ## Why one executable
 

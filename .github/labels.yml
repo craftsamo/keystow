@@ -5,7 +5,7 @@
   description: Something that did not work as documented
   color: D73A4A
 - name: breaking
-  description: Callers must change something; raises the major version
+  description: Callers must change something; raises the minor version until 1.0.0, then the major
   color: B60205
 - name: documentation
   description: Only the documentation changes
