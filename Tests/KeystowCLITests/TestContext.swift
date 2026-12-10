@@ -72,13 +72,34 @@ func run(
   let keeper = otherKeeper ?? testStore?.keeper
   let context = Context(
     streams: streams, environment: environment, input: input, outputIsTerminal: outputIsTerminal,
-    storePath: path ?? "/nonexistent/keystow.keychain-db",
+    directories: Directories(environment: ["HOME": "/nonexistent/home"], accountHome: { "/nonexistent/home" }),
+    configuration: { Configuration() }, storePath: { path ?? "/nonexistent/keystow.keychain-db" },
     makeStore: {
       openings.record()
       guard let path, let keeper else { throw KeystowError.storeUnavailable(reason: "the test gave no store") }
       return try Store(path: path, keeper: keeper)
     },
     openURL: { opened.record($0) })
+  let code = CLI.run(arguments, context: context)
+  return Run(code: code, output: streams.output, error: streams.error)
+}
+
+/// Runs `arguments` in a context that finds keystow's files through `environment`, as the `keystow` process does.
+/// `testStore`'s keeper stands in for the login keychain, and the account's home directory is `home`, so nothing of
+/// the user is read. Without a store, opening one fails.
+func runFinding(
+  _ arguments: [String], environment: [String: String], home: String, store testStore: TestStore? = nil,
+  input: FakeInput = FakeInput()
+) -> Run {
+  let streams = CapturedStreams()
+  let storeKeeper = testStore?.keeper
+  let context = Context.finding(
+    environment: environment, accountHome: { home }, streams: streams, input: input, outputIsTerminal: false,
+    keeper: {
+      guard let storeKeeper else { throw KeystowError.storeUnavailable(reason: "the test gave no store") }
+      return storeKeeper
+    },
+    openURL: { _ in })
   let code = CLI.run(arguments, context: context)
   return Run(code: code, output: streams.output, error: streams.error)
 }
