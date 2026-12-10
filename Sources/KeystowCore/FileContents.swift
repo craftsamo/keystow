@@ -15,8 +15,9 @@ public enum FileContents {
   private static let notRegular = "this is not a regular file"
 
   /// The bytes of the file at `path`, or nil when there is no file there. Throws ``KeystowError/unreadableFile``
-  /// when something is there that cannot be read, or that is larger than ``maximumSize``.
-  public static func read(_ path: String) throws -> [UInt8]? {
+  /// when something is there that cannot be read, or that is larger than `maximumSize`, which is ``maximumSize`` unless
+  /// a caller that reads larger files, such as `restore`, gives its own limit.
+  public static func read(_ path: String, maximumSize: Int = FileContents.maximumSize) throws -> [UInt8]? {
     // `O_NONBLOCK` keeps `open` from waiting on a FIFO that stands where a file belongs, as a repository that other
     // people wrote may hold one. It changes nothing for a regular file, the only kind that is read.
     let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
@@ -29,7 +30,7 @@ public enum FileContents {
     var status = stat()
     guard fstat(descriptor, &status) == 0 else { throw refusal(path, notRead) }
     guard status.st_mode & S_IFMT == S_IFREG else { throw refusal(path, notRegular) }
-    guard status.st_size <= maximumSize else { throw tooLarge(path) }
+    guard status.st_size <= maximumSize else { throw tooLarge(path, maximumSize) }
 
     var contents: [UInt8] = []
     var chunk = [UInt8](repeating: 0, count: chunkSize)
@@ -42,12 +43,12 @@ public enum FileContents {
       if count == 0 { return contents }
       contents.append(contentsOf: chunk[..<count])
       // The file may have grown since `fstat`.
-      guard contents.count <= maximumSize else { throw tooLarge(path) }
+      guard contents.count <= maximumSize else { throw tooLarge(path, maximumSize) }
     }
   }
 
-  private static func tooLarge(_ path: String) -> KeystowError {
-    refusal(path, "the file is larger than \(maximumSize) bytes")
+  private static func tooLarge(_ path: String, _ limit: Int) -> KeystowError {
+    refusal(path, "the file is larger than \(limit) bytes")
   }
 
   private static func refusal(_ path: String, _ reason: String) -> KeystowError {
