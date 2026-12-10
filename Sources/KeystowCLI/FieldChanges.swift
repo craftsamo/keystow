@@ -94,9 +94,17 @@ extension Store {
     _ references: [(field: FieldKey, target: ItemName)], of name: ItemName, to streams: any Streams
   ) throws {
     guard !references.isEmpty else { return }
-    let names = Set(try items().map(\.name))
-    for (field, target) in references where !names.contains(target) {
-      streams.error("keystow: warning: \(name): field \(field) refers to \(target), which does not exist\n")
-    }
+    KeystowCLI.warnAboutMissingReferences(references, of: name, among: Set(try items().map(\.name)), to: streams)
+  }
+}
+
+/// Warns about each of `references`, written to `name`, that names an item that is not among `names`, without
+/// stopping the command. For a caller that knows the names that exist, so that the store is not listed again.
+func warnAboutMissingReferences(
+  _ references: [(field: FieldKey, target: ItemName)], of name: ItemName, among names: Set<ItemName>,
+  to streams: any Streams
+) {
+  for (field, target) in references where !names.contains(target) {
+    streams.error("keystow: warning: \(name): field \(field) refers to \(target), which does not exist\n")
   }
 }
