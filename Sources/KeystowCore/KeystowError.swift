@@ -59,15 +59,19 @@ public enum KeystowError: Error, Equatable, Sendable {
   case noVariant(reason: String)
   /// `export` could not supply a `required` variable, and printed nothing.
   case requiredMissing([String])
+  /// The file that a command was told to read does not exist.
+  case noFile(path: String)
+  /// `import` left lines of a dotenv file out; the rest was stored.
+  case linesLeftOut(path: String, count: Int)
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
     switch self {
     case .invalidName, .invalidFolder, .invalidFieldName, .invalidField, .invalidAssignment, .invalidUsage: 2
     case .cancelled: 3
-    case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant: 4
+    case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant, .noFile: 4
     case .alreadyExists: 5
-    case .valueRefused: 6
+    case .valueRefused, .linesLeftOut: 6
     case .storeUnavailable, .unreadable, .protected: 7
     case .refused: 8
     case .requiredMissing: 10
@@ -132,6 +136,10 @@ public enum KeystowError: Error, Equatable, Sendable {
       reason
     case .requiredMissing(let names):
       "nothing is printed: required and not supplied: \(names.map(DisplayText.escaped).joined(separator: ", "))"
+    case .noFile(let path):
+      "\(DisplayText.escaped(path)): no such file"
+    case .linesLeftOut(let path, let count):
+      "\(DisplayText.escaped(path)): \(count == 1 ? "1 line was" : "\(count) lines were") left out"
     }
   }
 
