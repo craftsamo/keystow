@@ -7,9 +7,6 @@ struct GetCommand: ParsableCommand {
     commandName: "get",
     abstract: "Write an item's value to standard output.")
 
-  /// The variable that turns the reveal commands off.
-  static let noRevealVariable = "KEYSTOW_NO_REVEAL"
-
   @Argument(help: "The item's name.")
   var name: String
 
@@ -17,8 +14,8 @@ struct GetCommand: ParsableCommand {
     let context = Context.running
     // The command line is read first, so a usage error and --help behave the same under the variable.
     let name = try ItemName(self.name)
-    if let flag = context.environment[Self.noRevealVariable], !flag.isEmpty {
-      throw KeystowError.refused(reason: "values are not revealed while \(Self.noRevealVariable) is set")
+    if KeystowVariable.isSet(KeystowVariable.noReveal, in: context.environment) {
+      throw KeystowError.refused(reason: "values are not revealed while \(KeystowVariable.noReveal) is set")
     }
     let store = try context.makeStore()
     // The exposure is checked on the same read that returns the value.

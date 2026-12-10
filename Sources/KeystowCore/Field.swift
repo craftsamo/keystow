@@ -100,7 +100,7 @@ private let textDirectionControls: Set<UInt32> = [
 
 /// Whether field text refuses `scalar`: a control character, a line or paragraph separator, or a character that
 /// changes the direction of text.
-private func isRefusedInText(_ scalar: Unicode.Scalar) -> Bool {
+func isRefusedInText(_ scalar: Unicode.Scalar) -> Bool {
   switch scalar.properties.generalCategory {
   case .control, .lineSeparator, .paragraphSeparator: true
   default: textDirectionControls.contains(scalar.value)

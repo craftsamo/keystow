@@ -49,13 +49,15 @@ public enum KeystowError: Error, Equatable, Sendable {
   case unreadableFile(path: String, line: Int?, reason: String)
   /// A file or a link of keystow's own that cannot be written or removed.
   case ownFileFailed(path: String, reason: String)
+  /// `allow` found no declaration to allow: no repository here, or no `keystow.toml` at its root.
+  case noDeclaration(reason: String)
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
     switch self {
     case .invalidName, .invalidFolder, .invalidFieldName, .invalidField, .invalidAssignment, .invalidUsage: 2
     case .cancelled: 3
-    case .notFound, .emptyFolder, .noURL: 4
+    case .notFound, .emptyFolder, .noURL, .noDeclaration: 4
     case .alreadyExists: 5
     case .valueRefused: 6
     case .storeUnavailable, .unreadable, .protected: 7
@@ -113,6 +115,8 @@ public enum KeystowError: Error, Equatable, Sendable {
       "\(path): \(reason)"
     case .ownFileFailed(let path, let reason):
       "\(path): \(reason)"
+    case .noDeclaration(let reason):
+      reason
     }
   }
 

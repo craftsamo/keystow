@@ -12,6 +12,9 @@ public struct Context: Sendable {
   /// Whether standard output is a terminal.
   public var outputIsTerminal: Bool
 
+  /// The directory the command runs in, as an absolute path. The repository it lies in is found from it.
+  public var workingDirectory: String
+
   /// Where keystow finds its configuration and keeps its own data.
   public var directories: Directories
 
@@ -29,7 +32,7 @@ public struct Context: Sendable {
 
   public init(
     streams: any Streams, environment: [String: String], input: any InputSource, outputIsTerminal: Bool,
-    directories: Directories, configuration: @escaping @Sendable () throws -> Configuration,
+    workingDirectory: String, directories: Directories, configuration: @escaping @Sendable () throws -> Configuration,
     storePath: @escaping @Sendable () throws -> String, makeStore: @escaping @Sendable () throws -> Store,
     openURL: @escaping @Sendable (String) throws -> Void
   ) {
@@ -37,6 +40,7 @@ public struct Context: Sendable {
     self.environment = environment
     self.input = input
     self.outputIsTerminal = outputIsTerminal
+    self.workingDirectory = workingDirectory
     self.directories = directories
     self.configuration = configuration
     self.storePath = storePath
@@ -57,7 +61,8 @@ public struct Context: Sendable {
   /// only when a command needs it, and the store at the path the configuration gives, or else at its default path.
   /// `accountHome` gives the account's home directory, and `keeper` the keeper of the store's password.
   public static func finding(
-    environment: [String: String], accountHome: @escaping @Sendable () -> String, streams: any Streams,
+    environment: [String: String], accountHome: @escaping @Sendable () -> String, workingDirectory: String,
+    streams: any Streams,
     input: any InputSource, outputIsTerminal: Bool,
     keeper: @escaping @Sendable () throws -> any StorePasswordKeeper,
     openURL: @escaping @Sendable (String) throws -> Void
@@ -68,7 +73,7 @@ public struct Context: Sendable {
     let storePath: @Sendable () throws -> String = { try configuration().store ?? directories.defaultStorePath }
     return Context(
       streams: streams, environment: environment, input: input, outputIsTerminal: outputIsTerminal,
-      directories: directories, configuration: configuration, storePath: storePath,
+      workingDirectory: workingDirectory, directories: directories, configuration: configuration, storePath: storePath,
       makeStore: { try Store(path: storePath(), keeper: keeper()) }, openURL: openURL)
   }
 
@@ -77,7 +82,8 @@ public struct Context: Sendable {
   public static func standard() -> Context {
     finding(
       environment: ProcessInfo.processInfo.environment,
-      accountHome: { FileManager.default.homeDirectoryForCurrentUser.path }, streams: StandardStreams(),
+      accountHome: { FileManager.default.homeDirectoryForCurrentUser.path },
+      workingDirectory: FileManager.default.currentDirectoryPath, streams: StandardStreams(),
       input: StandardInput(), outputIsTerminal: isatty(STDOUT_FILENO) == 1,
       keeper: { try SecurityToolPasswordKeeper.login() }, openURL: openInBrowser)
   }
