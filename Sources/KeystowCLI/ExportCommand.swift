@@ -13,7 +13,6 @@ struct ExportCommand: ParsableCommand {
   var json = false
 
   // The reasons this file gives. Each is a fixed phrase: none holds what a variable held.
-  private static let notRevealed = "values are not revealed while \(KeystowVariable.noReveal) is set"
   private static let anotherVariant =
     "inside a launch, \(KeystowVariable.variant) asks for another variant than the launch's"
   private static let notAVariantName = "\(KeystowVariable.variant) does not hold a variant's name"
@@ -23,9 +22,7 @@ struct ExportCommand: ParsableCommand {
 
   func run() throws {
     let context = Context.running
-    if KeystowVariable.isSet(KeystowVariable.noReveal, in: context.environment) {
-      throw KeystowError.refused(reason: Self.notRevealed)
-    }
+    try context.refuseWhileNotRevealing()
     _ = try context.configuration()
     guard let repository = Repository.find(from: context.workingDirectory) else { return }
 

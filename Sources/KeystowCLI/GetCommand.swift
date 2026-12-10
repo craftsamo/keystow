@@ -14,9 +14,7 @@ struct GetCommand: ParsableCommand {
     let context = Context.running
     // The command line is read first, so a usage error and --help behave the same under the variable.
     let name = try ItemName(self.name)
-    if KeystowVariable.isSet(KeystowVariable.noReveal, in: context.environment) {
-      throw KeystowError.refused(reason: "values are not revealed while \(KeystowVariable.noReveal) is set")
-    }
+    try context.refuseWhileNotRevealing()
     let store = try context.makeStore()
     // The exposure is checked on the same read that returns the value.
     let (document, value) = try store.reveal(name)

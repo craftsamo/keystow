@@ -29,7 +29,7 @@ struct ImportCommand: ParsableCommand {
     let context = Context.running
     // The folder is checked before the file is read, so a usage error is one whatever the file holds.
     let folder = try Folder(self.folder, requiresFinalSlash: false)
-    let path = file.hasPrefix("/") ? file : context.workingDirectory + "/" + file
+    let path = context.absolutePath(file)
     guard let dotenv = try DotenvFile.read(path) else { throw KeystowError.noFile(path: path) }
     for leftOut in dotenv.leftOut { context.streams.error("keystow: \(leftOut.message(file: path))\n") }
     let refusals = dotenv.leftOut.filter(\.isRefusal).count

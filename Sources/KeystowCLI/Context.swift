@@ -48,6 +48,18 @@ public struct Context: Sendable {
     self.openURL = openURL
   }
 
+  /// `path` as an absolute path: itself when it begins with `/`, and otherwise the working directory joined to it.
+  func absolutePath(_ path: String) -> String {
+    path.hasPrefix("/") ? path : workingDirectory + "/" + path
+  }
+
+  /// Throws the refusal of a reveal command while `KEYSTOW_NO_REVEAL` is set.
+  func refuseWhileNotRevealing() throws {
+    if KeystowVariable.isSet(KeystowVariable.noReveal, in: environment) {
+      throw KeystowError.refused(reason: "values are not revealed while \(KeystowVariable.noReveal) is set")
+    }
+  }
+
   /// The context of the command that is running.
   @TaskLocal static var current: Context?
 
