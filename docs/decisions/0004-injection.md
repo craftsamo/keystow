@@ -1,6 +1,6 @@
 # Injection into launched commands
 
-Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12). How the home directory and the XDG variables are read, the part of TOML in full and the names in a declaration were added on 2026-12-10 in [#16](https://github.com/craftsamo/keystow/issues/16).
+Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12). How the home directory and the XDG variables are read, the part of TOML in full, the names in a declaration, how allowed declarations are recorded and what `keystow link` does with the files it finds were added on 2026-12-10 in [#16](https://github.com/craftsamo/keystow/issues/16).
 
 ## Decision
 
@@ -38,7 +38,7 @@ GH_TOKEN = "github/TOKEN"
 
 ### Declarations
 
-A repository's declaration is `keystow.toml` at the root of the repository a launch runs in: the nearest directory, from the working directory up, that holds `.git`. The file may be committed, or kept out of the repository's history for one person's use. A command's declaration has the same keys under its entry in the configuration.
+A repository's declaration is `keystow.toml` at the root of the repository a launch runs in: the nearest directory, from the working directory up, that holds `.git`, as a directory or, in a linked worktree or a submodule, as a file. The file may be committed, or kept out of the repository's history for one person's use. A command's declaration has the same keys under its entry in the configuration.
 
 ```toml
 folders = ["acme/web/"]
@@ -72,9 +72,18 @@ Both files are [TOML](https://toml.io/en/v1.0.0), read by a reader of keystow's 
 ### Allowing a declaration
 
 - `keystow allow` reads the declaration of the repository it runs in and prints on standard error what the declaration maps: each variable with its item or setting, each folder, `required` and the variants. It then records the declaration as allowed, in a file in `$XDG_DATA_HOME/keystow/allowed/` named by the SHA-256 of the declaration's path with every link resolved, a NUL byte and its content. The file holds the path, so that the records of repositories that moved or were deleted can be pruned. A change to the declaration, or a move of the repository, gives another name, so the declaration must be allowed again.
+- Each allowed version keeps its record, so a file that returns to an allowed content, as when a branch is switched back, needs no second `keystow allow`. `keystow allow` removes the records whose declaration is gone.
+- A setting's value is printed between quotes, and a character in it that could change how a terminal shows the line is written as an escape. So is such a character in a path or a command's name that any message of keystow shows, since a directory in a repository that other people wrote may be named anything.
+- A linked git worktree is a root of its own, with a declaration and a record of its own, so `keystow allow` is run once in each.
 - `keystow allow` exits with 4 when it runs outside a repository or the repository has no declaration, with 1 when it cannot read the declaration, and with 8 under `KEYSTOW_NO_REVEAL`.
 - A launch checks the record before it reads the declaration, so a launch never parses a declaration that is not allowed. It leaves the declaration out and names on standard error the file to allow.
 - The records lie outside the repository, so committing or checking out files allows nothing.
+
+### Links
+
+- `keystow link` makes a link in `shims` for each entry of the configuration, points a link that points elsewhere at keystow again, and removes the links that no entry names. It prints nothing on standard output, and says on standard error which links it made and removed.
+- It removes only links: any other file in `shims` is not keystow's own. When such a file has an entry's name, the command stays unwrapped, and `keystow link` says so and exits with 1.
+- It exits with 1 when `PATH` finds no `keystow` for the links to point at. It warns when `PATH` does not find a link first for a command it wraps, which would leave the command unwrapped without a word.
 
 ### Launching
 
@@ -104,7 +113,7 @@ Prints the variables that a launch in the current directory would receive from t
 
 - **A launch** exits with the command's status, or with 125 when keystow refuses or fails, 126 when the real command cannot be run and 127 when there is none, the codes that GNU `env` uses.
 - **`keystow export`** exits with 8 under `KEYSTOW_NO_REVEAL`, before it opens the store, and when, inside a launch, it is asked for a variant other than the launch's. It exits with 4 when it is asked for a variant that the repository's declaration lacks, with 10 when a `required` variable cannot be supplied, and with 1 when the configuration or the allowed declaration cannot be read.
-- **`keystow allow`** exits with 4, 1 or 8, as above. **`keystow link`** exits with 1 when it cannot make or remove a link.
+- **`keystow allow`** exits with 4, 1 or 8, as above. **`keystow link`** exits with 1 when it cannot make or remove a link, when a file that is not a link stands where one belongs, and when `PATH` finds no `keystow`.
 - **Every command that reads the configuration** exits with 1 when it cannot be read: every command that opens the store, `keystow link` and `keystow export`. `check` fails as well rather than report a problem, since it cannot tell which store to check. `help` and `--version` do not read the configuration.
 - A launch hands values to the process it starts, so it is a reveal in decision 0003's kinds. `keystow allow` and `keystow link` are write commands, and `keystow export` is a reveal command.
 
@@ -129,7 +138,7 @@ The XDG Base Directory Specification puts its defaults under `$HOME`, the tools 
 
 ## Why a declaration is allowed, and again after every change
 
-A declaration can set a variable that changes what a program runs, such as `NODE_OPTIONS` or `RUBYOPT`, and can hand any of the user's items to the repository's scripts under a name of its choosing. direnv runs no new or changed `.envrc` until the user allows it. mise loads no `[env]` from a directory that is not trusted, but its trust survives edits unless paranoid mode is on, so a change that `git pull` brings in takes effect unseen ([direnv(1)](https://direnv.net/man/direnv.1.html), [mise security](https://mise.jdx.dev/security.html)). fnox and `op run` trust the file as it is ([fnox security](https://fnox.jdx.dev/guide/security.html), [op run](https://developer.1password.com/docs/cli/reference/commands/run)). Allowing each version of the file, with what it maps printed, shows every change to the person whose secrets it reaches. A coding agent follows the message that names `keystow allow`, and an allowed declaration outlasts the agent's session, so `allow` is refused under `KEYSTOW_NO_REVEAL`.
+A declaration can set a variable that changes what a program runs, such as `NODE_OPTIONS` or `RUBYOPT`, and can hand any of the user's items to the repository's scripts under a name of its choosing. direnv runs no new or changed `.envrc` until the user allows it. mise loads no `[env]` from a directory that is not trusted, but its trust survives edits unless paranoid mode is on, so a change that `git pull` brings in takes effect unseen ([direnv(1)](https://direnv.net/man/direnv.1.html), [mise security](https://mise.jdx.dev/security.html)). fnox and `op run` trust the file as it is ([fnox security](https://fnox.jdx.dev/guide/security.html), [op run](https://developer.1password.com/docs/cli/reference/commands/run)). Allowing each version of the file, with what it maps printed, shows every change to the person whose secrets it reaches. direnv keeps the record of each version it was shown until its records are pruned ([rc.go](https://github.com/direnv/direnv/blob/71d0cd3e73ba2759d9b0dd03f03c0a84ad4f01c6/internal/cmd/rc.go), [cmd_prune.go](https://github.com/direnv/direnv/blob/71d0cd3e73ba2759d9b0dd03f03c0a84ad4f01c6/internal/cmd/cmd_prune.go)), and keystow keeps them as well: an approval is of one content at one path, and switching a branch back brings an approved content back. A linked worktree is another path, so its declaration is allowed on its own, as its `.envrc` is in direnv. A coding agent follows the message that names `keystow allow`, and an allowed declaration outlasts the agent's session, so `allow` is refused under `KEYSTOW_NO_REVEAL`.
 
 ## Why the repository's declaration wins
 
@@ -174,6 +183,7 @@ A script that loads secrets itself evaluates them in its shell or reads them as 
 - **Dotted keys**, such as `secrets.TOKEN = "…"`: a second way to write what a table's header writes, with rules of its own for the tables it may add to, in a reader that should stay small enough to check.
 - **Trust that survives edits**, as `mise trust` gives: a pulled change would take effect unseen.
 - **No approval**, as in fnox and `op run`: a clone's declaration would take effect at once.
+- **One record for each path, replaced by every `keystow allow`**: a branch switched back would need the approval again, though its content was approved before.
 - **The command's declaration winning, or a launch refused when both map a variable**: a repository could not point a command elsewhere, or every overlap would stop a launch.
 - **A folder named after the repository** for one with no declaration: it would guess at what a launch receives.
 - **Injected values winning over values already set**, as in envchain and chamber: a value exported to try something, or kept in `.env`, would lose to keystow's unseen.
@@ -193,6 +203,7 @@ A script that loads secrets itself evaluates them in its shell or reads them as 
 - keystow gains `keystow link` and `keystow allow`, which are write commands, and `keystow export`, which is a reveal command. Launches are reveals. Decision 0003's table of kinds lists them, and its table of exit codes gains 10.
 - The keys of the configuration and of declarations are a contract, as decision 0003's JSON is: a later version adds keys, and an earlier one refuses a key it does not know, so a file written for a later keystow fails as a whole rather than in part.
 - No launch reaches an `explicit` item, and decision 0002 now says so.
+- A linked git worktree needs its own `keystow allow`. One approval for all of a repository's worktrees would trust a repository where this decision trusts a file's path, and would be a decision of its own.
 - A process whose `HOME` is not the account's home directory finds keystow's configuration, its data and the store's default path under that `HOME`, and so starts with no configuration and an empty store.
 - A launch leaves to the program only the names in `.env` and `.env.local`, in the repository's root and the working directory. Other files that a framework reads, such as `.env.development`, are not looked at.
 - The implementation in [#16](https://github.com/craftsamo/keystow/issues/16) keeps within both budgets, measured as below.
