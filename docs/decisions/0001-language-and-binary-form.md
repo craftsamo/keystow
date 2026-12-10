@@ -9,7 +9,7 @@ Settled on 2026-12-09 in [#9](https://github.com/craftsamo/keystow/issues/9).
 
 ## Context
 
-keystow reads and writes the Keychain through Security. Its Touch ID tier may use CryptoKit for a Secure Enclave key and LocalAuthentication for Touch ID; [#13](https://github.com/craftsamo/keystow/issues/13) decides how. The shim runs before every launch of a wrapped command, so whatever it costs is paid on every launch. A Homebrew formula has to be able to build keystow from source.
+keystow reads and writes the Keychain through Security. Its Touch ID tier uses CryptoKit for keys of the Secure Enclave and LocalAuthentication for Touch ID, as [decision 0006](0006-touch-id-tier.md) has it. The shim runs before every launch of a wrapped command, so whatever it costs is paid on every launch. A Homebrew formula has to be able to build keystow from source.
 
 ## Why Swift
 

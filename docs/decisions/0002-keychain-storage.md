@@ -1,6 +1,6 @@
 # Keychain storage and the item model
 
-Settled on 2026-12-09 in [#10](https://github.com/craftsamo/keystow/issues/10). The default exposure of each type, and the stores keystow refuses to make, were added on 2026-12-09 in [#15](https://github.com/craftsamo/keystow/issues/15).
+Settled on 2026-12-09 in [#10](https://github.com/craftsamo/keystow/issues/10). The default exposure of each type, and the stores keystow refuses to make, were added on 2026-12-09 in [#15](https://github.com/craftsamo/keystow/issues/15). What a `protected` item keeps in place of its value was added on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13).
 
 ## Decision
 
@@ -58,7 +58,7 @@ Settled on 2026-12-09 in [#10](https://github.com/craftsamo/keystow/issues/10). 
   | `identifier`      | a value that is private but not secret, such as an email address or an account ID |
 
 - **References.** A reference names another item and is stored as `{"ref": "<name>"}`. A listing shows the name a reference holds, never a value. keystow reports a reference to a missing item, and lists the items that refer to a given one.
-- **Exposure.** `inject`: a launch may receive the item. `explicit`: only an explicit read reaches it, never a launch. `protected`: the item is behind Touch ID ([#13](https://github.com/craftsamo/keystow/issues/13)). Which items a launch receives is decided in [decision 0004](0004-injection.md). A new item gets `explicit` when its type is `private-key` or `mnemonic-phrase`, and `inject` for any other type or none; no type defaults to `protected`.
+- **Exposure.** `inject`: a launch may receive the item. `explicit`: only an explicit read reaches it, never a launch. `protected`: the item is behind Touch ID, and its data is not its value but its value sealed, in a file that is text too ([decision 0006](0006-touch-id-tier.md)). Which items a launch receives is decided in [decision 0004](0004-injection.md). A new item gets `explicit` when its type is `private-key` or `mnemonic-phrase`, and `inject` for any other type or none; no type defaults to `protected`.
 - **`identifier` values** are shown only where a secret's value would be: an explicit read or a launch, never a listing.
 
 ## Context
@@ -83,7 +83,7 @@ An item created without an access object trusts only the program that created it
 
 - **Names instead of layers.** A store of project, repository and stage layers decides what a launch receives from where an item is kept, and injects every item of a layer. Declarations ([#12](https://github.com/craftsamo/keystow/issues/12)) name what a repository or a command receives instead: a launch gets only what it needs, a fresh clone can list what it is missing, and one item can be passed under different variable names. The store then needs nothing but a name for each item.
 - **Well-known fields are those keystow acts on.** `type` filters listings and sets a default exposure, `url` can be opened, `expires` is warned about, and `description` and `account` are shown and filtered. Everything else stays free-form.
-- **Default exposures.** A private key acts as its owner, and a mnemonic phrase yields every key derived from it, so neither reaches a launch: each is read only explicitly. Any other secret is what launches are for. Nothing defaults to `protected`, which needs the Touch ID tier ([#13](https://github.com/craftsamo/keystow/issues/13)).
+- **Default exposures.** A private key acts as its owner, and a mnemonic phrase yields every key derived from it, so neither reaches a launch: each is read only explicitly. Any other secret is what launches are for. Nothing defaults to `protected`, which needs the Touch ID tier ([decision 0006](0006-touch-id-tier.md)).
 - **Relations are references in fields.** A key and its passphrase, a key and the phrase it was derived from, a client secret and its client ID: relations differ from one kind of secret to another, so keystow fixes none of them. A reference gets the same handling in any field: its name in listings, a missing item reported, and a list of what refers to an item.
 - **`identifier` for private values.** An email address or an account ID is not a secret, but it is better stored once than written into every repository that needs it, and listings do not show it.
 - **Values may span lines**, so PEM keys and JSON credentials fit. A type does not check a value, since keys and connection strings come in more forms than a check would allow.
@@ -103,7 +103,7 @@ An item created without an access object trusts only the program that created it
 
 ## Threat model
 
-- **The store unlocked**, from keystow's first use after login until logout: any process running as the user can read every item, through keystow, through `security` or through the Keychain APIs, since every item lets any program decrypt it. What keystow adds: listings never print a value ([#11](https://github.com/craftsamo/keystow/issues/11)), a launch receives only the declared items whose exposure lets it ([#12](https://github.com/craftsamo/keystow/issues/12)), and a `protected` item needs Touch ID ([#13](https://github.com/craftsamo/keystow/issues/13)).
+- **The store unlocked**, from keystow's first use after login until logout: any process running as the user can read every item, through keystow, through `security` or through the Keychain APIs, since every item lets any program decrypt it. What keystow adds: listings never print a value ([#11](https://github.com/craftsamo/keystow/issues/11)), a launch receives only the declared items whose exposure lets it ([#12](https://github.com/craftsamo/keystow/issues/12)), and what any process reads of a `protected` item is its value sealed, which opens only with Touch ID ([decision 0006](0006-touch-id-tier.md), which has a threat model of its own).
 - **The store locked**: while the user is logged in, a locked store protects nothing from the user's own processes, which can read its password from the login keychain. It protects the file at rest, in a copy, in a backup, or on the disk while the user is logged out: the items are encrypted under the file's password, which is in the login keychain, which only the user's login password unlocks.
 - **Other users of the Mac** cannot read the items without the file's password, nor the login keychain that holds it.
 - **Not covered**: code that runs as the user while the store is unlocked, and an administrator, who can run code as the user.

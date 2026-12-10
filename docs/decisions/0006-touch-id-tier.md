@@ -1,0 +1,178 @@
+# The Touch ID tier
+
+Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13).
+
+## Decision
+
+- **A protected value is stored sealed.** The data of an item whose exposure is `protected` is an [age](https://c2sp.org/age) file whose payload is the value. Two stanzas open it, each alone: one for the Mac that sealed it, and one for a recovery key.
+- **The Mac's stanza is to two keys of its Secure Enclave**, which work only after Touch ID, with a finger that was enrolled when they were made. No password stands in for the finger.
+- **A read asks once per command**, in a dialog that says what keystow is about to read, and waits for an answer for 60 seconds at most.
+- **A recovery key opens every protected value without the Mac.** keystow makes it, shows its private half once and keeps its public half only, and a store takes no protected value before it has one.
+- **Both stanzas hold against a quantum computer.** That takes ML-KEM, and so macOS 26 for this tier, while the rest of keystow keeps macOS 15.
+
+The commands that set the tier up, read through it and recover with it are for [#18](https://github.com/craftsamo/keystow/issues/18). This record settles what they rest on.
+
+### A sealed value
+
+- **The item.** A protected item is an item as [decision 0002](0002-keychain-storage.md) lays one out, and only its data differs: where another item has its value, it has the sealed file, in the armored form, which is text. Its name, its fields and its exposure are read as any item's are, so listings ask for nothing.
+- **The file** is an age file of version 1 in the strict PEM that the format calls its ASCII armor. Its header has two stanzas, the Mac's and then the recovery key's, and its payload is the value.
+- **The Mac's stanza** is keystow's own. Its type is `github.com/craftsamo/keystow/mlkem768p256`, a fully-qualified name, as the format advises for a stanza that is not native. It wraps the file key with HPKE ([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180)) in the mode with a pre-shared key:
+
+  | Part of HPKE       | What it is                                                                   |
+  | ------------------ | ---------------------------------------------------------------------------- |
+  | KEM                | DHKEM(P-256, HKDF-SHA256), to the Mac's P-256 key                            |
+  | KDF and AEAD       | HKDF-SHA256 and ChaCha20-Poly1305                                            |
+  | `info`             | the stanza's type                                                            |
+  | The pre-shared key | the shared secret of an ML-KEM-768 encapsulation to the Mac's ML-KEM-768 key |
+  | Its identifier     | that encapsulation                                                           |
+
+  The stanza has three arguments: its type, the encapsulation of 1,088 bytes, and HPKE's encapsulated key, an uncompressed point of 65 bytes, the last two in the format's base64. Its body is the 32 bytes that HPKE makes of the file key.
+
+- **The recovery stanza** is age's `mlkem768x25519`: HPKE in its base mode with ML-KEM-768 and X25519.
+- **The Mac's keys** are a P-256 key for key agreement and an ML-KEM-768 key, which CryptoKit makes in the Secure Enclave under an access control of `.privateKeyUsage` and `.biometryCurrentSet`. A store has one pair. What restores them, the `dataRepresentation` of each, is kept in the store beside the items, together with the recovery key's public half, in a record that no listing shows. None of the three is a secret.
+- **Sealing asks for nothing.** A value is sealed to public halves, so protecting a value, and replacing a protected one, need no Touch ID.
+
+### What a read asks
+
+- **Once per command.** Before it opens the first protected value, keystow asks for the right to use the keys, with `LAContext.evaluateAccessControl`, and gives a reason that says what it is about to read: the item's name, or how many items when there are several. macOS shows the reason inside a sentence of its own, which names the program that asks: in English, `"keystow" is trying to <reason>.`
+- **No dialog after that one.** keystow then forbids the context to show a dialog, so that an operation which would ask again fails instead, opens the values, and invalidates the context, which gives the approval up.
+- **Sixty seconds.** A dialog that has no answer after 60 seconds is taken down, by invalidating its context.
+- **What a read exits with**, in the codes of [decision 0003](0003-commands.md):
+
+  | Code | When                                                                                                                                                                                                                                                                                                                         |
+  | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | 3    | The read was not approved: the dialog was cancelled, had no answer in 60 seconds, or was taken away by macOS, which happens at once behind a locked screen.                                                                                                                                                                  |
+  | 7    | The read could not be asked for, or the keys do not open the value: no Touch ID in reach, no finger enrolled, Touch ID locked after tries that failed, fingers added or removed since the keys were made, a store that came from another Mac, or a macOS before 26. The message says which, and when recovery is the way on. |
+
+- **Whatever opens a protected value asks**: `get`, a change of an item's exposure away from `protected`, and whatever else #18 lets read one. Listing, renaming and removing open nothing, and ask for nothing.
+
+### The recovery key
+
+- **What it is.** An identity of age's post-quantum kind: 32 random bytes, written as `AGE-SECRET-KEY-PQ-1…` in 77 characters that end in a checksum. Its public half is an `age1pq1…` recipient of 1,959 characters.
+- **How it is made.** keystow makes it and shows the private half once: on the terminal, never on standard output, in a file or in a message, and on the terminal's alternate screen, as a pager shows its text, so that it does not stay in the scrollback. It then asks for the key to be typed back, without echo, and goes on only when what was typed is the key. It keeps the public half in the store and the private half nowhere.
+- **A key that exists already** is typed in instead of a new one being made: the key of another Mac's store, so that one key serves them all, or one that `age-keygen -pq` made.
+- **First of all.** A store takes no protected value before it has a recovery key.
+- **Recovering.** On a Mac whose keys do not open the store's protected values, the person types the recovery key. keystow makes a pair of keys for that Mac, opens every protected value with the recovery key, and seals each again to the new pair and to the same recovery key.
+- **Replacing it** takes Touch ID on a Mac whose keys work: every protected value is opened and sealed again to the new recovery key.
+- **Without keystow.** The `age` program opens a sealed value with the recovery key: it reads the armored form, takes the stanza it knows and passes over the other.
+
+## Context
+
+Some secrets must never be read silently ([#8](https://github.com/craftsamo/keystow/issues/8)): a private key acts as its owner, and a mnemonic phrase yields every key derived from it. keystow's store cannot guard them. Every item in it lets any program of the user decrypt it, because automations read their secrets with no one there, and a build from source cannot carry the entitlement that the data protection keychain asks for ([decision 0002](0002-keychain-storage.md)). A file-based keychain has no access control that asks for a finger either: protection with biometrics exists in the data protection keychain alone ([TN3137](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains)).
+
+So a protected value has to be ciphertext before it reaches the store, under a key that works only with a finger on the sensor. A key that one Mac's hardware alone can use is lost with that Mac, so the value needs a second way in that does not pass through it.
+
+## Why keys of the Secure Enclave, used by keystow itself
+
+- CryptoKit makes a key in the Secure Enclave under an access control, and what it hands back is "an encrypted block that only the same Secure Enclave can later use to restore the key" ([Storing CryptoKit keys in the keychain](https://developer.apple.com/documentation/cryptokit/storing-cryptokit-keys-in-the-keychain)). The key is kept wherever that block is kept, so it needs no keychain that asks for an entitlement.
+- The prototype made such keys, and used them after Touch ID, from an executable with the linker's ad-hoc signature and no entitlement, which is what Homebrew builds ([decision 0002](0002-keychain-storage.md)). Keys that one build made were used by another with another code hash, so an upgrade keeps them ([The prototype](#the-prototype)).
+- Nothing more is installed, and keystow holds the `LAContext`, so one approval can serve a whole command.
+- The price is that the block is no secret. Any process of the user can read it from the store and ask the Secure Enclave for the same operation, so the dialog is the only gate. The [threat model](#threat-model) says what that leaves open.
+
+## Why two keys for the Mac, and a stanza of keystow's own
+
+- age 1.4.0, of 2026-12-01, calls keys on X25519 legacy: "we don't believe age's original X25519-based keys are up to that job anymore". It makes post-quantum keys by default, warns on every use of another, and is to refuse to encrypt to one ([release notes](https://github.com/FiloSottile/age/releases/tag/v1.4.0), [age and post-quantum cryptography](https://age-encryption.org/pq-warning)). A protected value is a secret of lasting worth, a recovery key is kept for years, and a copy of a ciphertext that is taken today can be opened whenever its curve is broken. A P-256 key of the Secure Enclave is such a curve.
+- So each stanza pairs ML-KEM-768 with a curve, and stays closed for as long as either holds: ML-KEM is young, and the curves are what a quantum computer breaks. CryptoKit has ML-KEM, Secure Enclave keys for it and X-Wing, the pair of ML-KEM-768 and X25519, from macOS 26 on.
+- The Secure Enclave has no key that is both at once, and CryptoKit's HPKE has no KEM that pairs ML-KEM with P-256. RFC 9180 names the way to join them: with a pre-shared key, HPKE's secrecy is "preserved through the use of a pre-shared key" when "a non-quantum-resistant KEM used with HPKE is broken by a quantum computer" ([section 9.1.1](https://www.rfc-editor.org/rfc/rfc9180#section-9.1.1)). The shared secret of the ML-KEM encapsulation is that pre-shared key, and every step is CryptoKit's.
+- The stanza that age itself writes for hardware keys, `mlkem768p256tagv2`, would have other programs read keystow's files. But it replaced `mlkem768p256tag` on 2026-12-01, its specification was a draft on 2026-12-10, and the format's test vectors hold none for it ([C2SP#402](https://github.com/C2SP/C2SP/pull/402), [CCTV](https://github.com/C2SP/CCTV/tree/main/age/testdata)). Its KEM is not in CryptoKit's HPKE, so keystow would carry an HPKE of its own.
+- Only the Mac that wrote the Mac's stanza can ever read it. The stanza that other programs read, the recovery key's, is age's own.
+
+## Why one age file, in the armored form
+
+- Both stanzas wrap one file key under one header, whose MAC covers them both, so the two ways in open the same value or neither.
+- The `age` program opens the file with the recovery key, so recovery does not depend on keystow. An implementation "MUST ignore unrecognized stanzas", and the format's test vectors hold a file with a stanza of an unknown type beside an `mlkem768x25519` one ([age](https://c2sp.org/age), [CCTV](https://github.com/C2SP/CCTV/tree/main/age/testdata)).
+- The armored form is text. An item's data stays text, as decision 0002 has it, and a document of [decision 0005](0005-import-and-backups.md) can hold a sealed value as it is stored.
+- keystow reads and writes the age format already (decision 0005). The tier adds two stanzas, the armor and the keys' Bech32 to that code.
+
+## Why one prompt per command, asked for ahead
+
+- One approval covers every operation of its `LAContext`. In the prototype one touch opened three values with both keys, and the context still opened values a minute and a half later. A second context asked again.
+- A process that means harm therefore gets every protected value from one approval, whatever keystow does in its own process. A prompt per value would cost the person a touch per value and cost such a process nothing.
+- Left to itself, CryptoKit asks at the first operation, and the dialog says only that the program "needs to authenticate to continue", as a user of age-plugin-se wrote it down ([fnox discussion 756](https://github.com/jdx/fnox/discussions/756)). Asking ahead with `evaluateAccessControl` puts keystow's reason into the dialog, as `"<appname>" is trying to <localized reason>.` (the header of LocalAuthentication), and its outcomes are the documented errors of LocalAuthentication ([LAError](https://developer.apple.com/documentation/localauthentication/laerror-swift.struct)).
+- With `interactionNotAllowed` set after the approval, no second dialog can come from an operation that keystow did not foresee: it fails with `LAError.notInteractive` instead.
+- Invalidating the context ends the approval, so keystow holds one no longer than the read takes.
+
+## Why the fingers enrolled then, and no password
+
+- `.biometryCurrentSet` is "invalidated if fingers are added or removed", `.biometryAny` is "still accessible by Touch ID if fingers are added or removed", and `.userPresence` takes "either biometry or passcode" ([biometryCurrentSet](https://developer.apple.com/documentation/security/secaccesscontrolcreateflags/biometrycurrentset), [biometryAny](https://developer.apple.com/documentation/security/secaccesscontrolcreateflags/biometryany), [userPresence](https://developer.apple.com/documentation/security/secaccesscontrolcreateflags/userpresence)).
+- macOS enrolls a finger for whoever enters the login password ([Use Touch ID on Mac](https://support.apple.com/guide/mac-help/use-touch-id-mchl16fbf90a/mac)). With any enrolled finger, whoever knows that password and sits at the Mac enrolls a finger of their own and reads. With the password in a finger's place, the password alone reads, and a password can be watched, guessed or phished.
+- With the fingers enrolled then, neither works. The price is that a finger added or removed stops the keys from working, until the values are recovered or, as age-plugin-se notes of such keys, the added finger is removed ([README](https://github.com/remko/age-plugin-se/blob/v0.3.0/README.md)). The recovery key is there for it.
+- A Mac with no Touch ID in reach reads no protected value. The tier is for secrets that a person uses at the Mac.
+
+## Why a dialog whenever a read is asked for, and 60 seconds
+
+- keystow cannot tell an automation from a tool that a person uses without a terminal, such as the helper of a graphical Git client. A Touch ID dialog needs no terminal, and such a tool is where it serves best.
+- Two things keep an automation from waiting for an answer that never comes. Behind a locked screen macOS refuses the dialog at once, and with it the read. And a dialog that nobody answers is taken down after 60 seconds, long enough to notice it, read it and reach the sensor.
+- The two exit codes tell a script what happened without its reading a message: 3 when someone could have approved and did not, 7 when asking again will not help until something changes.
+
+## Why keystow makes the recovery key, and has it typed back
+
+- The recovery key is the one way back when the Mac is lost, or when its fingers change. A copy that does not work must show on the day it is made, not on the day it is needed, so keystow has it typed back. Its Bech32 checksum finds any slip of up to four characters in a key of this length ([BIP173](https://github.com/bitcoin/bips/blob/master/bip-0173.mediawiki)).
+- keystow keeps the public half, which seals, and never the private half, which opens. A private half that lay on the Mac would be read by any process of the user, and the tier would guard nothing.
+- A terminal keeps what was printed in its scrollback, and some terminals save that to disk (decision 0003). The alternate screen is not part of the scrollback, so the key is gone from the terminal once it was typed back.
+- The key is age's own kind, so `age-keygen -pq` makes one too, and whoever would rather make it elsewhere types it in. Typing a key in is also how a second Mac's store comes to share the first one's key, so a person keeps one key, not one per Mac.
+
+## Alternatives turned down
+
+- **A signed helper with a biometric item in the data protection keychain**: the one design in which other processes can neither read the item nor raise its prompt. It needs a paid Apple Developer account and a signed bundle with a provisioning profile, which decision 0002 turned down for a build from source.
+- **Running `age` with age-plugin-se**: two more programs, of which Homebrew ships the plugin for macOS 26 only, a prompt per value, since each value is a process of its own, and every value handed to whichever program `PATH` finds under those names (decision 0005).
+- **Keys on curves alone**, X25519 for recovery and P-256 for the Mac: they would run on macOS 15, and `age` 1.4.0 warns at every use of them.
+- **ML-KEM alone for the Mac**: one algorithm, standardized in 2024, with nothing behind it.
+- **age's stanza for hardware keys**: a draft that changed in the month of this decision, with no test vectors, and an HPKE of keystow's own.
+- **A stanza of the Mac's and a separate file for recovery**: nothing would hold the two to one value.
+- **One key for the whole store, wrapped once**, with the values under it: `age` could not open a value, and recovery would need keystow.
+- **The item's name sealed with its value**, so that a sealed value cannot be put under another name: `mv` would then need Touch ID, and a process that can write to the store can remove an item anyway.
+- **A prompt per value**: more touches, and no protection, as above.
+- **Letting CryptoKit ask by itself**: a dialog in the system's words, which says nothing of what is read.
+- **Any enrolled finger, or the password in a finger's place**: the login password would then be enough, as above.
+- **Asking only at a terminal**: a tool without a terminal that a person uses could read no protected value.
+- **No limit on the dialog**: an automation that met a protected item would wait until someone came.
+- **A recovery key that the person makes, of which keystow takes the public half**: keystow could not tell whether its owner holds the private half.
+- **A recovery passphrase**: an age file for a passphrase has one `scrypt` stanza, which "MUST be the only stanza in the header", so it cannot stand beside the Mac's.
+- **Keeping the recovery key for the person**, in the login keychain or in iCloud Keychain: on the Mac, it would open every value for any process of the user.
+- **Showing the recovery key in the scrollback, or writing it to a file**: it would stay on the Mac.
+- **Protection without a recovery key**: a finger added to the Mac would be enough to lose every value.
+
+## Threat model
+
+What the tier is for: no process reads a protected value unless a person at the Mac approves, with a finger, at that moment. What follows holds with the Mac unlocked, and where a locked screen changes something, it says so.
+
+- **Without a touch, nothing opens a protected value.** What any process of the user reads from the store, through keystow, through `security` or through the Keychain APIs, is the sealed file, and so is what a copy of the store's file holds. Opening it takes the Mac's Secure Enclave and a finger, or the recovery key.
+- **The login password does not stand in for the finger**, and neither does a finger that was enrolled later.
+- **A quantum computer** that breaks P-256 and X25519 opens neither stanza: each needs ML-KEM-768 broken as well.
+- **Any process of the user can raise the dialog.** It reads from the store what restores the keys, and asks the Secure Enclave itself, or it runs keystow. The dialog names the program that asks, and a program names itself as it likes.
+- **A touch approves a process, not a value.** The process that got the approval can open every protected value of the store, the ones stored later included, for as long as it keeps its context. keystow asks for what a command names, opens that and gives the approval up; a program of another making is held by nothing of the kind. So the check that a person has is the moment: a dialog that comes when they asked for nothing is one to cancel.
+- **With the screen locked, no approval can be had.** Asking fails at once, and no dialog waits behind the lock. But a lock does not end an approval: a process that was approved before the screen was locked still opens values behind it.
+- **After an approved read, the value is where the command put it**, as decision 0003 says of `get`: on a terminal, in a pipe, in a variable. It is also in keystow's memory while the command runs. keystow is not built with the hardened runtime, so a debugger may attach to it, for which macOS asks an administrator's password once in a login session, and not at all on a Mac that is set up for development (`DevToolsSecurity(8)`).
+- **The tier guards secrecy, not the store.** A process of the user can remove a protected item or put another sealed value in its place, as it can with any item. It can also put another program where keystow is, since Homebrew's prefix is its user's to write, or ahead of it on `PATH`; such a program gets whatever the person then approves.
+- **Whoever holds the recovery key and a sealed value opens it**, anywhere and with no finger. That is what the key is for, and why keystow keeps it nowhere. The key is in keystow's memory, and passes the keyboard, when it is made, when it is typed back and when a Mac is recovered.
+- **Other users of the Mac** are kept from the store itself, as decision 0002 says. An administrator can run code as the user, and is then one more process of the user.
+- **Not covered**: a person who is made to touch the sensor, and a Mac whose system an attacker has changed.
+
+## Consequences
+
+- The tier needs macOS 26. On an earlier macOS keystow protects no value and reads no protected one, and says why.
+- A read of protected values costs one touch, about 0.2 s for the first value after it and about 10 ms for each of the others.
+- A finger added or removed, a Secure Enclave that was reset and another Mac all lead to recovery. A person who has lost the recovery key replaces it while the Mac's keys still work; one who has lost both has lost the values, since keystow keeps no copy.
+- A sealed value takes about 4,500 bytes of the store beyond the value's own, most of them the two encapsulations of ML-KEM-768.
+- A store's record of its keys is useless on another Mac, and nothing of it is a secret. What a backup does with it, and with the sealed values, is for #18; until then no backup holds a protected item (decision 0005).
+- The exit codes 3 and 7 gain the conditions above in decision 0003's table.
+- The stanza's type names this repository. A change to how the stanza is made gets a new type, and keystow keeps reading the old one.
+- The Mac's stanza is keystow's to keep right, since no other program reads it: its tests run the same code with software keys in place of the Secure Enclave's, and the prototype runs it with the real ones. The recovery stanza and the armor have the format's test vectors.
+- Until #18, a version of keystow refuses `--exposure protected` and every `protected` item it meets, as decision 0003 says.
+
+## The prototype
+
+[`research/touch-id`](../../research/touch-id) holds the prototype and `run.zsh`. It seals three made-up values as [A sealed value](#a-sealed-value) has them, to two keys that it makes in the Secure Enclave and to a recovery key of its own making, and opens them with Touch ID and with the recovery key alone. `run.zsh` builds the program twice, with code hashes that differ: the first build makes the keys and seals, and the rebuilt one opens, as an upgraded keystow would. No keychain is touched. Run on 2026-12-10 on Apple silicon with macOS 27.2.1, Swift 6.4.2 and `age` 1.3.1, the part that asks for Touch ID once, with the owner of the Mac at it.
+
+- **The format.** With software keys in place of the Secure Enclave's, a value opened with the Mac's two keys and with the recovery key, with no other key of any of the three kinds, and not after one character of its header or of its payload was changed. A value of 18 bytes was sealed as 4,545 bytes of text.
+- **Keys and sealing ask for nothing.** Over four runs the two keys were made in 5 to 31 ms each, by an executable with the linker's ad-hoc signature and no entitlement, and 569 and 1,734 bytes restore them. A value was sealed in under a millisecond. No dialog came up.
+- **One approval, three values.** Asked for ahead with a reason that held a number, the dialog was approved with a touch, and the person typed the number back, so the dialog shows the reason. With no further dialog allowed, the three values then opened, the first in 185 ms and the others in 9 ms each: 1 ms to restore the two keys, 2 ms for the operation of the ML-KEM-768 key and 5 ms for that of the P-256 key.
+- **Another build's keys.** The program that opened the values was the rebuilt one, and the keys were the first build's.
+- **A second context asked again**, and its dialog was cancelled, which gave `LAError.userCancel` (-2).
+- **Nobody answered.** Invalidating the context after 8 s took the dialog down and gave `LAError.appCancel` (-9), 4 ms later.
+- **No approval, and no dialog allowed**: a new context failed in 9 ms with `LAError.notInteractive` (-1004).
+- **The approval lasted.** The context of the first dialog opened values 28 s, 75 s and 99 s after it was approved: the second time behind a locked screen, and the third after the unlock.
+- **Behind a locked screen** a new context got nothing. Asking ahead failed in 3 ms with `LAError.systemCancel` (-4), an operation that would have asked by itself failed in 7 ms with the same code, and no dialog was up after the unlock.
+- **The approval, given up.** Once its context was invalidated, it opened nothing.
+- **Recovery.** The recovery key alone opened the three values, and so did `age`, given the armored files and the key as `age-keygen` writes one.
