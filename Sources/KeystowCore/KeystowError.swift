@@ -63,6 +63,8 @@ public enum KeystowError: Error, Equatable, Sendable {
   case noFile(path: String)
   /// `import` left lines of a dotenv file out; the rest was stored.
   case linesLeftOut(path: String, count: Int)
+  /// The file that a command would write exists already.
+  case fileExists(path: String)
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
@@ -70,7 +72,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .invalidName, .invalidFolder, .invalidFieldName, .invalidField, .invalidAssignment, .invalidUsage: 2
     case .cancelled: 3
     case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant, .noFile: 4
-    case .alreadyExists: 5
+    case .alreadyExists, .fileExists: 5
     case .valueRefused, .linesLeftOut: 6
     case .storeUnavailable, .unreadable, .protected: 7
     case .refused: 8
@@ -140,6 +142,8 @@ public enum KeystowError: Error, Equatable, Sendable {
       "\(DisplayText.escaped(path)): no such file"
     case .linesLeftOut(let path, let count):
       "\(DisplayText.escaped(path)): \(count == 1 ? "1 line was" : "\(count) lines were") left out"
+    case .fileExists(let path):
+      "\(DisplayText.escaped(path)): the file exists already"
     }
   }
 
