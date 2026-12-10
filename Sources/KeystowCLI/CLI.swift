@@ -51,7 +51,7 @@ struct Root: ParsableCommand {
     subcommands: [
       LsCommand.self, ShowCommand.self, CheckCommand.self, OpenCommand.self, SetCommand.self, EditCommand.self,
       MvCommand.self, RmCommand.self, ImportCommand.self, LinkCommand.self, AllowCommand.self, GetCommand.self,
-      ExportCommand.self,
+      ExportCommand.self, BackupCommand.self,
     ]
   )
 }

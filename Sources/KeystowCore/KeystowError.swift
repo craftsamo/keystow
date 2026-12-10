@@ -65,15 +65,19 @@ public enum KeystowError: Error, Equatable, Sendable {
   case linesLeftOut(path: String, count: Int)
   /// The file that a command would write exists already.
   case fileExists(path: String)
+  /// `backup` found no item in the store.
+  case nothingToBackUp
+  /// A backup's passphrase that breaks a value's rules or was not repeated the same.
+  case passphraseRefused(reason: String)
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
     switch self {
     case .invalidName, .invalidFolder, .invalidFieldName, .invalidField, .invalidAssignment, .invalidUsage: 2
     case .cancelled: 3
-    case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant, .noFile: 4
+    case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant, .noFile, .nothingToBackUp: 4
     case .alreadyExists, .fileExists: 5
-    case .valueRefused, .linesLeftOut: 6
+    case .valueRefused, .linesLeftOut, .passphraseRefused: 6
     case .storeUnavailable, .unreadable, .protected: 7
     case .refused: 8
     case .requiredMissing: 10
@@ -144,6 +148,10 @@ public enum KeystowError: Error, Equatable, Sendable {
       "\(DisplayText.escaped(path)): \(count == 1 ? "1 line was" : "\(count) lines were") left out"
     case .fileExists(let path):
       "\(DisplayText.escaped(path)): the file exists already"
+    case .nothingToBackUp:
+      "the store holds no item to back up"
+    case .passphraseRefused(let reason):
+      "the passphrase \(reason)"
     }
   }
 

@@ -81,7 +81,7 @@ func run(
       guard let path, let keeper else { throw KeystowError.storeUnavailable(reason: "the test gave no store") }
       return try Store(path: path, keeper: keeper)
     },
-    openURL: { opened.record($0) })
+    openURL: { opened.record($0) }, backupWorkFactor: 4)
   let code = CLI.run(arguments, context: context)
   return Run(code: code, output: streams.output, error: streams.error)
 }

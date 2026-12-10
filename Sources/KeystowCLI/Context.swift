@@ -30,11 +30,15 @@ public struct Context: Sendable {
   /// Opens a URL in the default browser.
   public var openURL: @Sendable (String) throws -> Void
 
+  /// The work factor that `backup` seals with: ``AgeFile/workFactor``, but for tests, since a debug build takes half a
+  /// minute to seal at it.
+  public var backupWorkFactor: Int
+
   public init(
     streams: any Streams, environment: [String: String], input: any InputSource, outputIsTerminal: Bool,
     workingDirectory: String, directories: Directories, configuration: @escaping @Sendable () throws -> Configuration,
     storePath: @escaping @Sendable () throws -> String, makeStore: @escaping @Sendable () throws -> Store,
-    openURL: @escaping @Sendable (String) throws -> Void
+    openURL: @escaping @Sendable (String) throws -> Void, backupWorkFactor: Int = AgeFile.workFactor
   ) {
     self.streams = streams
     self.environment = environment
@@ -46,6 +50,7 @@ public struct Context: Sendable {
     self.storePath = storePath
     self.makeStore = makeStore
     self.openURL = openURL
+    self.backupWorkFactor = backupWorkFactor
   }
 
   /// `path` as an absolute path: itself when it begins with `/`, and otherwise the working directory joined to it.
