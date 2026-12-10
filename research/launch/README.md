@@ -23,3 +23,16 @@ On a Mac with the Command Line Tools:
 research/launch/run.zsh        # 1,000 starts of each case
 research/launch/run.zsh 200    # or as many as given
 ```
+
+## Measuring keystow itself
+
+`measure.zsh` times the built `keystow` in place of the prototype, with the same store, configuration, repositories and cases, so that its figures stand beside the prototype's in decision 0004. It builds `keystow` in release mode and links the wrapped commands to it. The real `true` is a program that does nothing, built into the throwaway directory, so that `PATH` holds nothing outside it.
+
+`keystow` is started with five variables and nothing else: `PATH`, `HOME`, `CFFIXED_USER_HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME`, each inside the throwaway directory. It finds its configuration and its data through `HOME` and the XDG variables, and the login keychain through `CFFIXED_USER_HOME`, so it reads no configuration, store or keychain of the person who runs it.
+
+On a Mac with Xcode, whose Swift builds the package:
+
+```sh
+research/launch/measure.zsh        # 1,000 starts of each case
+research/launch/measure.zsh 200    # or as many as given
+```

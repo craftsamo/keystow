@@ -1,0 +1,94 @@
+#!/bin/zsh -f
+# Times the launch of the built keystow, with the store, the configuration and the repositories that run.zsh gives the
+# prototype, so that its figures stand beside the prototype's in decision 0004. keystow is built in release mode into
+# .build/ at the repository's root. Everything else lies in a throwaway directory that is removed afterwards.
+#
+# keystow is started with five variables and nothing else: PATH, HOME, CFFIXED_USER_HOME, XDG_CONFIG_HOME and
+# XDG_DATA_HOME, each inside the throwaway directory. It finds its configuration and its data through HOME and the XDG
+# variables, and the login keychain through CFFIXED_USER_HOME, so it reads no configuration, store or keychain of the
+# user, and no value is printed.
+# Usage: measure.zsh [runs]   (1,000 starts of each case by default)
+set -euo pipefail
+here=${0:A:h}
+root=${here:h:h}
+build=$here/build
+mkdir -p $build
+dir=$(mktemp -d "${TMPDIR:-/tmp}/keystow-launch.XXXXXX")
+dir=${dir:A}
+home=$dir/home
+store=$dir/store.keychain-db
+shims=$dir/data/keystow/shims
+
+cleanup() {
+  # fixture delete removes the store; this catches a run that stopped half way.
+  if [[ -e $store ]]; then /usr/bin/security delete-keychain $store 2>/dev/null || true; fi
+  rm -rf $dir
+}
+trap cleanup EXIT
+
+swift build -c release --package-path $root --product keystow -Xswiftc -suppress-warnings >/dev/null
+keystow=$(swift build -c release --package-path $root --show-bin-path)/keystow
+swiftc -O -suppress-warnings $here/fixture.swift -o $build/fixture
+clang -O2 -Wall $here/launchbench.c -o $build/launchbench
+
+# The wrapped commands are links to keystow. The real `true` does nothing, and the real `check` reports which
+# variables reached it, never a value. Both lie in the throwaway directory, so PATH holds nothing outside it.
+mkdir -p $dir/config/keystow $shims $dir/bin $home
+print 'int main(void) { return 0; }' | clang -O2 -x c - -o $dir/bin/true
+ln -s $keystow $shims/true
+ln -s $keystow $shims/check
+cat > $dir/bin/check <<'EOF'
+#!/bin/sh
+count=0
+for n in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20; do
+  eval "[ -n \"\${VAR_$n+set}\" ]" && count=$((count + 1))
+done
+private=no; [ -n "${PRIVATE_KEY+set}" ] && private=yes
+marked=no; [ -n "${KEYSTOW_LAUNCH+set}" ] && marked=yes
+echo "$count of VAR_01 to VAR_20 set; PRIVATE_KEY set: $private; marked: $marked"
+EOF
+chmod +x $dir/bin/check
+cat > $dir/config/keystow/config.toml <<EOF
+store = "$store"
+
+[commands.true]
+
+[commands.check]
+EOF
+
+# Each repository holds .git and a .env that names an unrelated variable; some hold a declaration.
+repository() {
+  mkdir -p $dir/repos/$1/.git
+  print 'UNRELATED=1' > $dir/repos/$1/.env
+  if (( $# > 1 )); then print -r -- $2 > $dir/repos/$1/keystow.toml; fi
+}
+twenty='[secrets]'
+for n in {01..20}; do twenty+=$'\n'"VAR_$n = \"bench/twenty/VAR_$n\""; done
+repository none
+repository one $'[secrets]\nVAR_01 = "bench/twenty/VAR_01"'
+repository twenty $twenty
+repository folder 'folders = ["bench/twenty/"]'
+repository unallowed $'[secrets]\nVAR_01 = "bench/twenty/VAR_01"'
+
+# The whole environment of every process that is timed or shown: five variables, each inside the throwaway directory.
+environment=(
+  PATH=$shims:$dir/bin HOME=$home CFFIXED_USER_HOME=$home XDG_CONFIG_HOME=$dir/config XDG_DATA_HOME=$dir/data
+)
+
+$build/fixture create $dir
+for name in one twenty folder; do XDG_DATA_HOME=$dir/data $build/fixture allow $dir/repos/$name; done
+
+for name in none one twenty folder unallowed; do
+  print -n "$name: "
+  (cd $dir/repos/$name && /usr/bin/env -i $environment $shims/check 2>/dev/null)
+done
+
+/usr/bin/env -i $environment $build/launchbench ${1:-1000} \
+  "true $dir/repos/none $dir/bin/true" \
+  "nothing $dir/repos/none $shims/true" \
+  "one $dir/repos/one $shims/true" \
+  "twenty $dir/repos/twenty $shims/true" \
+  "folder $dir/repos/folder $shims/true" \
+  "unallowed $dir/repos/unallowed $shims/true"
+
+$build/fixture delete $dir
