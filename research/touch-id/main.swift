@@ -1,9 +1,10 @@
 // A prototype for decision 0006, not part of keystow. It seals made-up values as format.swift has them, to two keys
-// that it makes in this Mac's Secure Enclave and to a recovery key, and opens them with the recovery key alone. It
-// touches no keychain: what restores its keys, its recovery key and its values lie in the directory it is given,
-// which the caller removes.
+// that it makes in this Mac's Secure Enclave and to a recovery key, and opens them each way: with Touch ID, which
+// guided.swift measures with the owner of the Mac at it, and with the recovery key alone. It touches no keychain:
+// what restores its keys, its recovery key and its values lie in the directory it is given, which the caller removes.
 // Usage: probe selftest
 //        probe setup DIRECTORY
+//        probe guided DIRECTORY RESULTS_FILE
 //        probe recover DIRECTORY
 import CryptoKit
 import Foundation
@@ -200,10 +201,12 @@ do {
     try selfTest()
   case ("setup", 2):
     try setUp(Files(directory: URL(fileURLWithPath: arguments[1])))
+  case ("guided", 3):
+    try guided(Files(directory: URL(fileURLWithPath: arguments[1])), resultsPath: arguments[2])
   case ("recover", 2):
     try recover(Files(directory: URL(fileURLWithPath: arguments[1])))
   default:
-    say("usage: probe selftest | setup DIRECTORY | recover DIRECTORY")
+    say("usage: probe selftest | setup DIRECTORY | guided DIRECTORY RESULTS_FILE | recover DIRECTORY")
     exit(2)
   }
 } catch {
