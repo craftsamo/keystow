@@ -18,6 +18,11 @@ public struct Mappings: Equatable, Sendable {
     self.settings = settings
     self.required = required
   }
+
+  /// Whether it maps nothing: no folders, secrets, settings or required variables.
+  public var isEmpty: Bool {
+    folders.isEmpty && secrets.isEmpty && settings.isEmpty && required.isEmpty
+  }
 }
 
 /// One declaration: its mappings, and those of each variant, laid over the rest when that variant is asked for.
@@ -49,6 +54,11 @@ public struct Declaration: Equatable, Sendable {
   public init(base: Mappings = Mappings(), variants: [String: Mappings] = [:]) {
     self.base = base
     self.variants = variants
+  }
+
+  /// Whether it declares nothing: its base is empty and it has no variant at all.
+  public var isEmpty: Bool {
+    base.isEmpty && variants.isEmpty
   }
 
   /// Reads a repository's declaration from `bytes`, the content of the file at `path`.
