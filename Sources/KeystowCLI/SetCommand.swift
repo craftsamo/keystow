@@ -65,7 +65,12 @@ func readValue(for name: ItemName, _ context: Context) throws -> SecretValue {
         reason: "came as several lines at the prompt; a value with several lines comes on standard input")
     }
   }
+  return try SecretValue(readStandardInput(context))
+}
+
+/// Everything on standard input, read once, whose final newline is removed when it is the only one.
+func readStandardInput(_ context: Context) throws -> [UInt8] {
   var bytes = try context.input.readAll()
   if bytes.last == UInt8(ascii: "\n"), !bytes.dropLast().contains(UInt8(ascii: "\n")) { bytes.removeLast() }
-  return try SecretValue(bytes)
+  return bytes
 }

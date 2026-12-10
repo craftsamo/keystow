@@ -1,5 +1,6 @@
 import Darwin
 import Dispatch
+import Foundation
 import KeystowCore
 import Synchronization
 import Testing
@@ -50,6 +51,9 @@ private struct Prompted {
 
 private struct NoPseudoTerminal: Error {}
 
+/// The prompt gave no answer in the time that a test waits for one.
+private struct NoAnswer: Error {}
+
 /// The answer of a prompt that runs on another thread, for the test to wait for.
 private final class AnswerBox: Sendable {
   let answer = Mutex<Result<PromptAnswer, any Error>?>(nil)
@@ -67,7 +71,9 @@ private func prompt(typing chunks: [[UInt8]]) throws -> Prompted {
   }
   let box = AnswerBox()
   let terminal = secondary
-  DispatchQueue.global().async {
+  // On a thread of its own, which starts at once: a block on a global dispatch queue is given no thread while the
+  // other tests keep every core busy, and the prompt would show only once they are done.
+  Thread.detachNewThread {
     let answer = Result { try TerminalPrompt.ask("Value: ", reading: terminal, writing: terminal) }
     box.answer.withLock { $0 = answer }
     box.done.signal()
@@ -84,7 +90,7 @@ private func prompt(typing chunks: [[UInt8]]) throws -> Prompted {
     usleep(5_000)
   }
   guard box.done.wait(timeout: .now() + 10) == .success, let answer = box.answer.withLock({ $0 }) else {
-    throw NoPseudoTerminal()
+    throw NoAnswer()
   }
   shown += shownText(primary, until: nil)
   var settings = termios()

@@ -1,0 +1,2 @@
+# Test vectors are data: git shows no diff of them and leaves their bytes alone.
+Tests/KeystowCoreTests/Vectors/age/testdata/* binary

@@ -59,18 +59,31 @@ public enum KeystowError: Error, Equatable, Sendable {
   case noVariant(reason: String)
   /// `export` could not supply a `required` variable, and printed nothing.
   case requiredMissing([String])
+  /// The file that a command was told to read does not exist.
+  case noFile(path: String)
+  /// `import` left lines of a dotenv file out; the rest was stored.
+  case linesLeftOut(path: String, count: Int)
+  /// The file that a command would write exists already.
+  case fileExists(path: String)
+  /// `backup` found no item in the store.
+  case nothingToBackUp
+  /// A backup's passphrase that breaks a value's rules or was not repeated the same.
+  case passphraseRefused(reason: String)
+  /// The passphrase does not open the backup that `restore` was given.
+  case notOpened(path: String)
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
     switch self {
     case .invalidName, .invalidFolder, .invalidFieldName, .invalidField, .invalidAssignment, .invalidUsage: 2
     case .cancelled: 3
-    case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant: 4
-    case .alreadyExists: 5
-    case .valueRefused: 6
+    case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant, .noFile, .nothingToBackUp: 4
+    case .alreadyExists, .fileExists: 5
+    case .valueRefused, .linesLeftOut, .passphraseRefused: 6
     case .storeUnavailable, .unreadable, .protected: 7
     case .refused: 8
     case .requiredMissing: 10
+    case .notOpened: 11
     case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath: 1
     }
   }
@@ -132,6 +145,18 @@ public enum KeystowError: Error, Equatable, Sendable {
       reason
     case .requiredMissing(let names):
       "nothing is printed: required and not supplied: \(names.map(DisplayText.escaped).joined(separator: ", "))"
+    case .noFile(let path):
+      "\(DisplayText.escaped(path)): no such file"
+    case .linesLeftOut(let path, let count):
+      "\(DisplayText.escaped(path)): \(count == 1 ? "1 line was" : "\(count) lines were") left out"
+    case .fileExists(let path):
+      "\(DisplayText.escaped(path)): the file exists already"
+    case .nothingToBackUp:
+      "the store holds no item to back up"
+    case .passphraseRefused(let reason):
+      "the passphrase \(reason)"
+    case .notOpened(let path):
+      "\(DisplayText.escaped(path)): the passphrase does not open this backup"
     }
   }
 

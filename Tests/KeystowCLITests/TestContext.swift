@@ -65,14 +65,15 @@ struct Run {
 func run(
   _ arguments: [String], store testStore: TestStore? = nil, keeper otherKeeper: SecurityToolPasswordKeeper? = nil,
   input: FakeInput = FakeInput(), environment: [String: String] = [:], outputIsTerminal: Bool = false,
-  openings: StoreOpenings = StoreOpenings(), opened: OpenedURLs = OpenedURLs()
+  openings: StoreOpenings = StoreOpenings(), opened: OpenedURLs = OpenedURLs(),
+  workingDirectory: String = "/nonexistent"
 ) -> Run {
   let streams = CapturedStreams()
   let path = testStore?.path
   let keeper = otherKeeper ?? testStore?.keeper
   let context = Context(
     streams: streams, environment: environment, input: input, outputIsTerminal: outputIsTerminal,
-    workingDirectory: "/nonexistent",
+    workingDirectory: workingDirectory,
     directories: Directories(environment: ["HOME": "/nonexistent/home"], accountHome: { "/nonexistent/home" }),
     configuration: { Configuration() }, storePath: { path ?? "/nonexistent/keystow.keychain-db" },
     makeStore: {
@@ -80,7 +81,7 @@ func run(
       guard let path, let keeper else { throw KeystowError.storeUnavailable(reason: "the test gave no store") }
       return try Store(path: path, keeper: keeper)
     },
-    openURL: { opened.record($0) })
+    openURL: { opened.record($0) }, backupWorkFactor: 4)
   let code = CLI.run(arguments, context: context)
   return Run(code: code, output: streams.output, error: streams.error)
 }

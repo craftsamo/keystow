@@ -8,3 +8,4 @@ Each record here holds one decision about keystow's design: what was decided, wh
 | [0002 Keychain storage and the item model](0002-keychain-storage.md)             | [#10](https://github.com/craftsamo/keystow/issues/10) |
 | [0003 Commands and their output](0003-commands.md)                               | [#11](https://github.com/craftsamo/keystow/issues/11) |
 | [0004 Injection into launched commands](0004-injection.md)                       | [#12](https://github.com/craftsamo/keystow/issues/12) |
+| [0005 Import and backups](0005-import-and-backups.md)                            | [#17](https://github.com/craftsamo/keystow/issues/17) |
