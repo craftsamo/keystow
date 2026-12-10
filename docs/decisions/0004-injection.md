@@ -1,6 +1,6 @@
 # Injection into launched commands
 
-Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12). How the home directory and the XDG variables are read, the part of TOML in full, the names in a declaration, how allowed declarations are recorded, what `keystow link` does with the files it finds, how a launch reads `.env` names, searches `PATH` and treats a declaration it cannot open, when a variant that no declaration has is refused, and what `keystow export` reads first were added on 2026-12-10 in [#16](https://github.com/craftsamo/keystow/issues/16).
+Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12). How the home directory and the XDG variables are read, the part of TOML in full, the names in a declaration, how allowed declarations are recorded, what `keystow link` does with the files it finds, how a launch reads `.env` names, searches `PATH` and treats a declaration it cannot open, when a variant that no declaration has is refused, what `keystow export` reads first, and the measurement of the implementation were added on 2026-12-10 in [#16](https://github.com/craftsamo/keystow/issues/16).
 
 ## Decision
 
@@ -223,3 +223,18 @@ A script that loads secrets itself evaluates them in its shell or reads them as 
 | A folder of twenty items, found among the 321    |     22.14 |              24.74 |
 
 Both budgets hold. A launch that injects nothing takes 6.30 ms at the 90th percentile, against 10 ms, and one that reads twenty items takes 21.54 ms when they are named one by one and 24.74 ms when they come from a folder, against 50 ms. In a second run no 90th percentile moved by more than 0.7 ms. The first item cost about 3.6 ms more than none, and each further item about 0.49 ms, so a launch's first Keychain call costs far less here than the 12 ms that [#9](https://github.com/craftsamo/keystow/issues/9) measured for a first lookup of a missing item. Listing all 321 items for a folder added about 4 ms.
+
+### The implementation
+
+`measure.zsh`, beside it, times the built `keystow` in place of the prototype, in release mode, with the same store, configuration, repositories and cases. The real `true` is a program that does nothing, built into the throwaway directory, so `keystow` is started with a `PATH` that holds nothing outside that directory, and with `HOME`, `CFFIXED_USER_HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` inside it and no other variable. Measured on 2026-12-10 on the same machine, on the implementation of [#16](https://github.com/craftsamo/keystow/issues/16).
+
+| Case                                             | Median ms | 90th percentile ms |
+| ------------------------------------------------ | --------: | -----------------: |
+| A program that does nothing                      |      1.21 |               1.35 |
+| The same, wrapped, with nothing to inject        |      5.98 |               6.57 |
+| The same, with a declaration that is not allowed |      6.41 |               6.91 |
+| One item to inject                               |      9.64 |              10.60 |
+| Twenty items, named one by one                   |     20.38 |              21.90 |
+| A folder of twenty items, found among the 321    |     23.61 |              25.10 |
+
+The implementation keeps within both budgets. A launch that injects nothing takes 6.57 ms at the 90th percentile, against 10 ms, and one that reads twenty items takes 21.90 ms when they are named one by one and 25.10 ms when they come from a folder, against 50 ms. In a second run no 90th percentile moved by more than 1.0 ms. It does what the prototype left out, the variants, `required`, `KEYSTOW_NO_REVEAL` and the checks on a declaration's keys, at about the prototype's cost.
