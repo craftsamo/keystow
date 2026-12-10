@@ -35,7 +35,7 @@ struct LinkCommand: ParsableCommand {
     let context = Context.running
     let configuration = try context.configuration()
     let shims = context.directories.shims
-    let path = Self.absolute(context.environment["PATH"] ?? "", from: context.workingDirectory)
+    let path = ExecutableSearch.absolute(context.environment["PATH"] ?? "", from: context.workingDirectory)
     let target = try Self.keystowTarget(path: path, shims: shims)
     guard Paths.createDirectories(shims) else {
       throw KeystowError.ownFileFailed(path: shims, reason: Self.notCreated)
@@ -134,17 +134,6 @@ struct LinkCommand: ParsableCommand {
     let count = readlink(path, &buffer, buffer.count - 1)
     guard count >= 0 else { return nil }
     return String(decoding: buffer[..<count].map { UInt8(bitPattern: $0) }, as: UTF8.self)
-  }
-
-  /// `path`, a value of `PATH`, with each relative entry, and each empty one, put after `workingDirectory`, so that
-  /// the search and the links do not depend on the process's own working directory.
-  private static func absolute(_ path: String, from workingDirectory: String) -> String {
-    let base = workingDirectory.hasSuffix("/") ? String(workingDirectory.dropLast()) : workingDirectory
-    return path.split(separator: ":", omittingEmptySubsequences: false).map { entry in
-      if entry.hasPrefix("/") { return String(entry) }
-      let relative = entry.hasPrefix("./") ? entry.dropFirst(2) : (entry == "." ? "" : entry[...])
-      return relative.isEmpty ? base : base + "/" + relative
-    }.joined(separator: ":")
   }
 
   /// Whether the directory of `candidate` is the shims directory, `resolvedShims` once its links are resolved.

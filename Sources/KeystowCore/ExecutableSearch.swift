@@ -18,6 +18,17 @@ public enum ExecutableSearch {
     return nil
   }
 
+  /// `path`, a value of `PATH`, with each relative entry, and each empty one, put after `workingDirectory`, so that a
+  /// search does not depend on the process's own working directory.
+  public static func absolute(_ path: String, from workingDirectory: String) -> String {
+    let base = workingDirectory.hasSuffix("/") ? String(workingDirectory.dropLast()) : workingDirectory
+    return path.split(separator: ":", omittingEmptySubsequences: false).map { entry in
+      if entry.hasPrefix("/") { return String(entry) }
+      let relative = entry.hasPrefix("./") ? entry.dropFirst(2) : (entry == "." ? "" : entry[...])
+      return relative.isEmpty ? base : base + "/" + relative
+    }.joined(separator: ":")
+  }
+
   /// Whether `candidate`, after links, is a regular file that this process may execute.
   private static func isExecutableFile(_ candidate: String) -> Bool {
     var status = stat()

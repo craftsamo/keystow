@@ -92,4 +92,21 @@ import Testing
   @Test func anEmptyPathGivesNil() {
     #expect(ExecutableSearch.first(named: "keystow-no-such-file", inPath: "") == nil)
   }
+
+  @Test(arguments: [
+    ("/usr/bin:/bin", "/usr/bin:/bin"),
+    ("bin", "/work/bin"),
+    ("./bin", "/work/bin"),
+    (".", "/work"),
+    ("", "/work"),
+    ("/a::b:", "/a:/work:/work/b:/work"),
+    ("./bin/sub:../up", "/work/bin/sub:/work/../up"),
+  ])
+  func putsEachRelativeEntryAfterTheWorkingDirectory(_ path: String, _ expected: String) {
+    #expect(ExecutableSearch.absolute(path, from: "/work") == expected)
+  }
+
+  @Test func aFinalSlashOfTheWorkingDirectoryIsNotDoubled() {
+    #expect(ExecutableSearch.absolute("bin:.:/abs", from: "/work/") == "/work/bin:/work:/abs")
+  }
 }
