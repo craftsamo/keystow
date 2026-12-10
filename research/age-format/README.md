@@ -13,6 +13,8 @@ A probe, for [decision 0005](../../docs/decisions/0005-import-and-backups.md), o
 
 Every payload is made by the script and holds no secret, the passphrases are made-up strings, and everything but the build lies in a throwaway directory that is removed afterwards. No keychain is touched.
 
+`fetch-vectors.zsh` fetches the test vectors that keystow's own tests run, those for the `scrypt` recipient and for the payload, into [`Tests/KeystowCoreTests/Vectors/age`](../../Tests/KeystowCoreTests/Vectors/age), whose README says what it changes in them.
+
 ## Running
 
 On a Mac with the Command Line Tools, curl, and `age` 1.3.0 or later with its `age-plugin-batchpass`, as Homebrew installs it:

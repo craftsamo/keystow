@@ -28,7 +28,9 @@ let package = Package(
     .executableTarget(name: "keystow", dependencies: ["KeystowCLI", "KeystowLaunch"]),
     // Throwaway keychains for tests, which never reach a keychain of the user.
     .target(name: "KeystowTestSupport", dependencies: ["KeystowCore"], path: "Tests/KeystowTestSupport"),
-    .testTarget(name: "KeystowCoreTests", dependencies: ["KeystowCore", "KeystowTestSupport"]),
+    // The tests of the core carry the test vectors of the age format, which they read as files.
+    .testTarget(
+      name: "KeystowCoreTests", dependencies: ["KeystowCore", "KeystowTestSupport"], resources: [.copy("Vectors")]),
     .testTarget(name: "KeystowCLITests", dependencies: ["KeystowCLI", "KeystowCore", "KeystowTestSupport"]),
     .testTarget(
       name: "KeystowLaunchTests",
