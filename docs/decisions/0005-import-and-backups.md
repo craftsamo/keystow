@@ -27,7 +27,7 @@ What it then does:
 - Each line left out is named on standard error by the file, its line and, when it has one, its variable, with the reason and never with its text. The variables that were taken are still stored, and `import` exits with 6.
 - A variable with an empty value is left out with a note of its own, since decision 0002 stores no empty value. Such notes alone do not change the exit code.
 - When a name it would write is taken, `import` writes nothing, names every such item and exits with 5. With `--replace`, an existing item gets the new value and keeps its fields and its exposure, as with `set --replace`.
-- It says on standard error how many items it stored, and prints nothing on standard output.
+- It says on standard error how many items it stored, and prints nothing on standard output. When no variable is taken, it opens no store: it says that the file has none to import, or exits with 6 when it left lines out.
 
 ### `keystow backup FILE` — reveal
 
@@ -45,11 +45,11 @@ Writes every item of the store to the new file FILE, encrypted to a passphrase, 
 Stores every item of a backup with the name, value, fields, references and exposure that the backup holds.
 
 - FILE is a regular file of at most 64 MiB. One that begins as an age file is opened with a passphrase, which is asked for once when standard input is a terminal and read from it when it is not. Any other file is read as the document.
-- A passphrase that does not open the file exits with 11. An age file that is armored, that has anything but one `scrypt` stanza, that names a work factor above 22 or that is damaged exits with 1.
+- A passphrase that does not open the file exits with 11. An age file that is armored, that has anything but one `scrypt` stanza, that names a work factor above 22 or that is damaged exits with 1, and whatever of this its header shows is refused before a passphrase is asked for.
 - The document must be of format 1, and each item must have a name, a value, an exposure and fields that decisions 0002 and 0003 allow. An exposure of `protected`, or one this version does not know, a name given twice and anything else that breaks those rules exits with 1, and nothing is written. Keys that this version does not know are passed over, and so are the dates: the keychain gives a restored item its own.
 - When a name it would write is taken, `restore` writes nothing, names every such item and exits with 5. With `--replace`, an existing item gets the backup's value, exposure and fields in place of its own. An item that the backup lacks is left alone.
 - A reference to an item that is neither in the backup nor in the store is written with a warning, as `set` writes one.
-- It says on standard error how many items it stored, and prints nothing on standard output.
+- It says on standard error how many items it stored, and prints nothing on standard output. For a document with no item it says so and opens no store.
 
 ### What `import` and `restore` share
 
