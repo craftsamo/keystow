@@ -1,6 +1,6 @@
 # Injection into launched commands
 
-Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12). How the home directory and the XDG variables are read, the part of TOML in full, the names in a declaration, how allowed declarations are recorded, what `keystow link` does with the files it finds, how a launch reads `.env` names, searches `PATH` and treats a declaration it cannot open, and when a variant that no declaration has is refused were added on 2026-12-10 in [#16](https://github.com/craftsamo/keystow/issues/16).
+Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12). How the home directory and the XDG variables are read, the part of TOML in full, the names in a declaration, how allowed declarations are recorded, what `keystow link` does with the files it finds, how a launch reads `.env` names, searches `PATH` and treats a declaration it cannot open, when a variant that no declaration has is refused, and what `keystow export` reads first were added on 2026-12-10 in [#16](https://github.com/craftsamo/keystow/issues/16).
 
 ## Decision
 
@@ -105,14 +105,15 @@ Prints the variables that a launch in the current directory would receive from t
 
 - Each variable is one line, `export NAME='value'`, in which a `'` is written `'\''`, so a value of several lines survives `eval`. `--json` prints `{"format": 1, "variables": {"NAME": "value"}}`, under decision 0003's rules for JSON.
 - It keeps a launch's rules: a declaration that is not allowed is left out, a variable that the environment or a `.env` file already holds is neither read nor printed, only items whose exposure is `inject` are printed, and what it cannot supply is named on standard error. It takes the variant as a launch does and announces it, except inside a launch.
-- Outside a repository, or with no declaration or one that is not allowed, it prints nothing and exits with 0; for a declaration that is not allowed it names on standard error the file to allow.
+- Outside a repository, or with no declaration or one that is not allowed, it prints nothing and exits with 0; for a declaration that is not allowed it names on standard error the file to allow. A declaration whose bytes cannot be read is left out the same way, as in a launch.
+- It reads the configuration before it looks for a repository, so a configuration that cannot be read fails it with 1 wherever it runs.
 - When a `required` variable cannot be supplied, it prints nothing.
 - It prints no dotenv lines.
 
 ### Exit codes and kinds
 
 - **A launch** exits with the command's status, or with 125 when keystow refuses or fails, 126 when the real command cannot be run and 127 when there is none, the codes that GNU `env` uses.
-- **`keystow export`** exits with 8 under `KEYSTOW_NO_REVEAL`, before it opens the store, and when, inside a launch, it is asked for a variant other than the launch's. It exits with 4 when it is asked for a variant that the repository's declaration lacks, with 10 when a `required` variable cannot be supplied, and with 1 when the configuration or the allowed declaration cannot be read.
+- **`keystow export`** exits with 8 under `KEYSTOW_NO_REVEAL`, before it opens the store, and when, inside a launch, it is asked for a variant other than the launch's. It exits with 4 when it is asked for a variant that the repository's declaration lacks, or for one whose name cannot be a variant's, with 10 when a `required` variable cannot be supplied, and with 1 when the configuration or the allowed declaration cannot be read.
 - **`keystow allow`** exits with 4, 1 or 8, as above. **`keystow link`** exits with 1 when it cannot make or remove a link, when a file that is not a link stands where one belongs, and when `PATH` finds no `keystow`.
 - **Every command that reads the configuration** exits with 1 when it cannot be read: every command that opens the store, `keystow link` and `keystow export`. `check` fails as well rather than report a problem, since it cannot tell which store to check. `help` and `--version` do not read the configuration.
 - A launch hands values to the process it starts, so it is a reveal in decision 0003's kinds. `keystow allow` and `keystow link` are write commands, and `keystow export` is a reveal command.
