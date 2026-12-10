@@ -65,3 +65,7 @@ A maintainer labels the pull request. The label decides how far the next version
 | `dependencies`   | patch                         |
 | any other        | patch                         |
 | `skip-changelog` | left out of the release notes |
+
+## License
+
+keystow is under the [Apache License, Version 2.0](LICENSE). What you contribute is taken under the same license, as its section 5 says.
