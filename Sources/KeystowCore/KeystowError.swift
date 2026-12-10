@@ -45,6 +45,8 @@ public enum KeystowError: Error, Equatable, Sendable {
   case keychain(operation: String, status: OSStatus)
   /// A write that did not read back as written.
   case notVerified(ItemName)
+  /// keystow's configuration, or a declaration, that cannot be read: the file, the line when one is to blame, and why.
+  case unreadableFile(path: String, line: Int?, reason: String)
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
@@ -56,7 +58,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .valueRefused: 6
     case .storeUnavailable, .unreadable, .protected: 7
     case .refused: 8
-    case .keychain, .notVerified, .promptUnavailable, .openFailed: 1
+    case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile: 1
     }
   }
 
@@ -103,6 +105,10 @@ public enum KeystowError: Error, Equatable, Sendable {
       "\(operation) failed: \(Self.describe(status))"
     case .notVerified(let name):
       "\(name): the item did not read back as written"
+    case .unreadableFile(let path, let line?, let reason):
+      "\(path): line \(line): \(reason)"
+    case .unreadableFile(let path, nil, let reason):
+      "\(path): \(reason)"
     }
   }
 
