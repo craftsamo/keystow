@@ -76,6 +76,14 @@ import Testing
     #expect(throws: VariantSelection.Refusal.another) { try select([launch: "production", variant: "a b"], []) }
   }
 
+  @Test func noticesAVariantOnlyOutsideALaunch() throws {
+    #expect(try select([variant: "production"], [withVariants("production")]).notice == "variant production")
+    #expect(try select([launch: "production"], []).notice == nil)
+    #expect(try select([launch: "production", variant: "production"], []).notice == nil)
+    #expect(try select([:], [withVariants("production")]).notice == nil)
+    #expect(try select([launch: ""], []).notice == nil)
+  }
+
   @Test func isEmptyWhenNothingIsMapped() {
     #expect(Mappings().isEmpty)
     #expect(!Mappings(folders: [try! Folder("a/")]).isEmpty)

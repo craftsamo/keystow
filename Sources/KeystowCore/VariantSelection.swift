@@ -15,6 +15,13 @@ public struct VariantSelection: Equatable, Sendable {
     case unknown(String)
   }
 
+  /// What to say of the variant, as a phrase to follow `keystow: `: `variant <name>` when one is selected outside a
+  /// launch; nil otherwise, since inside a launch nothing is said.
+  public var notice: String? {
+    guard let variant, !isInsideLaunch else { return nil }
+    return "variant \(DisplayText.escaped(variant))"
+  }
+
   /// Selects the variant that `environment` asks for, for the declarations in play.
   ///
   /// Inside a launch the variant is that launch's, and a declaration that lacks it applies its base. Outside one, a

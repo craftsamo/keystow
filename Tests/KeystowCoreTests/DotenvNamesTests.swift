@@ -81,6 +81,19 @@ import Testing
     }
   }
 
+  @Test func readsTheFilesOfTheRepositoryAndOfTheWorkingDirectory() throws {
+    try withTemporaryDirectory { directory in
+      let root = directory.path
+      let sub = root + "/sub"
+      try FileManager.default.createDirectory(atPath: sub, withIntermediateDirectories: false)
+      try Data("A=1\n".utf8).write(to: URL(fileURLWithPath: root + "/.env"))
+      try Data("B=2\n".utf8).write(to: URL(fileURLWithPath: sub + "/.env.local"))
+      let repository = Repository(root: root)
+      #expect(DotenvNames.names(for: repository, workingDirectory: sub) == ["A", "B"])
+      #expect(DotenvNames.names(for: repository, workingDirectory: root) == ["A"])
+    }
+  }
+
   @Test func countsAFileThatCannotBeReadAsNamingNothing() throws {
     try withTemporaryDirectory { directory in
       try FileManager.default.createDirectory(

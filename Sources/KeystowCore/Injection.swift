@@ -58,6 +58,33 @@ public struct InjectionRequest {
 }
 
 extension Injection {
+  private static let listSeparator = ", "
+
+  /// What to say of what could not be passed, each a phrase to follow `keystow: `: the items left out for their names,
+  /// the folders not listed and the variables not supplied, in that order and each only when there is something to
+  /// say. `withheld` words the last two for secrets kept back under `KEYSTOW_NO_REVEAL`. No phrase holds a value.
+  public func notices(withheld: Bool) -> [String] {
+    var notices: [String] = []
+    if !unusableItems.isEmpty {
+      let list = unusableItems.map { DisplayText.escaped($0.rawValue) }.joined(separator: Self.listSeparator)
+      notices.append("left out, since the last part of each name cannot be a variable: \(list)")
+    }
+    if !unlistedFolders.isEmpty {
+      let list = unlistedFolders.map { DisplayText.escaped($0.description) }.joined(separator: Self.listSeparator)
+      notices.append(
+        withheld
+          ? "folders not listed while \(KeystowVariable.noReveal) is set: \(list)"
+          : "folders that could not be listed: \(list)")
+    }
+    if !unsupplied.isEmpty {
+      let list = unsupplied.map(DisplayText.escaped).joined(separator: Self.listSeparator)
+      notices.append(
+        withheld
+          ? "withheld while \(KeystowVariable.noReveal) is set: \(list)" : "not supplied: \(list)")
+    }
+    return notices
+  }
+
   /// Works out what `request`'s declarations come to. It never throws: what cannot be read is reported as not
   /// supplied.
   public static func resolve(_ request: InjectionRequest) -> Injection {

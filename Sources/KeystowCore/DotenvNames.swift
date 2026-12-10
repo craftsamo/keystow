@@ -50,6 +50,12 @@ public enum DotenvNames {
     return names
   }
 
+  /// The names in the `.env` files of the root of `repository` and of `workingDirectory`, read once when they are the
+  /// same directory.
+  public static func names(for repository: Repository, workingDirectory: String) -> Set<String> {
+    names(inDirectories: repository.root == workingDirectory ? [repository.root] : [repository.root, workingDirectory])
+  }
+
   private static func isBlank(_ byte: UInt8) -> Bool { byte == space || byte == tab }
 
   private static func isKeyByte(_ byte: UInt8) -> Bool {

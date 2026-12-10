@@ -221,6 +221,35 @@ func mappings(
     }
   }
 
+  @Test func saysNothingWhenEverythingWasPassed() {
+    let injection = Injection(
+      variables: [], unsupplied: [], unlistedFolders: [], unusableItems: [], missingRequired: ["A"])
+    #expect(injection.notices(withheld: false).isEmpty)
+    #expect(injection.notices(withheld: true).isEmpty)
+  }
+
+  @Test func saysWhatCouldNotBePassedInOrder() {
+    let injection = Injection(
+      variables: [], unsupplied: ["A", "B"], unlistedFolders: [Fixture.folder("x/"), Fixture.folder("y/z/")],
+      unusableItems: [Fixture.name("x/not.a.variable"), Fixture.name("x/KEYSTOW_X")], missingRequired: [])
+    #expect(
+      injection.notices(withheld: false) == [
+        "left out, since the last part of each name cannot be a variable: x/not.a.variable, x/KEYSTOW_X",
+        "folders that could not be listed: x/, y/z/", "not supplied: A, B",
+      ])
+    #expect(
+      injection.notices(withheld: true) == [
+        "left out, since the last part of each name cannot be a variable: x/not.a.variable, x/KEYSTOW_X",
+        "folders not listed while KEYSTOW_NO_REVEAL is set: x/, y/z/", "withheld while KEYSTOW_NO_REVEAL is set: A, B",
+      ])
+  }
+
+  @Test func saysOnlyWhatThereIsToSay() {
+    let injection = Injection(
+      variables: [], unsupplied: ["A"], unlistedFolders: [], unusableItems: [], missingRequired: [])
+    #expect(injection.notices(withheld: false) == ["not supplied: A"])
+  }
+
   @Test func neverShowsAVariablesValue() {
     let variable = Injection.Variable(name: "API_KEY", value: Array(Fixture.fakeValue.utf8))
     #expect(variable.description == "API_KEY=<value>")

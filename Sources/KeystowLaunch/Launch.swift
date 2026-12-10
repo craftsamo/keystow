@@ -64,12 +64,6 @@ public enum Launch {
     "\(prefix)\(DisplayText.escaped(name)) is not in keystow's configuration, so nothing is passed; "
       + "run keystow link to remove its link"
   }
-  private static func unreadableDeclaration(_ file: String) -> String {
-    "\(prefix)\(DisplayText.escaped(file)) cannot be read, so it is left out"
-  }
-  private static func notAllowed(_ file: String) -> String {
-    "\(prefix)\(DisplayText.escaped(file)) is not allowed, so it is left out; run keystow allow to allow it"
-  }
   private static func reason(of refusal: VariantSelection.Refusal) -> String {
     switch refusal {
     case .notAName: "\(KeystowVariable.variant) does not hold a variant's name"
@@ -77,25 +71,6 @@ public enum Launch {
       "it runs inside another launch, and \(KeystowVariable.variant) asks for another variant"
     case .unknown(let variant): "no declaration here has the variant \(DisplayText.escaped(variant))"
     }
-  }
-  private static func variantApplied(_ variant: String) -> String {
-    "\(prefix)variant \(DisplayText.escaped(variant))"
-  }
-  private static func unusable(_ items: [ItemName]) -> String {
-    "\(prefix)left out, since the last part of each name cannot be a variable: "
-      + items.map { DisplayText.escaped($0.rawValue) }.joined(separator: listSeparator)
-  }
-  private static func unlisted(_ folders: [Folder], withheld: Bool) -> String {
-    let list = folders.map { DisplayText.escaped($0.description) }.joined(separator: listSeparator)
-    return withheld
-      ? "\(prefix)folders not listed while \(KeystowVariable.noReveal) is set: \(list)"
-      : "\(prefix)folders that could not be listed: \(list)"
-  }
-  private static func unsupplied(_ variables: [String], withheld: Bool) -> String {
-    let list = variables.map(DisplayText.escaped).joined(separator: listSeparator)
-    return withheld
-      ? "\(prefix)withheld while \(KeystowVariable.noReveal) is set: \(list)"
-      : "\(prefix)not supplied: \(list)"
   }
   static func cannotBeRun(_ command: String) -> String { "\(prefix)\(DisplayText.escaped(command)): cannot be run" }
   private static func missingRequired(_ name: String, _ variables: [String]) -> String {
@@ -131,13 +106,12 @@ public enum Launch {
     var messages: [String] = []
     var namesAlreadySet = Set<String>()
     if entry.takesRepository, let repository = Repository.find(from: context.workingDirectory) {
-      let directoriesOfEnvFiles =
-        repository.root == context.workingDirectory ? [repository.root] : [repository.root, context.workingDirectory]
-      namesAlreadySet = DotenvNames.names(inDirectories: directoriesOfEnvFiles)
+      namesAlreadySet = DotenvNames.names(for: repository, workingDirectory: context.workingDirectory)
       do {
-        if let declaration = try repositoryDeclaration(repository, directories, messages: &messages) {
-          declarations.append(declaration)
-        }
+        let found = try RepositoryDeclaration.find(
+          in: repository, allowed: AllowedDeclarations(directory: directories.allowed))
+        if let notice = found.notice { messages.append(prefix + notice) }
+        if let declaration = found.declaration { declarations.append(declaration) }
       } catch {
         return refusal(error, name)
       }
@@ -150,7 +124,7 @@ public enum Launch {
     } catch {
       return .refuse(code: refusedCode, messages: [notStarted(name, reason(of: error))])
     }
-    if let variant = selection.variant, !selection.isInsideLaunch { messages.append(variantApplied(variant)) }
+    if let notice = selection.notice { messages.append(prefix + notice) }
 
     let withholds = KeystowVariable.isSet(KeystowVariable.noReveal, in: environment)
     let storePath = configuration.store ?? directories.defaultStorePath
@@ -161,11 +135,7 @@ public enum Launch {
         withholdsSecrets: withholds,
         openStore: { try Store(path: storePath, keeper: DeferredPasswordKeeper(context.makeKeeper)) }))
 
-    if !injection.unusableItems.isEmpty { messages.append(unusable(injection.unusableItems)) }
-    if !injection.unlistedFolders.isEmpty {
-      messages.append(unlisted(injection.unlistedFolders, withheld: withholds))
-    }
-    if !injection.unsupplied.isEmpty { messages.append(unsupplied(injection.unsupplied, withheld: withholds)) }
+    messages += injection.notices(withheld: withholds).map { prefix + $0 }
     guard injection.missingRequired.isEmpty else {
       return .refuse(code: refusedCode, messages: messages + [missingRequired(name, injection.missingRequired)])
     }
@@ -175,29 +145,6 @@ public enum Launch {
       additions = (additions + [mark]).sorted { $0.name < $1.name }
     }
     return .run(command: command, additions: additions, messages: messages)
-  }
-
-  /// The repository's declaration when it is there, readable, allowed and well formed; nil, with a message in
-  /// `messages`, when it is left out. Throws what makes the launch refuse: a declaration that breaks a rule.
-  private static func repositoryDeclaration(
-    _ repository: Repository, _ directories: Directories, messages: inout [String]
-  ) throws -> Declaration? {
-    let file = repository.declarationFile
-    let bytes: [UInt8]
-    do {
-      guard let read = try FileContents.read(file) else { return nil }
-      bytes = read
-    } catch {
-      messages.append(unreadableDeclaration(file))
-      return nil
-    }
-    guard let resolved = Paths.resolved(file),
-      AllowedDeclarations(directory: directories.allowed).isAllowed(path: resolved, content: bytes)
-    else {
-      messages.append(notAllowed(file))
-      return nil
-    }
-    return try Declaration.parse(bytes, file: file)
   }
 
   /// The refusal for an error that stopped the launch.
