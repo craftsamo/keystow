@@ -1,6 +1,6 @@
 # Injection into launched commands
 
-Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12).
+Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12). How the home directory and the XDG variables are read, the part of TOML in full and the names in a declaration were added on 2026-12-10 in [#16](https://github.com/craftsamo/keystow/issues/16).
 
 ## Decision
 
@@ -34,6 +34,7 @@ GH_TOKEN = "github/TOKEN"
 - `store` moves the store, whose path is otherwise `~/Library/Application Support/keystow/keystow.keychain-db` (decision 0002). The path is absolute, or starts with `~/` for the home directory. No command takes the store's path (decision 0003), nor the configuration's.
 - `[commands.<name>]` wraps the command `<name>`, may be empty, and holds the command's declaration. `<name>` is a file name other than `keystow`, `.` and `..`: a link named `keystow` would be found by `PATH` in place of keystow itself. `repository = false` keeps the repository's declaration, and its `.env` files, from the command.
 - keystow's own data lives in `$XDG_DATA_HOME/keystow`, by default `~/.local/share/keystow`: the links in `shims/` and the records of allowed declarations in `allowed/`.
+- `XDG_CONFIG_HOME` and `XDG_DATA_HOME` count only when they hold an absolute path, and a relative one is ignored, as the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/) asks. `~`, here, in `store` and in the store's default path, is `HOME` when that holds an absolute path, as a shell expands it, and otherwise the account's home directory. The login keychain that keeps the store's password (decision 0002) is always the account's own.
 
 ### Declarations
 
@@ -61,8 +62,9 @@ DATABASE_URL = "acme/prod/DATABASE_URL"
 - `[variants.<name>]` holds `folders`, `required`, `[secrets]` and `[settings]`, laid over the rest when that variant is asked for. Its folders, secrets and settings replace the same variables, and its `required` adds to the rest.
 - Within one declaration, folders come first, then `[secrets]`, then `[settings]`, and the variant after the rest. The repository's declaration then replaces the same variables of the command's.
 - Every variable that a declaration names is a variable name, letters, digits and `_` with no digit first, and none starts with `KEYSTOW_`, which keystow keeps for its own variables.
+- An item is written as a name and a folder as a folder, as decision 0002 defines them. A variant's name is one part of an item's name: letters, digits, `.`, `_` and `-`. A setting holds any text but a NUL character, which no variable can hold.
 
-Both files are [TOML](https://toml.io/en/v1.0.0), read by a reader of keystow's own that takes only the part keystow uses: tables, bare and quoted keys, basic and literal strings on one line, booleans, arrays of strings, inline tables and comments. A file with anything else, such as another kind of value, a key given twice, a key keystow does not know or a name that breaks the rules above, is unreadable, and the message names its line.
+Both files are [TOML](https://toml.io/en/v1.0.0), read by a reader of keystow's own that takes only the part keystow uses: tables, bare and quoted keys, basic and literal strings on one line, booleans, arrays of strings, inline tables and comments. A table's header may hold a dotted name, as `[commands.gh.secrets]` does, and a key may not. An array may span lines and end with a comma. Inline tables, and the parts of a header, nest at most 64 deep. A file with anything else, such as another kind of value, a key given twice, a key keystow does not know or a name that breaks the rules above, is unreadable, and so is one that is not UTF-8, is not a regular file or is larger than 1 MiB. The message names the file and the line, and never repeats the file's text.
 
 - An unreadable configuration refuses every launch with 125 and makes every command that reads it fail with 1, so that no `required` is skipped and no command falls back to the default store.
 - An unreadable declaration that is allowed refuses a launch that would apply it with 125, and `keystow export` with 1. A declaration that is not allowed is not read at all.
@@ -114,11 +116,16 @@ A wrapped command is one that a developer runs many times a day, such as a packa
 
 gh, mise, direnv, fnox, starship, jj and helix keep their configuration in `$XDG_CONFIG_HOME` or `~/.config` on macOS, where dotfile managers look for it, and jj stopped reading `~/Library/Application Support` in 0.36.0 ([gh](https://cli.github.com/manual/gh_help_environment), [mise](https://mise.jdx.dev/directories.html), [fnox](https://fnox.jdx.dev/reference/environment.html), [starship](https://starship.rs/config/), [jj config](https://jj-vcs.github.io/jj/latest/config/), [jj 0.36.0](https://github.com/jj-vcs/jj/releases/tag/v0.36.0), [helix](https://docs.helix-editor.com/configuration.html)). The store stays where decision 0002 put it: it is data, not configuration.
 
+## Why `HOME`, and the account's login keychain
+
+The XDG Base Directory Specification puts its defaults under `$HOME`, the tools above follow it, and a shell expands `~` to `HOME`. A process started with another `HOME` therefore gets another configuration from them, and gets one from keystow as well. Foundation takes the home directory from the password database and does not follow `HOME` ([CFPlatform.c](https://github.com/opensource-apple/CF/blob/3cabb02a29fdb1c00144a402274ffc8cf77eddf0/CFPlatform.c)), so keystow reads the variable itself. The login keychain is the one that macOS unlocks for the account at login, wherever `HOME` points, so the store's password stays there.
+
 ## Why TOML, read by keystow's own reader
 
 - mise, fnox, starship, jj and helix are configured in TOML, so the format is familiar and editors understand it.
 - Foundation reads JSON and property lists only, and the TOML packages for Swift wrap the C++ parser toml++ ([TOMLKit](https://github.com/LebJe/TOMLKit), [swift-toml](https://github.com/mattt/swift-toml)). keystow reads declarations that other people commit, so it reads them in Swift, without a dependency, and only the part it uses. What lies outside that part is refused rather than guessed at.
 - A key that keystow does not know is refused as well: a misspelled `required` would otherwise let a program start without the secret it lists. For the same reason a configuration that cannot be read stops launches instead of running them with nothing injected.
+- A message about a file names the line and repeats none of its text, since its writer may have put a secret where a name belongs. Nesting stops at 64 and a file at 1 MiB, and keystow does not wait on something that is no regular file: `keystow allow` reads a declaration that nobody has allowed yet, and every launch reads a declaration's bytes to see whether it is allowed.
 
 ## Why a declaration is allowed, and again after every change
 
@@ -163,6 +170,8 @@ A script that loads secrets itself evaluates them in its shell or reads them as 
 - **One `[env]` table with items written `{ item = "…" }`**, as mise mixes values and secrets: an item written without the braces would pass its name as a value.
 - **A TOML package that wraps toml++**: a C++ parser and a dependency, for files that other people commit.
 - **JSON**: no comments, which files written by hand need.
+- **Foundation's home directory for `~`**: it does not follow `HOME`, which the XDG defaults and a shell's `~` do.
+- **Dotted keys**, such as `secrets.TOKEN = "…"`: a second way to write what a table's header writes, with rules of its own for the tables it may add to, in a reader that should stay small enough to check.
 - **Trust that survives edits**, as `mise trust` gives: a pulled change would take effect unseen.
 - **No approval**, as in fnox and `op run`: a clone's declaration would take effect at once.
 - **The command's declaration winning, or a launch refused when both map a variable**: a repository could not point a command elsewhere, or every overlap would stop a launch.
@@ -184,6 +193,7 @@ A script that loads secrets itself evaluates them in its shell or reads them as 
 - keystow gains `keystow link` and `keystow allow`, which are write commands, and `keystow export`, which is a reveal command. Launches are reveals. Decision 0003's table of kinds lists them, and its table of exit codes gains 10.
 - The keys of the configuration and of declarations are a contract, as decision 0003's JSON is: a later version adds keys, and an earlier one refuses a key it does not know, so a file written for a later keystow fails as a whole rather than in part.
 - No launch reaches an `explicit` item, and decision 0002 now says so.
+- A process whose `HOME` is not the account's home directory finds keystow's configuration, its data and the store's default path under that `HOME`, and so starts with no configuration and an empty store.
 - A launch leaves to the program only the names in `.env` and `.env.local`, in the repository's root and the working directory. Other files that a framework reads, such as `.env.development`, are not looked at.
 - The implementation in [#16](https://github.com/craftsamo/keystow/issues/16) keeps within both budgets, measured as below.
 
