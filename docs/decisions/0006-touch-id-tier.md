@@ -8,7 +8,7 @@ Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13).
 - **The Mac's stanza is to two keys of its Secure Enclave**, which work only after Touch ID, with a finger that was enrolled when they were made. No password stands in for the finger.
 - **A read asks once per command**, in a dialog that says what keystow is about to read, and waits for an answer for 60 seconds at most.
 - **A recovery key opens every protected value without the Mac.** keystow makes it, shows its private half once and keeps its public half only, and a store takes no protected value before it has one.
-- **Both stanzas hold against a quantum computer.** That takes ML-KEM, and so macOS 26 for this tier, while the rest of keystow keeps macOS 15.
+- **Both stanzas hold against a quantum computer.** That takes ML-KEM, and so macOS 26, which [decision 0007](0007-license-and-distribution.md) makes the oldest macOS for keystow as a whole.
 
 The commands that set the tier up, read through it and recover with it are for [#18](https://github.com/craftsamo/keystow/issues/18). This record settles what they rest on.
 
@@ -39,10 +39,10 @@ The commands that set the tier up, read through it and recover with it are for [
 - **Sixty seconds.** A dialog that has no answer after 60 seconds is taken down, by invalidating its context.
 - **What a read exits with**, in the codes of [decision 0003](0003-commands.md):
 
-  | Code | When                                                                                                                                                                                                                                                                                                                         |
-  | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | 3    | The read was not approved: the dialog was cancelled, had no answer in 60 seconds, or was taken away by macOS, which happens at once behind a locked screen.                                                                                                                                                                  |
-  | 7    | The read could not be asked for, or the keys do not open the value: no Touch ID in reach, no finger enrolled, Touch ID locked after tries that failed, fingers added or removed since the keys were made, a store that came from another Mac, or a macOS before 26. The message says which, and when recovery is the way on. |
+  | Code | When                                                                                                                                                                                                                                                                                                      |
+  | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | 3    | The read was not approved: the dialog was cancelled, had no answer in 60 seconds, or was taken away by macOS, which happens at once behind a locked screen.                                                                                                                                               |
+  | 7    | The read could not be asked for, or the keys do not open the value: no Touch ID in reach, no finger enrolled, Touch ID locked after tries that failed, fingers added or removed since the keys were made, or a store that came from another Mac. The message says which, and when recovery is the way on. |
 
 - **Whatever opens a protected value asks**: `get`, a change of an item's exposure away from `protected`, and whatever else #18 lets read one. Listing, renaming and removing open nothing, and ask for nothing.
 
@@ -143,7 +143,7 @@ What the tier is for: no process reads a protected value unless a person at the 
 - **Any process of the user can raise the dialog.** It reads from the store what restores the keys, and asks the Secure Enclave itself, or it runs keystow. The dialog names the program that asks, and a program names itself as it likes.
 - **A touch approves a process, not a value.** The process that got the approval can open every protected value of the store, the ones stored later included, for as long as it keeps its context. keystow asks for what a command names, opens that and gives the approval up; a program of another making is held by nothing of the kind. So the check that a person has is the moment: a dialog that comes when they asked for nothing is one to cancel.
 - **With the screen locked, no approval can be had.** Asking fails at once, and no dialog waits behind the lock. But a lock does not end an approval: a process that was approved before the screen was locked still opens values behind it.
-- **After an approved read, the value is where the command put it**, as decision 0003 says of `get`: on a terminal, in a pipe, in a variable. It is also in keystow's memory while the command runs. keystow is not built with the hardened runtime, so a debugger may attach to it, for which macOS asks an administrator's password once in a login session, and not at all on a Mac that is set up for development (`DevToolsSecurity(8)`).
+- **After an approved read, the value is where the command put it**, as decision 0003 says of `get`: on a terminal, in a pipe, in a variable. It is also in keystow's memory while the command runs. keystow is not built with the hardened runtime ([decision 0007](0007-license-and-distribution.md)), so a debugger may attach to it, for which macOS asks an administrator's password once in a login session, and not at all on a Mac that is set up for development (`DevToolsSecurity(8)`).
 - **The tier guards secrecy, not the store.** A process of the user can remove a protected item or put another sealed value in its place, as it can with any item. It can also put another program where keystow is, since Homebrew's prefix is its user's to write, or ahead of it on `PATH`; such a program gets whatever the person then approves.
 - **Whoever holds the recovery key and a sealed value opens it**, anywhere and with no finger. That is what the key is for, and why keystow keeps it nowhere. The key is in keystow's memory, and passes the keyboard, when it is made, when it is typed back and when a Mac is recovered.
 - **Other users of the Mac** are kept from the store itself, as decision 0002 says. An administrator can run code as the user, and is then one more process of the user.
@@ -151,7 +151,7 @@ What the tier is for: no process reads a protected value unless a person at the 
 
 ## Consequences
 
-- The tier needs macOS 26. On an earlier macOS keystow protects no value and reads no protected one, and says why.
+- The tier needs macOS 26, and with it keystow as a whole does: Homebrew builds keystow against the SDK of the Mac's own macOS, and an SDK without ML-KEM does not compile it ([decision 0007](0007-license-and-distribution.md)).
 - A read of protected values costs one touch, about 0.2 s for the first value after it and about 10 ms for each of the others.
 - A finger added or removed, a Secure Enclave that was reset and another Mac all lead to recovery. A person who has lost the recovery key replaces it while the Mac's keys still work; one who has lost both has lost the values, since keystow keeps no copy.
 - A sealed value takes about 4,500 bytes of the store beyond the value's own, most of them the two encapsulations of ML-KEM-768.

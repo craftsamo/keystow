@@ -66,6 +66,8 @@ A maintainer labels the pull request. The label decides how far the next version
 | any other        | patch                         |
 | `skip-changelog` | left out of the release notes |
 
+[Decision 0007](docs/decisions/0007-license-and-distribution.md) says what a version promises, and when 1.0.0 comes.
+
 ## License
 
 keystow is under the [Apache License, Version 2.0](LICENSE). What you contribute is taken under the same license, as its section 5 says.
