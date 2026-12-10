@@ -58,7 +58,7 @@ A maintainer labels the pull request. The label decides how far the next version
 
 | Label            | Next version                  |
 | ---------------- | ----------------------------- |
-| `breaking`       | major                         |
+| `breaking`       | minor until 1.0.0, then major |
 | `feature`        | minor                         |
 | `fix`            | patch                         |
 | `documentation`  | patch                         |

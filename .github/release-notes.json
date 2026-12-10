@@ -2,10 +2,10 @@
   "name": "v{version}",
   "tagPrefix": "v",
   "exclude": ["skip-changelog"],
-  "major": ["breaking"],
+  "major": [],
   "titleEscapes": "\\<*_&",
   "categories": [
-    { "title": "Breaking Changes", "labels": ["breaking"] },
+    { "title": "Breaking Changes", "labels": ["breaking"], "increment": "minor" },
     { "title": "Features", "labels": ["feature"], "increment": "minor" },
     { "title": "Fixes", "labels": ["fix"] },
     { "title": "Documentation", "labels": ["documentation"] },
