@@ -86,6 +86,7 @@ public enum Launch {
       ? "\(prefix)withheld while \(KeystowVariable.noReveal) is set: \(list)"
       : "\(prefix)not supplied: \(list)"
   }
+  static func cannotBeRun(_ command: String) -> String { "\(prefix)\(DisplayText.escaped(command)): cannot be run" }
   private static func missingRequired(_ name: String, _ variables: [String]) -> String {
     notStarted(
       name, "required and not supplied: \(variables.map(DisplayText.escaped).joined(separator: listSeparator))")

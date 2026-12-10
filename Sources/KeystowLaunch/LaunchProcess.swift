@@ -1,0 +1,88 @@
+import Darwin
+import Foundation
+import KeystowCore
+
+extension Launch {
+  /// Runs the launch of `name` in this process: decides, writes what it has to say to standard error, and replaces
+  /// the process with the real command, or exits. It never returns.
+  public static func run(name: String) -> Never {
+    let entries = environmentPointers()
+    let context = LaunchContext(
+      name: name, environment: environment(fromEntries: entries.map(bytes)),
+      workingDirectory: FileManager.default.currentDirectoryPath, ownExecutable: ownExecutablePath(),
+      accountHome: { FileManager.default.homeDirectoryForCurrentUser.path },
+      makeKeeper: { try SecurityToolPasswordKeeper.login() })
+    switch decide(context) {
+    case .refuse(let code, let messages):
+      write(messages)
+      exit(code)
+    case .run(let command, let additions, let messages):
+      write(messages)
+      // The process's own entries go on as they are, pointer for pointer, and each addition follows them.
+      let added = additions.map { entry(of: $0) }.map(duplicated)
+      var environment: [UnsafeMutablePointer<CChar>?] = entries + added
+      environment.append(nil)
+      _ = execve(command, CommandLine.unsafeArgv, environment)
+      write([cannotBeRun(command)])
+      exit(cannotRunCode)
+    }
+  }
+
+  /// The environment that `entries` give, each one the bytes of `NAME=value`: the bytes before the first `=` are the
+  /// name and those after it the value, decoded so that a value that is not UTF-8 still counts as set. An entry with
+  /// no `=` is passed over, and when a name comes twice the first stands, as `getenv` reads it.
+  static func environment(fromEntries entries: [[UInt8]]) -> [String: String] {
+    var environment: [String: String] = [:]
+    for entry in entries {
+      guard let separator = entry.firstIndex(of: UInt8(ascii: "=")) else { continue }
+      let name = String(decoding: entry[..<separator], as: UTF8.self)
+      if environment[name] == nil { environment[name] = String(decoding: entry[(separator + 1)...], as: UTF8.self) }
+    }
+    return environment
+  }
+
+  /// The bytes of `variable` as an entry of the environment: its name, `=`, its value and a NUL.
+  static func entry(of variable: Injection.Variable) -> [UInt8] {
+    Array(variable.name.utf8) + [UInt8(ascii: "=")] + variable.value + [0]
+  }
+
+  /// The entries of this process's environment, as `environ` holds them.
+  private static func environmentPointers() -> [UnsafeMutablePointer<CChar>?] {
+    var entries: [UnsafeMutablePointer<CChar>?] = []
+    var cursor = environ
+    while let entry = cursor.pointee {
+      entries.append(entry)
+      cursor += 1
+    }
+    return entries
+  }
+
+  private static func bytes(_ entry: UnsafeMutablePointer<CChar>?) -> [UInt8] {
+    entry.map {
+      Array(UnsafeBufferPointer(start: UnsafeRawPointer($0).assumingMemoryBound(to: UInt8.self), count: strlen($0)))
+    }
+      ?? []
+  }
+
+  /// A C string of `bytes`, which end in a NUL, that is never freed: the process is about to be replaced.
+  private static func duplicated(_ bytes: [UInt8]) -> UnsafeMutablePointer<CChar>? {
+    bytes.withUnsafeBufferPointer { buffer in
+      buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { strdup($0) }
+    }
+  }
+
+  /// This executable's path with every link resolved; nil when it cannot be found.
+  private static func ownExecutablePath() -> String? {
+    var size: UInt32 = 0
+    _ = _NSGetExecutablePath(nil, &size)
+    var buffer = [CChar](repeating: 0, count: Int(size))
+    guard _NSGetExecutablePath(&buffer, &size) == 0 else { return nil }
+    return Paths.resolved(String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self))
+  }
+
+  /// Writes `messages` to standard error, each followed by a line feed, in one write.
+  private static func write(_ messages: [String]) {
+    guard !messages.isEmpty else { return }
+    FileHandle.standardError.write(Data(messages.map { $0 + "\n" }.joined().utf8))
+  }
+}
