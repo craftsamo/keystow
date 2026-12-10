@@ -47,6 +47,8 @@ public enum KeystowError: Error, Equatable, Sendable {
   case notVerified(ItemName)
   /// keystow's configuration, or a declaration, that cannot be read: the file, the line when one is to blame, and why.
   case unreadableFile(path: String, line: Int?, reason: String)
+  /// A file or a link of keystow's own that cannot be written or removed.
+  case ownFileFailed(path: String, reason: String)
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
@@ -58,7 +60,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .valueRefused: 6
     case .storeUnavailable, .unreadable, .protected: 7
     case .refused: 8
-    case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile: 1
+    case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed: 1
     }
   }
 
@@ -108,6 +110,8 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .unreadableFile(let path, let line?, let reason):
       "\(path): line \(line): \(reason)"
     case .unreadableFile(let path, nil, let reason):
+      "\(path): \(reason)"
+    case .ownFileFailed(let path, let reason):
       "\(path): \(reason)"
     }
   }
