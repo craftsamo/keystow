@@ -1,5 +1,6 @@
 import Foundation
 import KeystowCore
+import Synchronization
 
 /// What a command runs with: the streams it writes to, its environment, its input and its store. ``CLI`` sets it for
 /// the command it runs, so tests can give a command a store and streams of their own.
@@ -11,8 +12,17 @@ public struct Context: Sendable {
   /// Whether standard output is a terminal.
   public var outputIsTerminal: Bool
 
-  /// The store's path, which `check` reports even when the store cannot be opened.
-  public var storePath: String
+  /// The directory the command runs in, as an absolute path. The repository it lies in is found from it.
+  public var workingDirectory: String
+
+  /// Where keystow finds its configuration and keeps its own data.
+  public var directories: Directories
+
+  /// keystow's configuration, read when a command first needs it. `help` and `--version` never ask.
+  public var configuration: @Sendable () throws -> Configuration
+
+  /// The store's path, which the configuration may move. `check` reports it even when the store cannot be opened.
+  public var storePath: @Sendable () throws -> String
 
   /// Opens the store; nothing is opened until a command calls it.
   public var makeStore: @Sendable () throws -> Store
@@ -22,13 +32,17 @@ public struct Context: Sendable {
 
   public init(
     streams: any Streams, environment: [String: String], input: any InputSource, outputIsTerminal: Bool,
-    storePath: String, makeStore: @escaping @Sendable () throws -> Store,
+    workingDirectory: String, directories: Directories, configuration: @escaping @Sendable () throws -> Configuration,
+    storePath: @escaping @Sendable () throws -> String, makeStore: @escaping @Sendable () throws -> Store,
     openURL: @escaping @Sendable (String) throws -> Void
   ) {
     self.streams = streams
     self.environment = environment
     self.input = input
     self.outputIsTerminal = outputIsTerminal
+    self.workingDirectory = workingDirectory
+    self.directories = directories
+    self.configuration = configuration
     self.storePath = storePath
     self.makeStore = makeStore
     self.openURL = openURL
@@ -43,20 +57,35 @@ public struct Context: Sendable {
     return current
   }
 
-  /// The store's default path (decision 0002).
-  public static var defaultStorePath: String {
-    FileManager.default.homeDirectoryForCurrentUser
-      .appendingPathComponent("Library/Application Support/keystow/keystow.keychain-db").path
+  /// A context that finds keystow's files through `environment`: its directories, its configuration, read once and
+  /// only when a command needs it, and the store at the path the configuration gives, or else at its default path.
+  /// `accountHome` gives the account's home directory, and `keeper` the keeper of the store's password.
+  public static func finding(
+    environment: [String: String], accountHome: @escaping @Sendable () -> String, workingDirectory: String,
+    streams: any Streams,
+    input: any InputSource, outputIsTerminal: Bool,
+    keeper: @escaping @Sendable () throws -> any StorePasswordKeeper,
+    openURL: @escaping @Sendable (String) throws -> Void
+  ) -> Context {
+    let directories = Directories(environment: environment, accountHome: accountHome)
+    let remembered = ReadOnce { try Configuration.read(directories) }
+    let configuration: @Sendable () throws -> Configuration = { try remembered.value() }
+    let storePath: @Sendable () throws -> String = { try configuration().store ?? directories.defaultStorePath }
+    return Context(
+      streams: streams, environment: environment, input: input, outputIsTerminal: outputIsTerminal,
+      workingDirectory: workingDirectory, directories: directories, configuration: configuration, storePath: storePath,
+      makeStore: { try Store(path: storePath(), keeper: keeper()) }, openURL: openURL)
   }
 
-  /// The context of the `keystow` process: its own streams, environment and terminal, the store at the default path,
-  /// whose password the login keychain keeps, and macOS's `open` command for URLs.
+  /// The context of the `keystow` process: its own streams, environment and terminal, the configuration and the store
+  /// it names, whose password the login keychain keeps, and macOS's `open` command for URLs.
   public static func standard() -> Context {
-    Context(
-      streams: StandardStreams(), environment: ProcessInfo.processInfo.environment, input: StandardInput(),
-      outputIsTerminal: isatty(STDOUT_FILENO) == 1, storePath: defaultStorePath,
-      makeStore: { try Store(path: defaultStorePath, keeper: try SecurityToolPasswordKeeper.login()) },
-      openURL: openInBrowser)
+    finding(
+      environment: ProcessInfo.processInfo.environment,
+      accountHome: { FileManager.default.homeDirectoryForCurrentUser.path },
+      workingDirectory: FileManager.default.currentDirectoryPath, streams: StandardStreams(),
+      input: StandardInput(), outputIsTerminal: isatty(STDOUT_FILENO) == 1,
+      keeper: { try SecurityToolPasswordKeeper.login() }, openURL: openInBrowser)
   }
 
   /// The arguments of macOS's `open` for `url`. `-u` opens it as a URL even when a file at the same relative path
@@ -78,6 +107,26 @@ public struct Context: Sendable {
     }
     process.waitUntilExit()
     guard process.terminationStatus == 0 else { throw KeystowError.openFailed }
+  }
+}
+
+/// The configuration, read on the first call that succeeds and kept afterwards. A failure is not kept.
+private final class ReadOnce: Sendable {
+  private let read: @Sendable () throws -> Configuration
+  private let kept = Mutex<Configuration?>(nil)
+
+  init(_ read: @escaping @Sendable () throws -> Configuration) {
+    self.read = read
+  }
+
+  func value() throws -> Configuration {
+    if let configuration = kept.withLock({ $0 }) { return configuration }
+    let configuration = try read()
+    return kept.withLock { kept in
+      if let existing = kept { return existing }
+      kept = configuration
+      return configuration
+    }
   }
 }
 

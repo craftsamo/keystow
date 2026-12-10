@@ -13,7 +13,7 @@ public enum ItemType: String, CaseIterable, Sendable {
 public enum Exposure: String, CaseIterable, Sendable {
   /// A launch may receive the item.
   case inject
-  /// Only an explicit read, or a run that names the item, reaches it.
+  /// Only an explicit read reaches it; no launch does.
   case explicit
   /// The item is behind Touch ID.
   case protected

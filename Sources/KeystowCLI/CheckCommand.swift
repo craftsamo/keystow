@@ -44,6 +44,7 @@ struct CheckCommand: ParsableCommand {
 
   func run() throws {
     let context = Context.running
+    let storePath = try context.storePath()
     var state = "absent"
     var problems: [Problem] = []
     do {
@@ -64,11 +65,11 @@ struct CheckCommand: ParsableCommand {
     if json {
       context.streams.output(
         JSONOutput.encode([
-          "format": JSONOutput.format, "store": ["path": context.storePath, "state": state],
+          "format": JSONOutput.format, "store": ["path": storePath, "state": state],
           "problems": problems.map(\.object),
         ]))
     } else {
-      var lines = ["store: \(context.storePath) (\(state))"] + problems.map(\.line)
+      var lines = ["store: \(storePath) (\(state))"] + problems.map(\.line)
       if problems.isEmpty { lines.append("no problems found") }
       context.streams.output(lines.joined(separator: "\n") + "\n")
     }

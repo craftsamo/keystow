@@ -50,7 +50,8 @@ struct Root: ParsableCommand {
     version: Keystow.version,
     subcommands: [
       LsCommand.self, ShowCommand.self, CheckCommand.self, OpenCommand.self, SetCommand.self, EditCommand.self,
-      MvCommand.self, RmCommand.self, GetCommand.self,
+      MvCommand.self, RmCommand.self, LinkCommand.self, AllowCommand.self, GetCommand.self,
+      ExportCommand.self,
     ]
   )
 }

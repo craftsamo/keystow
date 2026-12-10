@@ -21,12 +21,18 @@ let package = Package(
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
       ]
     ),
+    // The launch of a wrapped command, apart from the command-line parser, so that it can become an executable of its
+    // own (decision 0001).
+    .target(name: "KeystowLaunch", dependencies: ["KeystowCore"]),
     // The executable: the command-line interface when started as `keystow`.
-    .executableTarget(name: "keystow", dependencies: ["KeystowCLI"]),
+    .executableTarget(name: "keystow", dependencies: ["KeystowCLI", "KeystowLaunch"]),
     // Throwaway keychains for tests, which never reach a keychain of the user.
     .target(name: "KeystowTestSupport", dependencies: ["KeystowCore"], path: "Tests/KeystowTestSupport"),
     .testTarget(name: "KeystowCoreTests", dependencies: ["KeystowCore", "KeystowTestSupport"]),
     .testTarget(name: "KeystowCLITests", dependencies: ["KeystowCLI", "KeystowCore", "KeystowTestSupport"]),
+    .testTarget(
+      name: "KeystowLaunchTests",
+      dependencies: ["KeystowLaunch", "KeystowCore", "KeystowTestSupport", "keystow"]),
     .testTarget(name: "KeystowTestSupportTests", dependencies: ["KeystowTestSupport"]),
   ]
 )

@@ -3,7 +3,9 @@ import Security
 /// What can go wrong, each case with the exit code that decision 0003 gives it.
 ///
 /// No message holds a value. A name, folder or field name that breaks the rules is not repeated either, since a value
-/// passed by mistake where one of them belongs would otherwise be printed.
+/// passed by mistake where one of them belongs would otherwise be printed. A file's path is written so that it cannot
+/// change how a terminal shows the message, since a directory in a repository that other people wrote may be named
+/// anything.
 public enum KeystowError: Error, Equatable, Sendable {
   /// A name that breaks the rules of decision 0002.
   case invalidName
@@ -45,18 +47,31 @@ public enum KeystowError: Error, Equatable, Sendable {
   case keychain(operation: String, status: OSStatus)
   /// A write that did not read back as written.
   case notVerified(ItemName)
+  /// keystow's configuration, or a declaration, that cannot be read: the file, the line when one is to blame, and why.
+  case unreadableFile(path: String, line: Int?, reason: String)
+  /// A file or a link of keystow's own that cannot be written or removed.
+  case ownFileFailed(path: String, reason: String)
+  /// `allow` found no declaration to allow: no repository here, or no `keystow.toml` at its root.
+  case noDeclaration(reason: String)
+  /// `link` found no `keystow` in `PATH` for the links to point at.
+  case noKeystowInPath
+  /// `export` was asked for a variant it cannot apply: the declaration lacks it, or the name is no variant's name.
+  case noVariant(reason: String)
+  /// `export` could not supply a `required` variable, and printed nothing.
+  case requiredMissing([String])
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
     switch self {
     case .invalidName, .invalidFolder, .invalidFieldName, .invalidField, .invalidAssignment, .invalidUsage: 2
     case .cancelled: 3
-    case .notFound, .emptyFolder, .noURL: 4
+    case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant: 4
     case .alreadyExists: 5
     case .valueRefused: 6
     case .storeUnavailable, .unreadable, .protected: 7
     case .refused: 8
-    case .keychain, .notVerified, .promptUnavailable, .openFailed: 1
+    case .requiredMissing: 10
+    case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath: 1
     }
   }
 
@@ -103,6 +118,20 @@ public enum KeystowError: Error, Equatable, Sendable {
       "\(operation) failed: \(Self.describe(status))"
     case .notVerified(let name):
       "\(name): the item did not read back as written"
+    case .unreadableFile(let path, let line?, let reason):
+      "\(DisplayText.escaped(path)): line \(line): \(reason)"
+    case .unreadableFile(let path, nil, let reason):
+      "\(DisplayText.escaped(path)): \(reason)"
+    case .ownFileFailed(let path, let reason):
+      "\(DisplayText.escaped(path)): \(reason)"
+    case .noDeclaration(let reason):
+      reason
+    case .noKeystowInPath:
+      "PATH finds no keystow for the links to point at"
+    case .noVariant(let reason):
+      reason
+    case .requiredMissing(let names):
+      "nothing is printed: required and not supplied: \(names.map(DisplayText.escaped).joined(separator: ", "))"
     }
   }
 

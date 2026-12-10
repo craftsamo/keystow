@@ -1,6 +1,6 @@
 # Injection into launched commands
 
-Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12).
+Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12). How the home directory and the XDG variables are read, the part of TOML in full, the names in a declaration, how allowed declarations are recorded, what `keystow link` does with the files it finds, how a launch reads `.env` names, searches `PATH` and treats a declaration it cannot open, when a variant that no declaration has is refused, what `keystow export` reads first, and the measurement of the implementation were added on 2026-12-10 in [#16](https://github.com/craftsamo/keystow/issues/16).
 
 ## Decision
 
@@ -34,10 +34,11 @@ GH_TOKEN = "github/TOKEN"
 - `store` moves the store, whose path is otherwise `~/Library/Application Support/keystow/keystow.keychain-db` (decision 0002). The path is absolute, or starts with `~/` for the home directory. No command takes the store's path (decision 0003), nor the configuration's.
 - `[commands.<name>]` wraps the command `<name>`, may be empty, and holds the command's declaration. `<name>` is a file name other than `keystow`, `.` and `..`: a link named `keystow` would be found by `PATH` in place of keystow itself. `repository = false` keeps the repository's declaration, and its `.env` files, from the command.
 - keystow's own data lives in `$XDG_DATA_HOME/keystow`, by default `~/.local/share/keystow`: the links in `shims/` and the records of allowed declarations in `allowed/`.
+- `XDG_CONFIG_HOME` and `XDG_DATA_HOME` count only when they hold an absolute path, and a relative one is ignored, as the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/) asks. `~`, here, in `store` and in the store's default path, is `HOME` when that holds an absolute path, as a shell expands it, and otherwise the account's home directory. The login keychain that keeps the store's password (decision 0002) is always the account's own.
 
 ### Declarations
 
-A repository's declaration is `keystow.toml` at the root of the repository a launch runs in: the nearest directory, from the working directory up, that holds `.git`. The file may be committed, or kept out of the repository's history for one person's use. A command's declaration has the same keys under its entry in the configuration.
+A repository's declaration is `keystow.toml` at the root of the repository a launch runs in: the nearest directory, from the working directory up, that holds `.git`, as a directory or, in a linked worktree or a submodule, as a file. The file may be committed, or kept out of the repository's history for one person's use. A command's declaration has the same keys under its entry in the configuration.
 
 ```toml
 folders = ["acme/web/"]
@@ -54,15 +55,16 @@ LOG_LEVEL = "debug"
 DATABASE_URL = "acme/prod/DATABASE_URL"
 ```
 
-- `folders` lists folders, each ending in `/`. Each item directly inside one becomes a variable named after the last part of its name, so `acme/web/API_KEY` becomes `API_KEY`. An item whose last part cannot be a variable is left out with a warning. An item whose exposure keeps it from launches is no part of the folder's mapping, and is left out silently.
+- `folders` lists folders, each ending in `/`. Each item directly inside one becomes a variable named after the last part of its name, so `acme/web/API_KEY` becomes `API_KEY`. An item whose last part cannot be a variable is left out with a warning. An item whose exposure keeps it from launches is no part of the folder's mapping, and is left out silently. When two folders give the same variable, the folder later in the list wins.
 - `[secrets]` maps a variable to an item by its full name, and replaces the same variable from `folders`.
 - `[settings]` maps a variable to a value that is not secret. A variable in both `[secrets]` and `[settings]` makes the declaration unreadable.
 - `required` lists the variables that a launch must supply, from any table, or it is refused.
 - `[variants.<name>]` holds `folders`, `required`, `[secrets]` and `[settings]`, laid over the rest when that variant is asked for. Its folders, secrets and settings replace the same variables, and its `required` adds to the rest.
 - Within one declaration, folders come first, then `[secrets]`, then `[settings]`, and the variant after the rest. The repository's declaration then replaces the same variables of the command's.
 - Every variable that a declaration names is a variable name, letters, digits and `_` with no digit first, and none starts with `KEYSTOW_`, which keystow keeps for its own variables.
+- An item is written as a name and a folder as a folder, as decision 0002 defines them. A variant's name is one part of an item's name: letters, digits, `.`, `_` and `-`. A setting holds any text but a NUL character, which no variable can hold.
 
-Both files are [TOML](https://toml.io/en/v1.0.0), read by a reader of keystow's own that takes only the part keystow uses: tables, bare and quoted keys, basic and literal strings on one line, booleans, arrays of strings, inline tables and comments. A file with anything else, such as another kind of value, a key given twice, a key keystow does not know or a name that breaks the rules above, is unreadable, and the message names its line.
+Both files are [TOML](https://toml.io/en/v1.0.0), read by a reader of keystow's own that takes only the part keystow uses: tables, bare and quoted keys, basic and literal strings on one line, booleans, arrays of strings, inline tables and comments. A table's header may hold a dotted name, as `[commands.gh.secrets]` does, and a key may not. An array may span lines and end with a comma. Inline tables, and the parts of a header, nest at most 64 deep. A file with anything else, such as another kind of value, a key given twice, a key keystow does not know or a name that breaks the rules above, is unreadable, and so is one that is not UTF-8, is not a regular file or is larger than 1 MiB. The message names the file and the line, and never repeats the file's text.
 
 - An unreadable configuration refuses every launch with 125 and makes every command that reads it fail with 1, so that no `required` is skipped and no command falls back to the default store.
 - An unreadable declaration that is allowed refuses a launch that would apply it with 125, and `keystow export` with 1. A declaration that is not allowed is not read at all.
@@ -70,21 +72,30 @@ Both files are [TOML](https://toml.io/en/v1.0.0), read by a reader of keystow's 
 ### Allowing a declaration
 
 - `keystow allow` reads the declaration of the repository it runs in and prints on standard error what the declaration maps: each variable with its item or setting, each folder, `required` and the variants. It then records the declaration as allowed, in a file in `$XDG_DATA_HOME/keystow/allowed/` named by the SHA-256 of the declaration's path with every link resolved, a NUL byte and its content. The file holds the path, so that the records of repositories that moved or were deleted can be pruned. A change to the declaration, or a move of the repository, gives another name, so the declaration must be allowed again.
+- Each allowed version keeps its record, so a file that returns to an allowed content, as when a branch is switched back, needs no second `keystow allow`. `keystow allow` removes the records whose declaration is gone.
+- A setting's value is printed between quotes, and a character in it that could change how a terminal shows the line is written as an escape. So is such a character in a path or a command's name that any message of keystow shows, since a directory in a repository that other people wrote may be named anything.
+- A linked git worktree is a root of its own, with a declaration and a record of its own, so `keystow allow` is run once in each.
 - `keystow allow` exits with 4 when it runs outside a repository or the repository has no declaration, with 1 when it cannot read the declaration, and with 8 under `KEYSTOW_NO_REVEAL`.
 - A launch checks the record before it reads the declaration, so a launch never parses a declaration that is not allowed. It leaves the declaration out and names on standard error the file to allow.
 - The records lie outside the repository, so committing or checking out files allows nothing.
+
+### Links
+
+- `keystow link` makes a link in `shims` for each entry of the configuration, points a link that points elsewhere at keystow again, and removes the links that no entry names. It prints nothing on standard output, and says on standard error which links it made and removed.
+- It removes only links: any other file in `shims` is not keystow's own. When such a file has an entry's name, the command stays unwrapped, and `keystow link` says so and exits with 1.
+- It exits with 1 when `PATH` finds no `keystow` for the links to point at. It warns when `PATH` does not find a link first for a command it wraps, which would leave the command unwrapped without a word.
 
 ### Launching
 
 A launch, started through a link, takes these steps:
 
-1. It finds the real command: the first executable file in `PATH` named after the link that does not resolve to keystow's own executable. If there is none, it exits with 127.
-2. It reads the configuration and the declarations in play: the command's, and, unless the command says `repository = false`, the repository's when it is allowed. When the configuration has no entry for the link's name, because the entry or the whole file is gone, the command is no longer wrapped: it runs with nothing passed, and the launch says on standard error that `keystow link` removes the link.
-3. It takes the variant. Outside a launch, `KEYSTOW_VARIANT`, when set and not empty, names the variant, and a variant that no declaration in play has is refused with 125. Inside another launch, the variant is the one that `KEYSTOW_LAUNCH` names, or none when it names none, and a `KEYSTOW_VARIANT` that asks for another is refused with 125. A declaration that lacks the variant applies its base mappings, and inside a launch this holds even when no declaration in play has the variant.
-4. It leaves out every variable that its environment already holds, and, when it takes the repository's declaration, every variable that `.env` or `.env.local` names, in the repository's root or in the working directory. Only the names in those files are read. Inside another launch, this leaves out everything the outer launch passed. A `required` variable left out this way counts as supplied.
+1. It finds the real command: the first executable file in `PATH` named after the link that does not resolve to keystow's own executable. `PATH` is searched as `execvp` searches it: in order, an empty entry being the working directory, for a regular file that may be executed, and `/usr/bin:/bin` when the environment has no `PATH`. If there is none, it exits with 127.
+2. It reads the configuration and the declarations in play: the command's, and, unless the command says `repository = false`, the repository's when it is allowed. When the configuration has no entry for the link's name, because the entry or the whole file is gone, the command is no longer wrapped: it runs with nothing passed, and the launch says on standard error that `keystow link` removes the link. A declaration whose bytes cannot be read, because it is no regular file, is too large or may not be opened, cannot have been allowed as it stands, so the launch leaves it out and says so, as it does for one that is not allowed.
+3. It takes the variant. Outside a launch, `KEYSTOW_VARIANT`, when set and not empty, names the variant. One that cannot be a variant's name is refused with 125 and not repeated. So is one that no declaration in play has, unless the declarations in play declare nothing at all: with nothing declared there is nothing to fall back on, and the launch runs with nothing passed. Inside another launch, the variant is the one that `KEYSTOW_LAUNCH` names, or none when it names none, and a `KEYSTOW_VARIANT` that asks for another is refused with 125. A declaration that lacks the variant applies its base mappings, and inside a launch this holds even when no declaration in play has the variant.
+4. It leaves out every variable that its environment already holds, and, when it takes the repository's declaration, every variable that `.env` or `.env.local` names, in the repository's root or in the working directory. Only the names in those files are read, as the dotenv package reads a key: after an optional `export`, a name followed by `=`, or by `:` and a space. A quoted value may span lines, and a line inside it is no name. A file that cannot be read names nothing. Inside another launch, this leaves out everything the outer launch passed. A `required` variable left out this way counts as supplied.
 5. It reads each remaining item from the store: an item named in `[secrets]` together with its document in one call, and the items of folders from one listing of every item's attributes and then one call for each value. An item reaches the launch only when this version can read its document and its exposure is `inject` (decision 0002).
 6. It names on standard error each variable it could not supply, because the store cannot be read, the item is missing, its format is one this version cannot read or its exposure is not `inject`, and each folder that it could not list. If one of them is `required`, it exits with 125 without starting the command.
-7. When it passes anything or applies a variant, and `KEYSTOW_LAUNCH` is not set yet, it sets `KEYSTOW_LAUNCH` to the variant's name, or to nothing when there is no variant, and says `keystow: variant <name>` on standard error when there is one. It then replaces itself with the real command through `execve`, so the command's signals and exit status are the command's own. A command that cannot be run exits with 126.
+7. When it passes anything or applies a variant, and `KEYSTOW_LAUNCH` is not set yet, it sets `KEYSTOW_LAUNCH` to the variant's name, or to nothing when there is no variant, and says `keystow: variant <name>` on standard error when there is one. It then replaces itself with the real command through `execve`, so the command's signals and exit status are the command's own. A launch only adds variables: each one it sets is one that its environment does not hold, so the environment and the arguments it was given reach the command byte for byte. A command that cannot be run exits with 126.
 
 Under `KEYSTOW_NO_REVEAL`, set and not empty as decision 0003 reads it, a launch opens no store: it passes the settings only, names on standard error the variables it withheld and the folders it did not list, and is refused with 125 when one of the variables is `required`.
 
@@ -94,15 +105,16 @@ Prints the variables that a launch in the current directory would receive from t
 
 - Each variable is one line, `export NAME='value'`, in which a `'` is written `'\''`, so a value of several lines survives `eval`. `--json` prints `{"format": 1, "variables": {"NAME": "value"}}`, under decision 0003's rules for JSON.
 - It keeps a launch's rules: a declaration that is not allowed is left out, a variable that the environment or a `.env` file already holds is neither read nor printed, only items whose exposure is `inject` are printed, and what it cannot supply is named on standard error. It takes the variant as a launch does and announces it, except inside a launch.
-- Outside a repository, or with no declaration or one that is not allowed, it prints nothing and exits with 0; for a declaration that is not allowed it names on standard error the file to allow.
+- Outside a repository, or with no declaration or one that is not allowed, it prints nothing and exits with 0; for a declaration that is not allowed it names on standard error the file to allow. A declaration whose bytes cannot be read is left out the same way, as in a launch.
+- It reads the configuration before it looks for a repository, so a configuration that cannot be read fails it with 1 wherever it runs.
 - When a `required` variable cannot be supplied, it prints nothing.
 - It prints no dotenv lines.
 
 ### Exit codes and kinds
 
 - **A launch** exits with the command's status, or with 125 when keystow refuses or fails, 126 when the real command cannot be run and 127 when there is none, the codes that GNU `env` uses.
-- **`keystow export`** exits with 8 under `KEYSTOW_NO_REVEAL`, before it opens the store, and when, inside a launch, it is asked for a variant other than the launch's. It exits with 4 when it is asked for a variant that the repository's declaration lacks, with 10 when a `required` variable cannot be supplied, and with 1 when the configuration or the allowed declaration cannot be read.
-- **`keystow allow`** exits with 4, 1 or 8, as above. **`keystow link`** exits with 1 when it cannot make or remove a link.
+- **`keystow export`** exits with 8 under `KEYSTOW_NO_REVEAL`, before it opens the store, and when, inside a launch, it is asked for a variant other than the launch's. It exits with 4 when it is asked for a variant that the repository's declaration lacks, or for one whose name cannot be a variant's, with 10 when a `required` variable cannot be supplied, and with 1 when the configuration or the allowed declaration cannot be read.
+- **`keystow allow`** exits with 4, 1 or 8, as above. **`keystow link`** exits with 1 when it cannot make or remove a link, when a file that is not a link stands where one belongs, and when `PATH` finds no `keystow`.
 - **Every command that reads the configuration** exits with 1 when it cannot be read: every command that opens the store, `keystow link` and `keystow export`. `check` fails as well rather than report a problem, since it cannot tell which store to check. `help` and `--version` do not read the configuration.
 - A launch hands values to the process it starts, so it is a reveal in decision 0003's kinds. `keystow allow` and `keystow link` are write commands, and `keystow export` is a reveal command.
 
@@ -114,15 +126,20 @@ A wrapped command is one that a developer runs many times a day, such as a packa
 
 gh, mise, direnv, fnox, starship, jj and helix keep their configuration in `$XDG_CONFIG_HOME` or `~/.config` on macOS, where dotfile managers look for it, and jj stopped reading `~/Library/Application Support` in 0.36.0 ([gh](https://cli.github.com/manual/gh_help_environment), [mise](https://mise.jdx.dev/directories.html), [fnox](https://fnox.jdx.dev/reference/environment.html), [starship](https://starship.rs/config/), [jj config](https://jj-vcs.github.io/jj/latest/config/), [jj 0.36.0](https://github.com/jj-vcs/jj/releases/tag/v0.36.0), [helix](https://docs.helix-editor.com/configuration.html)). The store stays where decision 0002 put it: it is data, not configuration.
 
+## Why `HOME`, and the account's login keychain
+
+The XDG Base Directory Specification puts its defaults under `$HOME`, the tools above follow it, and a shell expands `~` to `HOME`. A process started with another `HOME` therefore gets another configuration from them, and gets one from keystow as well. Foundation takes the home directory from the password database and does not follow `HOME` ([CFPlatform.c](https://github.com/opensource-apple/CF/blob/3cabb02a29fdb1c00144a402274ffc8cf77eddf0/CFPlatform.c)), so keystow reads the variable itself. The login keychain is the one that macOS unlocks for the account at login, wherever `HOME` points, so the store's password stays there.
+
 ## Why TOML, read by keystow's own reader
 
 - mise, fnox, starship, jj and helix are configured in TOML, so the format is familiar and editors understand it.
 - Foundation reads JSON and property lists only, and the TOML packages for Swift wrap the C++ parser toml++ ([TOMLKit](https://github.com/LebJe/TOMLKit), [swift-toml](https://github.com/mattt/swift-toml)). keystow reads declarations that other people commit, so it reads them in Swift, without a dependency, and only the part it uses. What lies outside that part is refused rather than guessed at.
 - A key that keystow does not know is refused as well: a misspelled `required` would otherwise let a program start without the secret it lists. For the same reason a configuration that cannot be read stops launches instead of running them with nothing injected.
+- A message about a file names the line and repeats none of its text, since its writer may have put a secret where a name belongs. Nesting stops at 64 and a file at 1 MiB, and keystow does not wait on something that is no regular file: `keystow allow` reads a declaration that nobody has allowed yet, and every launch reads a declaration's bytes to see whether it is allowed.
 
 ## Why a declaration is allowed, and again after every change
 
-A declaration can set a variable that changes what a program runs, such as `NODE_OPTIONS` or `RUBYOPT`, and can hand any of the user's items to the repository's scripts under a name of its choosing. direnv runs no new or changed `.envrc` until the user allows it. mise loads no `[env]` from a directory that is not trusted, but its trust survives edits unless paranoid mode is on, so a change that `git pull` brings in takes effect unseen ([direnv(1)](https://direnv.net/man/direnv.1.html), [mise security](https://mise.jdx.dev/security.html)). fnox and `op run` trust the file as it is ([fnox security](https://fnox.jdx.dev/guide/security.html), [op run](https://developer.1password.com/docs/cli/reference/commands/run)). Allowing each version of the file, with what it maps printed, shows every change to the person whose secrets it reaches. A coding agent follows the message that names `keystow allow`, and an allowed declaration outlasts the agent's session, so `allow` is refused under `KEYSTOW_NO_REVEAL`.
+A declaration can set a variable that changes what a program runs, such as `NODE_OPTIONS` or `RUBYOPT`, and can hand any of the user's items to the repository's scripts under a name of its choosing. direnv runs no new or changed `.envrc` until the user allows it. mise loads no `[env]` from a directory that is not trusted, but its trust survives edits unless paranoid mode is on, so a change that `git pull` brings in takes effect unseen ([direnv(1)](https://direnv.net/man/direnv.1.html), [mise security](https://mise.jdx.dev/security.html)). fnox and `op run` trust the file as it is ([fnox security](https://fnox.jdx.dev/guide/security.html), [op run](https://developer.1password.com/docs/cli/reference/commands/run)). Allowing each version of the file, with what it maps printed, shows every change to the person whose secrets it reaches. direnv keeps the record of each version it was shown until its records are pruned ([rc.go](https://github.com/direnv/direnv/blob/71d0cd3e73ba2759d9b0dd03f03c0a84ad4f01c6/internal/cmd/rc.go), [cmd_prune.go](https://github.com/direnv/direnv/blob/71d0cd3e73ba2759d9b0dd03f03c0a84ad4f01c6/internal/cmd/cmd_prune.go)), and keystow keeps them as well: an approval is of one content at one path, and switching a branch back brings an approved content back. A linked worktree is another path, so its declaration is allowed on its own, as its `.envrc` is in direnv. A coding agent follows the message that names `keystow allow`, and an allowed declaration outlasts the agent's session, so `allow` is refused under `KEYSTOW_NO_REVEAL`.
 
 ## Why the repository's declaration wins
 
@@ -130,7 +147,7 @@ The narrower scope wins, as a project's settings win over the user's in mise and
 
 ## Why a value already set wins
 
-A variable that the environment already holds was set on purpose: exported by hand to try another value, or passed by the launch around this one. A project's `.env` and `.env.local` hold its developer's own settings, and Next.js and Vite read them beside the project but let a variable already in the environment win over them ([Next.js](https://nextjs.org/docs/app/guides/environment-variables), [Vite](https://vite.dev/guide/env-and-mode)), so a value that keystow injected would win over the developer's file unseen. Leaving such a variable out, unread, keeps the developer's choice and spares a Keychain call for a value nobody uses. dotenvx keeps an exported value unless told to overload it, and Doppler keeps the names given to `--preserve-env`, while envchain, chamber and Doppler by default overwrite it ([dotenvx run](https://dotenvx.com/docs/cli/run), [run.go](https://github.com/DopplerHQ/cli/blob/master/pkg/cmd/run.go), [envchain.c](https://github.com/sorah/envchain/blob/master/envchain.c), [chamber](https://github.com/segmentio/chamber)). A command with `repository = false` reads no `.env` file, since it does not work on the project.
+A variable that the environment already holds was set on purpose: exported by hand to try another value, or passed by the launch around this one. A project's `.env` and `.env.local` hold its developer's own settings, and Next.js and Vite read them beside the project but let a variable already in the environment win over them ([Next.js](https://nextjs.org/docs/app/guides/environment-variables), [Vite](https://vite.dev/guide/env-and-mode)), so a value that keystow injected would win over the developer's file unseen. Leaving such a variable out, unread, keeps the developer's choice and spares a Keychain call for a value nobody uses. keystow reads a name wherever the dotenv package would read a key, which is how Next.js reads these files ([main.js](https://github.com/motdotla/dotenv/blob/4c5450405612e4368e0d46d44da01942cf22a707/lib/main.js#L7), [next-env](https://github.com/vercel/next.js/blob/b92cf40ee6e4f201f896a9a8be4039e8a5eaf77a/packages/next-env/index.ts)). Where readers differ, leaving a variable out is the safe side: a program that misses a variable says so, while a value injected over the developer's file goes unseen. dotenvx keeps an exported value unless told to overload it, and Doppler keeps the names given to `--preserve-env`, while envchain, chamber and Doppler by default overwrite it ([dotenvx run](https://dotenvx.com/docs/cli/run), [run.go](https://github.com/DopplerHQ/cli/blob/master/pkg/cmd/run.go), [envchain.c](https://github.com/sorah/envchain/blob/master/envchain.c), [chamber](https://github.com/segmentio/chamber)). A command with `repository = false` reads no `.env` file, since it does not work on the project.
 
 ## Why a launch starts without what it cannot supply
 
@@ -141,7 +158,7 @@ Wrapped commands are everyday tools, and the store cannot be read in a session w
 - The command line belongs to the wrapped command, so a variant cannot be an option. mise, fnox and Infisical choose an environment through a variable as well ([mise environments](https://mise.jdx.dev/configuration/environments.html), [fnox configuration](https://fnox.jdx.dev/reference/configuration.html), [Infisical](https://infisical.com/docs/cli/project-config)).
 - No file in a repository can choose a variant, so no commit can switch a developer to production.
 - A variant exported in a shell outlives the command it was meant for, so the launch that applies one says so. None of the tools reviewed announces a production environment. The launches inside it stay quiet, since a build tool may start hundreds of them.
-- A variant that no declaration has is refused, since falling back to the base mappings would run with the wrong secrets unseen. A launch inside a launch is the exception: its command did not ask for the variant, which the outer launch checked, so a declaration without it applies its base mappings rather than stop every tool that a production build starts.
+- A variant that no declaration has is refused, since falling back to the base mappings would run with the wrong secrets unseen. A launch inside a launch is the exception: its command did not ask for the variant, which the outer launch checked, so a declaration without it applies its base mappings rather than stop every tool that a production build starts. A launch whose declarations declare nothing is not refused either. A command that is wrapped only so that repositories' declarations reach it would otherwise stop in every repository without one, for as long as the variable stays exported, though nothing could be passed there by mistake.
 
 ## Why a launch inside a launch adds only what is missing
 
@@ -163,8 +180,11 @@ A script that loads secrets itself evaluates them in its shell or reads them as 
 - **One `[env]` table with items written `{ item = "…" }`**, as mise mixes values and secrets: an item written without the braces would pass its name as a value.
 - **A TOML package that wraps toml++**: a C++ parser and a dependency, for files that other people commit.
 - **JSON**: no comments, which files written by hand need.
+- **Foundation's home directory for `~`**: it does not follow `HOME`, which the XDG defaults and a shell's `~` do.
+- **Dotted keys**, such as `secrets.TOKEN = "…"`: a second way to write what a table's header writes, with rules of its own for the tables it may add to, in a reader that should stay small enough to check.
 - **Trust that survives edits**, as `mise trust` gives: a pulled change would take effect unseen.
 - **No approval**, as in fnox and `op run`: a clone's declaration would take effect at once.
+- **One record for each path, replaced by every `keystow allow`**: a branch switched back would need the approval again, though its content was approved before.
 - **The command's declaration winning, or a launch refused when both map a variable**: a repository could not point a command elsewhere, or every overlap would stop a launch.
 - **A folder named after the repository** for one with no declaration: it would guess at what a launch receives.
 - **Injected values winning over values already set**, as in envchain and chamber: a value exported to try something, or kept in `.env`, would lose to keystow's unseen.
@@ -184,6 +204,8 @@ A script that loads secrets itself evaluates them in its shell or reads them as 
 - keystow gains `keystow link` and `keystow allow`, which are write commands, and `keystow export`, which is a reveal command. Launches are reveals. Decision 0003's table of kinds lists them, and its table of exit codes gains 10.
 - The keys of the configuration and of declarations are a contract, as decision 0003's JSON is: a later version adds keys, and an earlier one refuses a key it does not know, so a file written for a later keystow fails as a whole rather than in part.
 - No launch reaches an `explicit` item, and decision 0002 now says so.
+- A linked git worktree needs its own `keystow allow`. One approval for all of a repository's worktrees would trust a repository where this decision trusts a file's path, and would be a decision of its own.
+- A process whose `HOME` is not the account's home directory finds keystow's configuration, its data and the store's default path under that `HOME`, and so starts with no configuration and an empty store.
 - A launch leaves to the program only the names in `.env` and `.env.local`, in the repository's root and the working directory. Other files that a framework reads, such as `.env.development`, are not looked at.
 - The implementation in [#16](https://github.com/craftsamo/keystow/issues/16) keeps within both budgets, measured as below.
 
@@ -201,3 +223,18 @@ A script that loads secrets itself evaluates them in its shell or reads them as 
 | A folder of twenty items, found among the 321    |     22.14 |              24.74 |
 
 Both budgets hold. A launch that injects nothing takes 6.30 ms at the 90th percentile, against 10 ms, and one that reads twenty items takes 21.54 ms when they are named one by one and 24.74 ms when they come from a folder, against 50 ms. In a second run no 90th percentile moved by more than 0.7 ms. The first item cost about 3.6 ms more than none, and each further item about 0.49 ms, so a launch's first Keychain call costs far less here than the 12 ms that [#9](https://github.com/craftsamo/keystow/issues/9) measured for a first lookup of a missing item. Listing all 321 items for a folder added about 4 ms.
+
+### The implementation
+
+`measure.zsh`, beside it, times the built `keystow` in place of the prototype, in release mode, with the same store, configuration, repositories and cases. The real `true` is a program that does nothing, built into the throwaway directory, so `keystow` is started with a `PATH` that holds nothing outside that directory, and with `HOME`, `CFFIXED_USER_HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` inside it and no other variable. Measured on 2026-12-10 on the same machine, on the implementation of [#16](https://github.com/craftsamo/keystow/issues/16).
+
+| Case                                             | Median ms | 90th percentile ms |
+| ------------------------------------------------ | --------: | -----------------: |
+| A program that does nothing                      |      1.21 |               1.35 |
+| The same, wrapped, with nothing to inject        |      5.98 |               6.57 |
+| The same, with a declaration that is not allowed |      6.41 |               6.91 |
+| One item to inject                               |      9.64 |              10.60 |
+| Twenty items, named one by one                   |     20.38 |              21.90 |
+| A folder of twenty items, found among the 321    |     23.61 |              25.10 |
+
+The implementation keeps within both budgets. A launch that injects nothing takes 6.57 ms at the 90th percentile, against 10 ms, and one that reads twenty items takes 21.90 ms when they are named one by one and 25.10 ms when they come from a folder, against 50 ms. In a second run no 90th percentile moved by more than 1.0 ms. It does what the prototype left out, the variants, `required`, `KEYSTOW_NO_REVEAL` and the checks on a declaration's keys, at about the prototype's cost.

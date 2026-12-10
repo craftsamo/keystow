@@ -54,6 +54,23 @@ public final class Store {
 
   /// Every item, sorted by name and read in one call; none when the store does not exist yet.
   public func items() throws -> [StoredItem] {
+    try rows().compactMap(Self.storedItem).sorted { $0.name < $1.name }
+  }
+
+  /// The items directly inside `folder`, sorted by name; none when the store does not exist yet. Every item's
+  /// attributes are read in one call, as in ``items()``, but only the documents of the folder's own items are decoded,
+  /// so that listing one folder of a large store stays quick.
+  public func items(directlyIn folder: Folder) throws -> [StoredItem] {
+    let prefix = folder.path.isEmpty ? "" : folder.path + "/"
+    return try rows().filter { row in
+      guard let account = row[kSecAttrAccount as String] as? String, account.hasPrefix(prefix) else { return false }
+      let rest = account.dropFirst(prefix.count)
+      return !rest.isEmpty && !rest.contains("/")
+    }.compactMap(Self.storedItem).sorted { $0.name < $1.name }
+  }
+
+  /// The attributes of every item, in one call; none when the store does not exist yet.
+  private func rows() throws -> [[String: Any]] {
     guard let keychain = try keychain() else { return [] }
     var query = searchQuery(keychain)
     query[kSecReturnAttributes as String] = true
@@ -64,7 +81,7 @@ public final class Store {
     guard status == errSecSuccess, let rows = result as? [[String: Any]] else {
       throw Self.error(status, "listing the items")
     }
-    return rows.compactMap(Self.storedItem).sorted { $0.name < $1.name }
+    return rows
   }
 
   /// One item, without its value.

@@ -1,0 +1,59 @@
+import Foundation
+
+/// The repository that a command runs in (decision 0004).
+public struct Repository: Equatable, Sendable {
+  /// The name of the entry that marks a repository's root. It is a directory, or a file in a linked worktree and a
+  /// submodule.
+  private static let marker = ".git"
+
+  /// The name of a repository's declaration, at its root.
+  private static let declarationName = "keystow.toml"
+
+  /// The repository's root: the nearest directory, from the working directory up, that holds `.git`.
+  public let root: String
+
+  /// The repository's declaration, `keystow.toml` at its root. The file need not exist.
+  public var declarationFile: String {
+    root == "/" ? "/\(Self.declarationName)" : "\(root)/\(Self.declarationName)"
+  }
+
+  /// The repository that `workingDirectory`, an absolute path, lies in; nil when no directory from it up to `/`
+  /// holds `.git`, or when the path is not absolute. Links are not resolved, and the root is returned as written.
+  public static func find(from workingDirectory: String) -> Repository? {
+    guard workingDirectory.hasPrefix("/") else { return nil }
+    var components = workingDirectory.split(separator: "/", omittingEmptySubsequences: true)
+    while true {
+      let directory = components.isEmpty ? "/" : "/" + components.joined(separator: "/")
+      let entry = directory == "/" ? "/\(marker)" : "\(directory)/\(marker)"
+      var status = stat()
+      if lstat(entry, &status) == 0 { return Repository(root: directory) }
+      guard !components.isEmpty else { return nil }
+      components.removeLast()
+    }
+  }
+}
+
+/// Paths as the file system resolves them, and the directories keystow makes for its own data.
+public enum Paths {
+  /// The mode of a directory that keystow creates for its own data: for its user alone.
+  public static let ownDirectoryMode: mode_t = 0o700
+
+  /// `path` with every link resolved, as `realpath` gives it; nil when nothing is there.
+  public static func resolved(_ path: String) -> String? {
+    guard let result = realpath(path, nil) else { return nil }
+    defer { free(result) }
+    return String(cString: result)
+  }
+
+  /// Creates `directory` and the parents that are missing, each with ``ownDirectoryMode``. It is false when one
+  /// cannot be created, or when something that is no directory stands where `directory` belongs.
+  public static func createDirectories(_ directory: String) -> Bool {
+    var current = directory.hasPrefix("/") ? "" : "."
+    for component in directory.split(separator: "/", omittingEmptySubsequences: true) {
+      current += "/" + component
+      if mkdir(current, ownDirectoryMode) != 0 && errno != EEXIST { return false }
+    }
+    var status = stat()
+    return stat(directory, &status) == 0 && status.st_mode & S_IFMT == S_IFDIR
+  }
+}

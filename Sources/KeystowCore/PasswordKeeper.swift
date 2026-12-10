@@ -14,6 +14,29 @@ public protocol StorePasswordKeeper {
   func forget(for storePath: String) throws
 }
 
+/// A keeper that is made only when its store asks for a password. A launch whose store is already unlocked then never
+/// looks for the login keychain.
+public struct DeferredPasswordKeeper: StorePasswordKeeper {
+  private let make: () throws -> any StorePasswordKeeper
+
+  /// A keeper that calls `make` each time it is asked for something, and passes the call on to what `make` returns.
+  public init(_ make: @escaping () throws -> any StorePasswordKeeper) {
+    self.make = make
+  }
+
+  public func password(for storePath: String) throws -> String? {
+    try make().password(for: storePath)
+  }
+
+  public func keep(_ password: String, for storePath: String) throws {
+    try make().keep(password, for: storePath)
+  }
+
+  public func forget(for storePath: String) throws {
+    try make().forget(for: storePath)
+  }
+}
+
 /// Keeps store passwords as generic passwords in a keychain file, written and read through Apple's `security` command,
 /// whose partition stays the same when keystow is rebuilt (decision 0002).
 ///
