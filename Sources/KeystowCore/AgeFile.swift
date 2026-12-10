@@ -94,10 +94,17 @@ public enum AgeFile {
     return header + nonce + (try sealChunks(payload, key: payloadKey))
   }
 
+  /// Throws the ``Failure`` that `open` would throw for `file` before it needs a passphrase: an armored file, a file
+  /// that is not for one passphrase, a work factor that is too large, or a header that the format does not allow. A
+  /// file that passes may still be refused by `open`, for a passphrase that does not open it or a payload that is
+  /// damaged.
+  public static func checkHeader(_ file: [UInt8]) throws {
+    _ = try readHeader(file)
+  }
+
   /// The payload of `file`, opened with `passphrase`, whole or not at all. Throws a ``Failure``.
   public static func open(_ file: [UInt8], passphrase: [UInt8]) throws -> [UInt8] {
-    guard !file.starts(with: armoredBeginning) else { throw Failure.armored }
-    let header = try Header(file)
+    let header = try readHeader(file)
 
     let wrapKey = try deriveWrapKey(passphrase: passphrase, salt: header.salt, workFactor: header.workFactor)
     guard
@@ -113,6 +120,12 @@ public enum AgeFile {
         header.mac, authenticating: file[..<header.authenticatedLength], using: macKey)
     else { throw Failure.damaged }
     return try openPayload(file[header.payloadStart...], fileKey: fileKey)
+  }
+
+  /// The header of `file`, which must not be armored; what `open` and ``checkHeader(_:)`` both begin with.
+  private static func readHeader(_ file: [UInt8]) throws -> Header {
+    guard !file.starts(with: armoredBeginning) else { throw Failure.armored }
+    return try Header(file)
   }
 
   /// The payload that follows a header: sixteen bytes of nonce and the chunks, opened under `fileKey`.

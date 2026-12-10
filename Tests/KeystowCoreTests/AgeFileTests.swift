@@ -178,6 +178,78 @@ import Testing
     }
   }
 
+  /// `checkHeader` and `open` refuse `file` alike, and `open` has no passphrase to ask for in either case.
+  private func expectHeaderRefused(_ failure: AgeFile.Failure, _ file: [UInt8]) {
+    #expect(throws: failure) { try AgeFile.checkHeader(file) }
+    expectRefused(failure, file)
+  }
+
+  @Test func checksTheHeaderOfWhatItSealedWithoutAPassphrase() throws {
+    for size in [0, 10, Self.chunkSize + 1] { try AgeFile.checkHeader(try seal(size).bytes) }
+  }
+
+  @Test func passesAHeaderThatOnlyAPassphraseOrThePayloadCanRefuse() throws {
+    var salt = try seal()
+    var stanza = salt.stanza
+    stanza[2] = (stanza[2].first == "A" ? "B" : "A") + stanza[2].dropFirst()
+    salt.stanza = stanza
+    try AgeFile.checkHeader(salt.bytes)
+    expectRefused(.wrongPassphrase, salt.bytes)
+
+    var changed = try seal()
+    changed.payload[Self.nonceSize + 5] ^= 1
+    try AgeFile.checkHeader(changed.bytes)
+    expectRefused(.damaged, changed.bytes)
+
+    var mac = try seal()
+    mac.lines[3] = "--- " + (mac.lines[3].dropFirst(4).first == "A" ? "B" : "A") + mac.lines[3].dropFirst(5)
+    try AgeFile.checkHeader(mac.bytes)
+    expectRefused(.damaged, mac.bytes)
+  }
+
+  @Test func refusesTheArmoredFormInTheHeaderCheck() {
+    expectHeaderRefused(
+      .armored, Array("-----BEGIN AGE ENCRYPTED FILE-----\nYWdl\n-----END AGE ENCRYPTED FILE-----\n".utf8))
+  }
+
+  @Test func refusesAHeaderThatIsNotForOnePassphraseInTheHeaderCheck() throws {
+    var other = try seal()
+    other.lines[1] = "-> X25519 " + other.stanza[2]
+    expectHeaderRefused(.notOnePassphrase, other.bytes)
+
+    var double = try seal()
+    double.lines.insert(double.lines[1], at: 3)
+    expectHeaderRefused(.notOnePassphrase, double.bytes)
+  }
+
+  @Test func refusesAWorkFactorThatIsTooLargeInTheHeaderCheck() throws {
+    for factor in [AgeFile.largestWorkFactor + 1, 99] {
+      var sealed = try seal()
+      sealed.stanza[3] = String(factor)
+      expectHeaderRefused(.workFactorTooLarge, sealed.bytes)
+    }
+  }
+
+  @Test func refusesAHeaderThatTheFormatDoesNotAllowInTheHeaderCheck() throws {
+    let edits: [(inout Sealed) -> Void] = [
+      { $0.stanza[3] = "0" },
+      { $0.stanza.removeLast() },
+      { $0.lines[0] = "age-encryption.org/v2" },
+      { $0.lines[2] += "=" },
+      { $0.lines[3] = String($0.lines[3].dropLast()) },
+    ]
+    for edit in edits {
+      var sealed = try seal()
+      edit(&sealed)
+      expectHeaderRefused(.malformedHeader, sealed.bytes)
+    }
+    let sealed = try seal()
+    let file = sealed.bytes
+    for length in [0, 10, file.count - sealed.payload.count - 1] {
+      expectHeaderRefused(.malformedHeader, Array(file.prefix(length)))
+    }
+  }
+
   @Test func tellsAnAgeFileFromAnother() throws {
     #expect(AgeFile.isAgeFile(try seal().bytes))
     #expect(AgeFile.isAgeFile(Array("-----BEGIN AGE ENCRYPTED FILE-----\n".utf8)))
