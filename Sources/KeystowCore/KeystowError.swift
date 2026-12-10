@@ -53,6 +53,8 @@ public enum KeystowError: Error, Equatable, Sendable {
   case ownFileFailed(path: String, reason: String)
   /// `allow` found no declaration to allow: no repository here, or no `keystow.toml` at its root.
   case noDeclaration(reason: String)
+  /// `link` found no `keystow` in `PATH` for the links to point at.
+  case noKeystowInPath
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
@@ -64,7 +66,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .valueRefused: 6
     case .storeUnavailable, .unreadable, .protected: 7
     case .refused: 8
-    case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed: 1
+    case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath: 1
     }
   }
 
@@ -119,6 +121,8 @@ public enum KeystowError: Error, Equatable, Sendable {
       "\(DisplayText.escaped(path)): \(reason)"
     case .noDeclaration(let reason):
       reason
+    case .noKeystowInPath:
+      "PATH finds no keystow for the links to point at"
     }
   }
 
