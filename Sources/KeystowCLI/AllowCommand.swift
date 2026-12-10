@@ -17,7 +17,8 @@ struct AllowCommand: ParsableCommand {
       throw KeystowError.noDeclaration(reason: "this directory lies in no repository")
     }
     let file = repository.declarationFile
-    let noDeclaration = KeystowError.noDeclaration(reason: "\(file): the repository has no declaration")
+    let noDeclaration = KeystowError.noDeclaration(
+      reason: "\(DisplayText.escaped(file)): the repository has no declaration")
     guard let bytes = try FileContents.read(file) else { throw noDeclaration }
     let declaration = try Declaration.parse(bytes, file: file)
     for line in Self.describe(declaration, file: file) { context.streams.error(line + "\n") }
@@ -26,7 +27,7 @@ struct AllowCommand: ParsableCommand {
     let allowed = AllowedDeclarations(directory: context.directories.allowed)
     try allowed.allow(path: resolved, content: bytes)
     allowed.prune()
-    context.streams.error("keystow: allowed \(resolved)\n")
+    context.streams.error("keystow: allowed \(DisplayText.escaped(resolved))\n")
   }
 
   /// What `declaration`, read from `file`, maps, as the lines `allow` shows before it records the approval.
@@ -36,8 +37,9 @@ struct AllowCommand: ParsableCommand {
       lines.append("  variant \(name):")
       lines += self.lines(of: mappings, indent: "    ")
     }
-    guard !lines.isEmpty else { return ["keystow: \(file) maps nothing"] }
-    return ["keystow: \(file) maps:"] + lines
+    let shown = DisplayText.escaped(file)
+    guard !lines.isEmpty else { return ["keystow: \(shown) maps nothing"] }
+    return ["keystow: \(shown) maps:"] + lines
   }
 
   /// The lines for one mapping, each starting with `indent`.

@@ -3,7 +3,9 @@ import Security
 /// What can go wrong, each case with the exit code that decision 0003 gives it.
 ///
 /// No message holds a value. A name, folder or field name that breaks the rules is not repeated either, since a value
-/// passed by mistake where one of them belongs would otherwise be printed.
+/// passed by mistake where one of them belongs would otherwise be printed. A file's path is written so that it cannot
+/// change how a terminal shows the message, since a directory in a repository that other people wrote may be named
+/// anything.
 public enum KeystowError: Error, Equatable, Sendable {
   /// A name that breaks the rules of decision 0002.
   case invalidName
@@ -110,11 +112,11 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .notVerified(let name):
       "\(name): the item did not read back as written"
     case .unreadableFile(let path, let line?, let reason):
-      "\(path): line \(line): \(reason)"
+      "\(DisplayText.escaped(path)): line \(line): \(reason)"
     case .unreadableFile(let path, nil, let reason):
-      "\(path): \(reason)"
+      "\(DisplayText.escaped(path)): \(reason)"
     case .ownFileFailed(let path, let reason):
-      "\(path): \(reason)"
+      "\(DisplayText.escaped(path)): \(reason)"
     case .noDeclaration(let reason):
       reason
     }

@@ -103,6 +103,19 @@ import Testing
     }
   }
 
+  @Test func neverShowsADirectorysNameAsItIsWritten() throws {
+    try withTemporaryDirectory { home throws in
+      let root = try makeRepository(home, "re\u{1B}[2Kpo", declaration: example)
+      let allowed = allow(home, from: root)
+      #expect(allowed.code == 0)
+      #expect(allowed.error.contains("re\\u{1B}[2Kpo/keystow.toml maps:"))
+      try FileManager.default.removeItem(atPath: root + "/keystow.toml")
+      let missing = allow(home, from: root)
+      #expect(missing.code == 4)
+      for result in [allowed, missing] { #expect(!result.error.unicodeScalars.contains("\u{1B}")) }
+    }
+  }
+
   @Test(arguments: [false, true])
   func allowsFromBelowAndInALinkedWorktree(linked: Bool) throws {
     try withTemporaryDirectory { home throws in
