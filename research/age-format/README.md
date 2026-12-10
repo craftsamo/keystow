@@ -13,6 +13,14 @@ A probe, for [decision 0005](../../docs/decisions/0005-import-and-backups.md), o
 
 Every payload is made by the script and holds no secret, the passphrases are made-up strings, and everything but the build lies in a throwaway directory that is removed afterwards. No keychain is touched.
 
+## Checking keystow's own code
+
+`check.zsh` sets the code that keystow ships against the `age` program in the same way. It compiles `Sources/KeystowCore/Scrypt.swift` and `AgeFile.swift` with `implementation.swift`, a small command line for the two, has that program and `age` open what the other wrote at the same six sizes, gives both another passphrase, and a payload with one byte changed, and times the sealing and the opening of 1 MiB. keystow itself is not started.
+
+```sh
+research/age-format/check.zsh
+```
+
 `fetch-vectors.zsh` fetches the test vectors that keystow's own tests run, those for the `scrypt` recipient and for the payload, into [`Tests/KeystowCoreTests/Vectors/age`](../../Tests/KeystowCoreTests/Vectors/age), whose README says what it changes in them.
 
 ## Running
