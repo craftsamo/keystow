@@ -31,7 +31,7 @@ swift format lint --strict --recursive Sources Tests Package.swift
 swift test
 ```
 
-`pnpm run format` and `swift format --in-place --recursive Sources Tests Package.swift` fix what the formatting checks report. The tests create throwaway keychains in the temporary directory and delete them, and never read or write a keychain of yours.
+`pnpm run format` and `swift format --in-place --recursive Sources Tests Package.swift` fix what the formatting checks report. The tests create throwaway keychains in the temporary directory and delete them, and never read or write a keychain of yours. Some of them start the built `keystow`, always with an environment of its own that lies in a throwaway directory, so it reads no configuration, store or keychain of yours either.
 
 ## Commits
 
