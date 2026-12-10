@@ -69,6 +69,8 @@ public enum KeystowError: Error, Equatable, Sendable {
   case nothingToBackUp
   /// A backup's passphrase that breaks a value's rules or was not repeated the same.
   case passphraseRefused(reason: String)
+  /// The passphrase does not open the backup that `restore` was given.
+  case notOpened(path: String)
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
@@ -81,6 +83,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .storeUnavailable, .unreadable, .protected: 7
     case .refused: 8
     case .requiredMissing: 10
+    case .notOpened: 11
     case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath: 1
     }
   }
@@ -152,6 +155,8 @@ public enum KeystowError: Error, Equatable, Sendable {
       "the store holds no item to back up"
     case .passphraseRefused(let reason):
       "the passphrase \(reason)"
+    case .notOpened(let path):
+      "\(DisplayText.escaped(path)): the passphrase does not open this backup"
     }
   }
 
