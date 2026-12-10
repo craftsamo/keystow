@@ -183,6 +183,8 @@ A reader of `ls --json` already reads a backup's items, and format 1 only gains 
 - `age` opened what the probe wrote, and the probe opened what `age` wrote, for payloads of 0, 26, 65,536, 65,537, 131,072 and 200,000 bytes: none, less than one chunk, one chunk, one chunk and a byte, two chunks, and more. Both refused another passphrase, and a payload with one byte changed. `age` wrote the work factor 18.
 - Of the 25 test vectors for the `scrypt` stanza at commit `b88c4b2` of C2SP/CCTV, the probe opened the one that must open, to the payload it names, and refused the other 24.
 
+`check.zsh`, beside the probe, sets keystow's own code against `age` in the same way: `Scrypt.swift` and `AgeFile.swift` of `Sources/KeystowCore`, compiled in release mode behind a small command line. `age` 1.3.1 opened what it wrote and it opened what `age` wrote at the same six sizes, and both refused another passphrase, and a payload with one byte changed. Sealing 1 MiB at the work factor 18 took 292 ms and opening it 285 ms, in the first of three runs that lay within 9 ms of each other. keystow's tests run the same code against the three vectors of RFC 7914 and against 53 vectors of the format at that commit: the 25 for the `scrypt` stanza, each with the failure it must give, and the 28 for the payload.
+
 ### A new file
 
 [`research/new-file`](../../research/new-file) tries, on APFS, each way of putting a file where something may stand. Run on 2026-12-10 on macOS 27.2.1.
