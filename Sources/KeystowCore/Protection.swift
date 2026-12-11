@@ -39,16 +39,47 @@ public struct Protection {
     return .ready(record, publicKeys)
   }
 
-  /// `value` sealed to the store's keys and to its recovery key. It asks for nothing, since a value is sealed to
-  /// public halves. A store with no recovery key yet seals nothing, and neither does one whose keys this Mac cannot
-  /// use: this Mac could not open what it sealed.
-  public func seal(_ value: SecretValue) throws -> SealedValue {
+  /// What seals values to a store's keys and to its recovery key, found once: for a command that seals several
+  /// values, or that must know that it can seal before it asks for a value.
+  public struct Sealer {
+    private let keys: MacPublicKeys
+    private let recovery: RecoveryRecipient
+
+    fileprivate init(keys: MacPublicKeys, recovery: RecoveryRecipient) {
+      self.keys = keys
+      self.recovery = recovery
+    }
+
+    /// `value` sealed. It asks for nothing, since a value is sealed to public halves.
+    public func seal(_ value: SecretValue) throws -> SealedValue {
+      try SealedValue.seal(value, to: keys, recovery: recovery)
+    }
+  }
+
+  /// What seals values to the store's keys and to its recovery key. A store with no recovery key yet seals nothing,
+  /// and neither does one whose keys this Mac cannot use: this Mac could not open what it sealed.
+  public func sealer() throws -> Sealer {
     switch try standing() {
     case .noRecord: throw KeystowError.noRecoveryKey
     case .keysNotThisMacs: throw KeystowError.keysNotThisMacs
-    case .ready(let record, let publicKeys):
-      return try SealedValue.seal(value, to: publicKeys, recovery: record.recovery)
+    case .ready(let record, let publicKeys): return Sealer(keys: publicKeys, recovery: record.recovery)
     }
+  }
+
+  /// `value` sealed to the store's keys and to its recovery key, as ``sealer()`` seals it.
+  public func seal(_ value: SecretValue) throws -> SealedValue {
+    try sealer().seal(value)
+  }
+
+  /// The reason that the dialog shows for a read of the items named `names`. macOS puts a reason into a sentence
+  /// of its own, which names the program that asks: in English, `"keystow" is trying to <reason>.`
+  public static func reasonToRead(_ names: [ItemName]) -> String {
+    names.count == 1 ? "read the protected item \(names[0])" : "read \(names.count) protected items"
+  }
+
+  /// The reason that the dialog shows when the item named `name` is to be stored unsealed again.
+  public static func reasonToUnprotect(_ name: ItemName) -> String {
+    "take the protection off the item \(name)"
   }
 
   /// The values of `items`, opened under one approval whose dialog shows `reason`. Before the dialog it checks what

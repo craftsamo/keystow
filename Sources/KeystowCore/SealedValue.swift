@@ -18,6 +18,12 @@ public struct SealedValue: Equatable, Sendable {
   /// The armored text: what an item of the store has as its data.
   public let text: String
 
+  /// The armored text as the data that a protected item of the store has.
+  public var itemData: SecretValue {
+    // The armor is ASCII text and never empty, so it is always data that an item may have.
+    try! SecretValue(Array(text.utf8))
+  }
+
   /// The file inside the armor, and its header.
   private let file: [UInt8]
   private let header: AgeHeader

@@ -37,10 +37,6 @@ struct FieldChanges {
       guard let parsed = Exposure(rawValue: exposure) else {
         throw KeystowError.invalidUsage(reason: "the exposure is inject, explicit or protected")
       }
-      guard parsed != .protected else {
-        throw KeystowError.invalidUsage(
-          reason: "protected needs Touch ID, which this version of keystow does not support yet")
-      }
       self.exposure = parsed
     }
   }

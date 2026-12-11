@@ -25,7 +25,7 @@ public enum KeystowError: Error, Equatable, Sendable {
   case promptUnavailable(reason: String)
   /// A reveal command while `KEYSTOW_NO_REVEAL` is set.
   case refused(reason: String)
-  /// A `protected` item, which this version cannot read.
+  /// A `protected` item, which a backup does not hold yet and `restore` does not replace.
   case protected(ItemName)
   /// The item does not exist.
   case notFound(ItemName)
@@ -134,7 +134,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .refused(let reason):
       reason
     case .protected(let name):
-      "\(name): the item is protected, and this version of keystow cannot read protected items"
+      "\(name): the item is protected, and this version of keystow backs up and restores no protected item"
     case .notFound(let name):
       "\(name): no such item"
     case .emptyFolder(let folder):

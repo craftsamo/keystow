@@ -140,6 +140,15 @@ func run(
   return Run(code: code, output: streams.output, error: streams.error)
 }
 
+/// Gives `testStore` a record of keys, as `keystow rekey` leaves one: a pair of `keys`, and a recovery key that is
+/// made for the test and guards nothing. It returns the recovery key.
+@discardableResult
+func setUpTier(of testStore: TestStore, keys: SoftwareMacKeys) throws -> RecoveryKey {
+  let recovery = try RecoveryKey()
+  try testStore.open().setProtectionRecord(ProtectionRecord(keys: try keys.make(), recovery: recovery.recipient))
+  return recovery
+}
+
 /// Runs `arguments` in a context that finds keystow's files through `environment`, as the `keystow` process does.
 /// `testStore`'s keeper stands in for the login keychain, and the account's home directory is `home`, so nothing of
 /// the user is read. Without a store, opening one fails. Keys of software stand for the Mac's.

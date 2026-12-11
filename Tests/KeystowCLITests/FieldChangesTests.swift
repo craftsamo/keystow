@@ -55,8 +55,15 @@ import Testing
     }
   }
 
-  @Test(arguments: ["everyone", "protected"])
-  func refusesAnExposureItCannotSet(_ exposure: String) {
+  @Test(arguments: ["everyone", "Protected", ""])
+  func refusesAnExposureThatIsNone(_ exposure: String) {
     #expect(throws: KeystowError.self) { try FieldChanges(assignments: [], references: [], exposure: exposure) }
+  }
+
+  @Test(arguments: Exposure.allCases)
+  func takesEachExposure(_ exposure: Exposure) throws {
+    let changes = try FieldChanges(assignments: [], references: [], exposure: exposure.rawValue)
+    #expect(changes.exposure == exposure)
+    #expect(changes.applied(to: ItemDocument(exposure: .inject)).exposure == exposure)
   }
 }
