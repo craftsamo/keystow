@@ -22,11 +22,13 @@ A useful report says:
 
 In scope:
 
-- A secret value reaching a command line, a log, a listing, a picker, a backup written in plaintext without being asked
-  for, or any output other than an explicit read.
-- A secret reaching a process it was not meant for: an item kept out of injection being injected, a stage's value
-  injected without that stage being asked for, or one repository's secrets reaching a command launched in another.
-- A protected secret being read without Touch ID.
+- A secret value reaching a command line, a log, a listing, a backup written in plaintext without being asked for, or
+  any output other than an explicit read.
+- A secret reaching a process it was not meant for: an item kept out of injection being injected, a variant's value
+  injected without that variant being asked for, a repository's declaration taking effect before it was allowed, or
+  one repository's secrets reaching a command launched in another.
+- A protected secret being read without Touch ID, and a recovery key reaching anything but the terminal that it is
+  shown on.
 - A write that silently loses or replaces a secret.
 
 Out of scope:

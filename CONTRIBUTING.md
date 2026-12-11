@@ -31,6 +31,8 @@ swift format lint --strict --recursive Sources Tests Package.swift
 swift test
 ```
 
+`research/walkthrough/run.zsh` runs the walkthrough of the README as it is written, in a throwaway directory, and holds what each command prints to what the README shows. Run it after a change to what a command prints there, or to the walkthrough itself.
+
 CI builds keystow and runs the tests with Swift 6.2, 6.3 and 6.4, since Homebrew builds it with whichever developer tools a Mac has. Code that needs a later Swift than 6.2 does not pass. The formatting check runs with Swift 6.3 alone, since the versions of swift-format do not format alike.
 
 `pnpm run format` and `swift format --in-place --recursive Sources Tests Package.swift` fix what the formatting checks report. The tests create throwaway keychains in the temporary directory and delete them, and never read or write a keychain of yours. Some of them start the built `keystow`, always with an environment of its own that lies in a throwaway directory, so it reads no configuration, store or keychain of yours either.
