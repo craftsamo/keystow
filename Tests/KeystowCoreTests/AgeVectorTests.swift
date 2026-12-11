@@ -8,7 +8,7 @@ import Testing
 /// recipient, which `open` is given whole, and the 28 for the payload, which `AgePayload` is given after the header.
 @Suite struct AgeVectorTests {
   /// How many vectors the directory holds, so that a path that finds fewer fails the suite.
-  static let vectorCount = 53
+  static let vectorCount = 133
 
   /// A vector: its name, its `key: value` lines and the age file that follows the empty line, inflated when it was
   /// compressed.
@@ -73,9 +73,11 @@ import Testing
 
   @Test func findsEveryVector() throws {
     let all = try Self.vectors()
-    #expect(all.count >= Self.vectorCount)
-    #expect(all.filter { $0.name.hasPrefix("scrypt") }.count == 25)
-    #expect(all.filter { $0.name.hasPrefix("stream") }.count == 28)
+    #expect(all.count == Self.vectorCount)
+    let counts = ["scrypt": 25, "stream": 28, "stanza": 14, "hmac": 8, "armor": 37, "hybrid": 18]
+    for (prefix, count) in counts {
+      #expect(all.filter { $0.name.hasPrefix(prefix) }.count == count, "\(prefix)")
+    }
   }
 
   @Test func opensTheScryptVectorsAsTheFormatSays() throws {
