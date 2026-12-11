@@ -62,6 +62,11 @@ enum MacStanza {
       body: [UInt8](body))
   }
 
+  /// Throws ``Malformed`` unless `stanza` is of this type and keeps its rules, which needs no key to tell.
+  static func check(_ stanza: AgeStanza) throws {
+    guard try Parts(stanza) != nil else { throw Malformed() }
+  }
+
   /// Whether `stanza` is for `keys`, by its tag: `false` for a stanza of another type and for other keys. Throws
   /// ``Malformed`` for a stanza of this type that breaks its rules.
   static func isAddressed(_ stanza: AgeStanza, to keys: MacPublicKeys) throws -> Bool {

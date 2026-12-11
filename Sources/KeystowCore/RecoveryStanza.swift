@@ -29,6 +29,24 @@ enum RecoveryStanza {
   /// Throws ``Malformed`` for a stanza of this type that breaks its rules: the format has such a stanza refused, not
   /// passed over, and its body's size checked before anything is opened.
   static func unwrap(_ stanza: AgeStanza, with key: RecoveryKey) throws -> [UInt8]? {
+    guard let encapsulation = try encapsulation(of: stanza) else { return nil }
+    guard
+      var recipient = try? HPKE.Recipient(
+        privateKey: key.key, ciphersuite: suite, info: info, encapsulatedKey: Data(encapsulation)),
+      let fileKey = try? recipient.open(Data(stanza.body))
+    else { return nil }
+    return [UInt8](fileKey)
+  }
+
+  /// Throws ``Malformed`` unless `stanza` is of this type and keeps its rules, which needs no key to tell.
+  static func check(_ stanza: AgeStanza) throws {
+    guard try encapsulation(of: stanza) != nil else { throw Malformed() }
+  }
+
+  /// HPKE's encapsulated key in `stanza`, or `nil` when the stanza is of another type. Throws ``Malformed`` for a
+  /// stanza of this type with other arguments than the two, an encapsulated key that is not canonical base64 of its
+  /// size, a share of low order, or a body that is not a wrapped file key.
+  private static func encapsulation(of stanza: AgeStanza) throws -> [UInt8]? {
     guard stanza.type == type else { return nil }
     guard stanza.arguments.count == 2,
       let encapsulation = AgeFormat.decodeBase64(Array(stanza.arguments[1].utf8), count: encapsulationSize),
@@ -37,12 +55,7 @@ enum RecoveryStanza {
     // The format has a share of X25519 refused when the key agreement with it comes to zero, as it does whatever
     // the key for a point of low order. CryptoKit's KEM takes such a share, so it is looked at here.
     guard !isOfLowOrder(encapsulation.suffix(shareSize)) else { throw Malformed() }
-    guard
-      var recipient = try? HPKE.Recipient(
-        privateKey: key.key, ciphersuite: suite, info: info, encapsulatedKey: Data(encapsulation)),
-      let fileKey = try? recipient.open(Data(stanza.body))
-    else { return nil }
-    return [UInt8](fileKey)
+    return encapsulation
   }
 
   /// Whether `share`, a public key of X25519, is a point of low order: a key agreement with it gives zero for every
