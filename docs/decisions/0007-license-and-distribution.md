@@ -1,6 +1,6 @@
 # License, distribution and versioning
 
-Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14). The toolchains that CI builds with and how a release sets the version were added on 2026-12-11 in [#19](https://github.com/craftsamo/keystow/issues/19).
+Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14). The toolchains that CI builds with, how a release sets the version, the tap's name and how its formula is written and checked were added on 2026-12-11 in [#19](https://github.com/craftsamo/keystow/issues/19).
 
 ## Decision
 
@@ -27,7 +27,7 @@ The tap, its formula, the release workflow and the README are for [#19](https://
 
 ### The channel
 
-- **The tap** is a repository of its own, `homebrew-<tap>`, which #19 names.
+- **The tap** is `craftsamo/homebrew-tap`, a repository of its own, which may come to hold other formulae.
 - **The formula** takes the source of a release from its tag and follows Homebrew's recipe for a Swift package:
 
   | In the formula                                        | What it does                                                                   |
@@ -38,8 +38,10 @@ The tap, its formula, the release workflow and the README are for [#19](https://
   | `deny_network_access!`                                | keeps the build itself off the network                                         |
   | `swift build --product keystow` with `std_swift_args` | builds the one executable in the release configuration, which goes into `bin`  |
 
+- **The formula is written from this repository.** Its template is `homebrew/keystow.rb`, with a mark for the URL of a source archive and one for the archive's SHA-256, so a change to how keystow is built is reviewed with the source that it builds. The formula's test holds the version that the installed keystow prints to the formula's.
+- **CI installs through it.** For the source of each commit that could change what is installed, a job writes the formula and has Homebrew install keystow through it by its full name, on a runner that never had keystow, with Homebrew's style check, the formula's test and Homebrew's audit. It then runs the README's walkthrough against what was installed, in the runner's own home, where keystow makes its store as it does for whoever follows the README.
 - **Before keystow installs**, a Mac needs macOS 26 or later, Homebrew, and the Command Line Tools for Xcode or Xcode itself. The formula depends on no other formula, so nothing else is installed with keystow.
-- **Installing** is `brew install <user>/<tap>/keystow`. The full name adds the tap and trusts that one formula.
+- **Installing** is `brew install craftsamo/tap/keystow`. The full name adds the tap and trusts that one formula.
 - **An upgrade** is another build, from the source of the new tag.
 
 ### The signature
@@ -163,7 +165,7 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - A Mac on macOS 15 cannot install keystow.
 - Every upgrade is a build, of about 18 seconds on the Mac of the measurements, and needs the developer tools.
 - The formula builds with whichever developer tools a Mac has, from the Command Line Tools 26.0 on, whose Swift is 6.2 ([xcode.rb](https://github.com/Homebrew/brew/blob/7.0.20/Library/Homebrew/os/mac/xcode.rb#L330-L343), [Xcode support](https://developer.apple.com/support/xcode/)). CI builds with that Swift, with 6.3 and with 6.4, and the measurements of these records ran on 6.4. Swift 6.2 built keystow as it was when CI first ran with it, and every test passed.
-- #19 names the tap, and writes the formula and the README's list of what a Mac needs.
+- The README has what a Mac needs and the one line that installs keystow, and its walkthrough is held to the keystow that the formula installs.
 - A release is published from the Actions tab and nowhere else, and `CONTRIBUTING.md` says so.
 - Every pull request is labelled before it merges, since the labels make the version and sort the notes of a release. The 28 that were merged without one got theirs in #19: 18 `feature`, 7 `documentation` and 3 `maintenance`.
 - A pull request that makes a caller change something carries the `breaking` label, and `CONTRIBUTING.md` says what each label does to the version.
@@ -176,6 +178,7 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 [`research/distribution`](../../research/distribution) holds the programs and `run.zsh`, which runs both measurements. They touch no keychain and raise no dialog. Run on 2026-12-11 on an Apple M4 Max with macOS 27.2.1, Swift 6.4.2 and the SDK of macOS 27.2.
 
 - **A build from source**, as the formula has it: `swift package resolve`, then `swift build --configuration release --product keystow`, with caches of their own that started empty. Over four runs, fetching the dependency took 4.7 to 5.0 s and the build 12.9 to 13.7 s.
-- **What it built**: an executable of 2,828,760 bytes, for macOS 26.0 or later, that links 20 libraries, all of them the system's, and carries `flags=0x20002(adhoc,linker-signed)`. It was not run.
+- **What it built**: an executable of 2,828,760 bytes, for macOS 26.0 or later, that links 20 libraries, all of them the system's, and carries `flags=0x20002(adhoc,linker-signed)`. It was not run. With the Touch ID tier and the embedded version in it, measured again on the same day, the executable has 3,200,616 bytes and links 21 libraries, with the same signature, after 4.9 s of fetching and 12.8 s of building.
+- **An install through the formula**, in CI on runners of GitHub's with macOS 26.7.2 and 26.7.3, Homebrew 7.0.17 and 7.0.19, and Xcode 26.6. Homebrew trusted the one formula that the full name named, fetched the dependency, built keystow under the formula's `deny_network_access!` and installed it, in 31 to 40 s over five runs. The formula passed Homebrew's style check and its audit, and the installed keystow printed the formula's version. Each of the 23 commands of the README's walkthrough then did what the README shows, with a store that keystow made in the runner's own home.
 - **The hardened runtime.** Three small C programs stand for a launcher that starts a command in its own place, as a shim does, for that command, and for a library that `DYLD_INSERT_LIBRARIES` asks dyld to load. The launcher was signed ad hoc in three ways, and the table [above](#why-the-linkers-signature) has what came out. A variable of another name reached the started command every time. With the entitlement, the inserted library still stayed out of the launcher and ran in the command it started, since the variable now reached it.
 - **Not measured**: whether a debugger attaches to a process under the hardened runtime. On a Mac that is not set up for development, the attempt raises a dialog that asks for an administrator's password.

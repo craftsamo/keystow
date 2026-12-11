@@ -179,7 +179,7 @@ $ keystow link
 keystow: removed printenv
 ```
 
-[`research/walkthrough`](research/walkthrough) runs this walkthrough as it is written here, and holds what each command prints to what is shown.
+[`research/walkthrough`](research/walkthrough) runs this walkthrough as it is written here, and holds what each command prints to what is shown. CI runs it against the keystow that the formula installs, on a runner that never had keystow.
 
 ## Items
 
