@@ -1,6 +1,6 @@
 # License, distribution and versioning
 
-Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14).
+Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14). The toolchains that CI builds with were added on 2026-12-11 in [#19](https://github.com/craftsamo/keystow/issues/19).
 
 ## Decision
 
@@ -22,6 +22,7 @@ The tap, its formula, the release workflow and the README are for [#19](https://
 ### The Macs
 
 - **macOS 26 or later.** `Package.swift` says so, with the tools version 6.2, the Swift of the first developer tools for macOS 26. The formula says so with `depends_on macos: :tahoe`.
+- **Every Swift from 6.2 on.** The formula builds with whichever developer tools a Mac has, so CI builds keystow and runs its tests with three: the Swift 6.2 of Xcode 26.0, the oldest that a Mac with macOS 26 can have, and the default Xcode of GitHub's image for macOS 26 and of its image for Xcode 27, whose Swift is 6.3 and 6.4.
 - **Apple silicon** is what keystow is tested on. An Intel Mac with macOS 26 is not ruled out, and nothing is promised there.
 
 ### The channel
@@ -150,7 +151,7 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - `Package.swift` names macOS 26 and the tools version 6.2. Decision 0006 no longer has the tier differ from the rest of keystow, and its exit code 7 no longer covers an earlier macOS, on which keystow is not installed at all.
 - A Mac on macOS 15 cannot install keystow.
 - Every upgrade is a build, of about 18 seconds on the Mac of the measurements, and needs the developer tools.
-- The formula builds with whichever developer tools a Mac has, from the Command Line Tools 26.0 on, whose Swift is 6.2 ([xcode.rb](https://github.com/Homebrew/brew/blob/7.0.20/Library/Homebrew/os/mac/xcode.rb#L330-L343), [Xcode support](https://developer.apple.com/support/xcode/)). CI builds with one Xcode, whose Swift is 6.3, and the measurements of these records ran on 6.4. No build was run with Swift 6.2: which toolchains CI builds with is for #19.
+- The formula builds with whichever developer tools a Mac has, from the Command Line Tools 26.0 on, whose Swift is 6.2 ([xcode.rb](https://github.com/Homebrew/brew/blob/7.0.20/Library/Homebrew/os/mac/xcode.rb#L330-L343), [Xcode support](https://developer.apple.com/support/xcode/)). CI builds with that Swift, with 6.3 and with 6.4, and the measurements of these records ran on 6.4. Swift 6.2 built keystow as it was when CI first ran with it, and every test passed.
 - #19 names the tap, and writes the formula and the README's list of what a Mac needs. It decides how a release sets the version that `keystow --version` prints, a constant of a Swift source that the release tooling does not reach. And it sees to it that the first draft is 0.1.0: no pull request merged so far has a label.
 - A pull request that makes a caller change something carries the `breaking` label, and `CONTRIBUTING.md` says what each label does to the version.
 - Fixes go into the latest release alone, as `SECURITY.md` says.
