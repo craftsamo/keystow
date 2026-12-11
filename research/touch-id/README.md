@@ -45,8 +45,8 @@ research/touch-id/check.zsh   # needs macOS 26 or later, and age 1.3.0 or later
 3. asks whose keys the bytes are that restore them, as they were made and changed in eleven ways, each in a process of its own, since CryptoKit ends the process on some bytes;
 4. seals a made-up value to the keys, and has it opened with nobody to ask.
 
-Every context is forbidden to show a dialog, so nothing asks for Touch ID: where keystow would ask, the program fails instead. No keychain is touched, and the keys are gone afterwards, since what restores them lies in a throwaway directory.
+Every context is forbidden to show a dialog, so nothing asks for Touch ID: where keystow would ask, the program fails instead. No keychain is touched, and the keys are gone afterwards, since what restores them lies in a throwaway directory. Behind a locked screen the Secure Enclave makes no key, and the run stops at its second step.
 
 ```sh
-research/touch-id/keys.zsh   # needs macOS 26 or later on a Mac with a Secure Enclave
+research/touch-id/keys.zsh   # needs macOS 26 or later on a Mac with a Secure Enclave, and its screen unlocked
 ```
