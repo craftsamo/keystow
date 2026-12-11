@@ -1,6 +1,6 @@
 # The Touch ID tier
 
-Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). The tag of the Mac's stanza, what keystow checks before it asks, the checks of keystow's own code, how an item is protected, what `keystow rekey`, `keystow recover` and `keystow run` do and what a backup holds of the tier were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
+Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). The tag of the Mac's stanza, what keystow checks before it asks, the checks of keystow's own code and of keystow itself, how an item is protected, what `keystow rekey`, `keystow recover` and `keystow run` do and what a backup holds of the tier were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
 
 ## Decision
 
@@ -224,7 +224,7 @@ What the tier is for: no process reads a protected value unless a person at the 
 - A store's record of its keys is useless on another Mac, and nothing of it is a secret. A backup holds it beside the sealed values ([decision 0005](0005-import-and-backups.md)): restored on the Mac that made it, a backup needs nothing more, and restored elsewhere it needs the recovery key.
 - The exit codes 3 and 7 gain the conditions above in decision 0003's table.
 - The stanza's type names this repository. A change to how the stanza is made gets a new type, and keystow keeps reading the old one.
-- The Mac's stanza is keystow's to keep right, since no other program reads it: its tests run the same code with software keys in place of the Secure Enclave's, and the prototype runs it with the real ones. The recovery stanza, the armor and the header have the format's test vectors, and a check sets them against `age` ([keystow's own code](#keystows-own-code)).
+- The Mac's stanza is keystow's to keep right, since no other program reads it: its tests run the same code with software keys in place of the Secure Enclave's, and the check of keystow itself runs it with the real ones ([keystow itself, with its owner](#keystow-itself-with-its-owner)). The recovery stanza, the armor and the header have the format's test vectors, and a check sets them against `age` ([keystow's own code](#keystows-own-code)).
 - CryptoKit ends the process on some bytes that are no representation of a key of the Secure Enclave, where keystow would say that the keys are not this Mac's. Nothing that keystow writes has that shape, so only a record that another program changed can end keystow that way.
 - A replacement of the recovery key that a keychain error stops part way leaves the store's record naming the old key while some values are sealed to the new one. Both keys are worth keeping until `keystow rekey --existing` has sealed every value to one of them.
 
@@ -272,3 +272,29 @@ CryptoKit takes a share of X25519 that is a point of low order, where the format
 - **Not measured**: the bytes of another Mac's keys, for want of a second Mac. To this Secure Enclave they are bytes that it cannot use, as the changed ones are. Nor fingers added or removed, no finger enrolled, and Touch ID locked after tries that failed, each of which would change how the Mac of the measurements unlocks.
 
 keystow's tests run nothing of this: they fill the place of the Secure Enclave and of Touch ID with keys of software and an approval that a test gives or withholds, and hold the code to what it makes of LocalAuthentication's codes.
+
+### keystow itself, with its owner
+
+`keystow.zsh`, beside the prototype, runs the built `keystow` against two throwaway stores on a real Secure Enclave, with a home, a configuration and a `PATH` inside a throwaway directory and with nothing else. Its first part needs nobody. Its second part raises eight Touch ID dialogs, which the owner of the Mac answers as the script says before each one. keystow takes a recovery key from a terminal and from nothing else, so the script starts it at a pseudo-terminal of its own, reads the key that keystow shows there and types it back. Run on 2026-12-11 on an Apple M4 Max with macOS 27.2.1, Swift 6.4.2 and `age` 1.3.1: each of its 39 checks passed, and no step was done twice.
+
+With nobody there, and with no dialog, as the owner of the Mac said afterwards:
+
+- **Before the store had a recovery key**, a protected item was refused with 7, and the message named `keystow rekey`. Without a terminal, `keystow rekey` showed no key and exited with 1.
+- **`keystow rekey` at a terminal** showed a recovery key, took it typed back, and gave the store that key and keys of this Mac. What it wrote to the terminal held the key after it went to the alternate screen and before it cleared that screen and left it, and at no other place, and standard error held nothing of it. Two protected items were then stored.
+- **A launch** passed the item that was not protected and not the protected one, whose variable it named as not supplied.
+- **`security` and a copy of the store's file**, unlocked with the store's password, gave the sealed value of a protected item, and nothing of its value.
+- **A backup** held the protected items sealed, with the record of the keys, and neither value, and `keystow restore` stored them in the second store.
+- **Without the record of the keys**, which the check took out of the second store, as on a Mac that never had them, `keystow check` reported the protected items with 9, and a read was refused with 7 before any dialog, the message naming `keystow recover`.
+- **`keystow recover` at a terminal** took the recovery key, made keys for this Mac and sealed both items to them, and `keystow check` found no problem any more. `age` opened a sealed value of that store with the recovery key alone.
+
+With the owner of the Mac:
+
+- **A read** wrote the value after a touch, and its dialog said `read the protected item guided/SECRET`.
+- **A dialog that was cancelled**: the read wrote nothing and exited with 3.
+- **A dialog that nobody answered** was taken down after 60 s, and the read exited with 3.
+- **Behind a locked screen**, three seconds after the lock, a read was refused in 0.05 s with 3, keystow said that macOS took the dialog away, and no dialog was up after the unlock.
+- **`keystow run`** started a command with two protected values after one touch, in one dialog that said `read 2 protected items for compare`.
+- **In the store that was recovered**, a protected item was read after a touch.
+- **`keystow rekey` in that store** asked for a touch, in a dialog that said `seal 2 protected items to a new recovery key`, then showed a new key, on the alternate screen alone, and sealed both items to it. `age` opened an item with the new key, and no longer with the one that was replaced.
+- **`keystow edit --exposure explicit`** took the protection off after a touch, in a dialog that said `take the protection off the item guided/SECRET`. The store then held the item as it is, and a read asked nobody.
+- **Not measured**: a second Mac, in whose place the check takes the record of the keys out of a store. Nor a keychain write that fails part way through `rekey`, `recover` or `restore`, and what the measurements before leave open of fingers added or removed, no finger enrolled and Touch ID locked after tries that failed.
