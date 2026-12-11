@@ -26,3 +26,15 @@ jobs:
       version-files: Sources/KeystowCore/version.json
     secrets:
       RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+
+  # Once a release is published from the Actions tab, its formula goes to the
+  # tap. A release that was published on the Releases page gives no tag here,
+  # and nothing takes it to the tap.
+  tap:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/tap.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}

@@ -1,0 +1,104 @@
+name: Update the tap
+
+on:
+  # After a release, from the workflow that published it.
+  workflow_call:
+    inputs:
+      tag:
+        description: The tag of the release, such as v0.1.0
+        type: string
+        required: true
+  # By hand: for a release whose formula did not reach the tap, or as a
+  # rehearsal, which does all of it for the commit it runs on and leaves the
+  # tap as it is.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of a release that exists, such as v0.1.0; empty for a rehearsal
+        type: string
+        default: ""
+      rehearsal:
+        description: Rehearse with the source of this commit, and change nothing in the tap
+        type: boolean
+        default: false
+
+permissions: {}
+
+# One formula goes to the tap at a time.
+concurrency:
+  group: tap
+  cancel-in-progress: false
+
+jobs:
+  # The formula of a release is written for the source of its tag, and
+  # Homebrew installs keystow through it on a runner, a Mac that never had
+  # keystow, from the tap and with its own checks of the formula. The README's
+  # walkthrough runs against what was installed. Only then is the formula
+  # pushed to the tap, so the tap never holds one that did not install.
+  formula:
+    name: Formula
+    runs-on: macos-26
+    timeout-minutes: 30
+    # The environment holds the tap's deploy key, and only main may use it.
+    environment: tap
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag }}
+      REHEARSAL: ${{ inputs.rehearsal }}
+      # The tap is the repository homebrew-tap of whoever owns this one.
+      TAP: ${{ github.repository_owner }}/tap
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ANALYTICS: 1
+      HOMEBREW_NO_ENV_HINTS: 1
+    steps:
+      - name: Check what was asked for
+        run: |
+          if [[ "$REHEARSAL" != "true" && ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Give the tag of a release, such as v0.1.0, or ask for a rehearsal."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.rehearsal && github.sha || format('refs/tags/{0}', inputs.tag) }}
+          persist-credentials: false
+      - name: Write the formula
+        run: |
+          version=$(plutil -extract version raw Sources/KeystowCore/version.json)
+          if [[ "$REHEARSAL" == "true" ]]; then
+            # A rehearsal has no release, so its archive is one of this commit, as in the tests.
+            archive="$RUNNER_TEMP/keystow-$version.tar.gz"
+            git archive --format=tar.gz --prefix="keystow-$version/" --output="$archive" HEAD
+            url="file://$archive"
+          else
+            # A release that was published on the Releases page is tagged before
+            # its version is set, and is not one to install.
+            if [[ "$TAG" != "v$version" ]]; then
+              echo "::error::The source of the tag says that it is version $version, so the tag does not carry its version."
+              exit 1
+            fi
+            archive="$RUNNER_TEMP/source.tar.gz"
+            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/refs/tags/$TAG.tar.gz"
+            curl --fail --location --silent --show-error --output "$archive" "$url"
+          fi
+          sum=$(shasum -a 256 "$archive" | cut -d ' ' -f 1)
+          homebrew/formula.zsh "$url" "$sum" > "$RUNNER_TEMP/keystow.rb"
+          cat "$RUNNER_TEMP/keystow.rb"
+      - name: Install keystow through the formula, from the tap
+        run: |
+          brew tap "$TAP"
+          homebrew/check.zsh "$TAP" "$RUNNER_TEMP/keystow.rb"
+      - name: Run the README's walkthrough
+        run: research/walkthrough/run.zsh --fresh
+      - name: Push the formula to the tap
+        env:
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          owner=${TAP%/*} name=homebrew-${TAP#*/}
+          clone="$(brew --repository)/Library/Taps/$owner/$name"
+          if [[ "$REHEARSAL" == "true" ]]; then
+            homebrew/push.zsh --rehearse "$clone" "keystow, rehearsed" "git@github.com:$owner/$name.git"
+          else
+            homebrew/push.zsh "$clone" "keystow ${TAG#v}" "git@github.com:$owner/$name.git"
+          fi
