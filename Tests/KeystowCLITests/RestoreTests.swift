@@ -328,6 +328,18 @@ import Testing
     }
   }
 
+  @Test func restoresProtectedItemsFromABackupThatAPassphraseOpens() throws {
+    try sandbox { source, target, directory in
+      let keys = SoftwareMacKeys()
+      _ = try protectedBackup(of: source, keys: keys, in: directory)
+      let path = directory.appendingPathComponent("backup.age").path
+      #expect(run(["backup", path], store: source, input: standardInput(), keys: keys).code == 0)
+      #expect(run(["restore", path], store: target, input: standardInput(), keys: keys).code == 0)
+      #expect(keys.reasons.isEmpty)
+      #expect(run(["get", "keys/PHRASE"], store: target, keys: keys).output == "not-a-real-token-phrase")
+    }
+  }
+
   @Test func namesRecoveryOnAMacWhoseKeysDoNotOpenWhatItRestored() throws {
     try sandbox { source, target, directory in
       let backup = try protectedBackup(of: source, keys: SoftwareMacKeys(), in: directory)

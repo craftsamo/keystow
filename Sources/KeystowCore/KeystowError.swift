@@ -25,8 +25,6 @@ public enum KeystowError: Error, Equatable, Sendable {
   case promptUnavailable(reason: String)
   /// A reveal command while `KEYSTOW_NO_REVEAL` is set.
   case refused(reason: String)
-  /// A `protected` item, which a backup does not hold yet.
-  case protected(ItemName)
   /// The item does not exist.
   case notFound(ItemName)
   /// The folder holds no item.
@@ -110,9 +108,8 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant, .noFile, .nothingToBackUp: 4
     case .alreadyExists, .fileExists: 5
     case .valueRefused, .linesLeftOut, .passphraseRefused, .recoveryKeyRefused: 6
-    case .storeUnavailable, .unreadable, .protected, .keysRecordUnreadable, .noRecoveryKey, .noKeysForThisMac,
-      .keysNotThisMacs, .sealedToOtherKeys, .sealedValueUnreadable, .touchIDUnavailable, .keysRefused,
-      .otherRecoveryKey:
+    case .storeUnavailable, .unreadable, .keysRecordUnreadable, .noRecoveryKey, .noKeysForThisMac, .keysNotThisMacs,
+      .sealedToOtherKeys, .sealedValueUnreadable, .touchIDUnavailable, .keysRefused, .otherRecoveryKey:
       7
     case .refused: 8
     case .requiredMissing: 10
@@ -144,8 +141,6 @@ public enum KeystowError: Error, Equatable, Sendable {
       "nothing can be asked for at the terminal: \(reason)"
     case .refused(let reason):
       reason
-    case .protected(let name):
-      "\(name): the item is protected, and this version of keystow backs up no protected item"
     case .notFound(let name):
       "\(name): no such item"
     case .emptyFolder(let folder):
