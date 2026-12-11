@@ -6,7 +6,8 @@ on:
   # carries its version.
   workflow_dispatch:
   # A release published on the Releases page tags the commit the draft
-  # targeted; the version on main follows afterwards.
+  # targeted; the version on main follows afterwards. Such a tag does not
+  # carry its version, so keystow is released from the Actions tab.
   release:
     types: [published]
 
@@ -19,5 +20,9 @@ jobs:
     permissions:
       contents: write
     uses: craftsamo/repo-kit/.github/workflows/release-publish.yml@v1
+    with:
+      # The version that `keystow --version` prints: the build makes a constant
+      # of this file, so the tag's source carries the release's version.
+      version-files: Sources/KeystowCore/version.json
     secrets:
       RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
