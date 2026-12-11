@@ -56,7 +56,8 @@ public enum Launch {
   }
   private static let noOwnExecutable = "keystow cannot find its own executable"
   private static let unexpectedFailure = "an unexpected error stopped it"
-  private static func commandNotFound(_ name: String) -> String {
+  /// The line that says that no command named `name` was found.
+  public static func commandNotFound(_ name: String) -> String {
     "\(prefix)\(DisplayText.escaped(name)): command not found"
   }
   private static func failure(_ error: KeystowError) -> String { "\(prefix)\(error.message)" }
@@ -72,7 +73,10 @@ public enum Launch {
     case .unknown(let variant): "no declaration here has the variant \(DisplayText.escaped(variant))"
     }
   }
-  static func cannotBeRun(_ command: String) -> String { "\(prefix)\(DisplayText.escaped(command)): cannot be run" }
+  /// The line that says that the file `command` was found and cannot be run.
+  public static func cannotBeRun(_ command: String) -> String {
+    "\(prefix)\(DisplayText.escaped(command)): cannot be run"
+  }
   private static func missingRequired(_ name: String, _ variables: [String]) -> String {
     notStarted(
       name, "required and not supplied: \(variables.map(DisplayText.escaped).joined(separator: listSeparator))")

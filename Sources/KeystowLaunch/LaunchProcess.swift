@@ -28,6 +28,27 @@ extension Launch {
     }
   }
 
+  /// Replaces this process with the program at `command`, started with `arguments`, the first of which is the name
+  /// that it goes by, as `keystow run` starts one (decision 0006). Its environment is this process's own, entry for
+  /// entry, but that each of `variables` stands in place of every entry of its name. It returns only when the
+  /// program cannot be run.
+  public static func replaceProcess(
+    with command: String, arguments: [String], setting variables: [Injection.Variable]
+  ) {
+    let names = Set(variables.map { Array($0.name.utf8) })
+    let kept = environmentPointers().filter { !names.contains(name(of: bytes($0))) }
+    var environment = kept + variables.map { entry(of: $0) }.map(duplicated)
+    environment.append(nil)
+    var argumentVector: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) }
+    argumentVector.append(nil)
+    _ = execve(command, argumentVector, environment)
+  }
+
+  /// The name of `entry`, an entry of the environment: its bytes before the first `=`, or all of them.
+  private static func name(of entry: [UInt8]) -> [UInt8] {
+    Array(entry.prefix { $0 != UInt8(ascii: "=") })
+  }
+
   /// The environment that `entries` give, each one the bytes of `NAME=value`: the bytes before the first `=` are the
   /// name and those after it the value, decoded so that a value that is not UTF-8 still counts as set. An entry with
   /// no `=` is passed over, and when a name comes twice the first stands, as `getenv` reads it.

@@ -109,6 +109,34 @@ final class OpenedURLs: Sendable {
   func record(_ url: String) { urls.withLock { $0.append(url) } }
 }
 
+/// Records the programs that a command would have replaced the process with, in place of starting one.
+final class Replacements: Sendable {
+  /// One program that was to be started.
+  struct Replacement: Equatable {
+    let command: String
+    let arguments: [String]
+    let variables: [Injection.Variable]
+  }
+
+  private let made = Mutex<[Replacement]>([])
+  private let fails = Mutex(false)
+
+  /// The programs that were to be started, in order.
+  var value: [Replacement] { made.withLock { $0 } }
+
+  /// Whether the next program cannot be run, as a file that is no program cannot.
+  var cannotRun: Bool {
+    get { fails.withLock { $0 } }
+    set { fails.withLock { $0 = newValue } }
+  }
+
+  /// Takes the place of the program: records it, or throws when it cannot be run.
+  func replace(_ command: String, _ arguments: [String], _ variables: [Injection.Variable]) throws {
+    guard !cannotRun else { throw ProcessNotReplaced() }
+    made.withLock { $0.append(Replacement(command: command, arguments: arguments, variables: variables)) }
+  }
+}
+
 /// The result of running a command line: its exit code and what it wrote.
 struct Run {
   let code: Int32
@@ -119,30 +147,30 @@ struct Run {
 /// Runs `arguments` with `testStore` as the store, and the input, environment and terminal a test gives. A `keeper`
 /// given in place of the store's own stands for a login keychain that no longer keeps the store's password. `keys`
 /// stand for the Mac's Secure Enclave and Touch ID: keys of software, and an approval that the test gives or
-/// withholds.
+/// withholds. No program is started: `replacements` records the one that would have been.
 func run(
   _ arguments: [String], store testStore: TestStore? = nil, keeper otherKeeper: SecurityToolPasswordKeeper? = nil,
   input: any InputSource = FakeInput(), environment: [String: String] = [:], outputIsTerminal: Bool = false,
   openings: StoreOpenings = StoreOpenings(), opened: OpenedURLs = OpenedURLs(),
-  workingDirectory: String = "/nonexistent", keys: SoftwareMacKeys = SoftwareMacKeys()
+  workingDirectory: String = "/nonexistent", keys: SoftwareMacKeys = SoftwareMacKeys(),
+  replacements: Replacements = Replacements()
 ) -> Run {
   let streams = CapturedStreams()
   let context = testContext(
     streams: streams, store: testStore, keeper: otherKeeper, input: input, environment: environment,
     outputIsTerminal: outputIsTerminal, openings: openings, opened: opened, workingDirectory: workingDirectory,
-    keys: keys)
+    keys: keys, replacements: replacements)
   let code = CLI.run(arguments, context: context)
   return Run(code: code, output: streams.output, error: streams.error)
 }
 
-/// The context that ``run(_:store:keeper:input:environment:outputIsTerminal:openings:opened:workingDirectory:keys:)``
-/// gives a command, for a test of what a command is made of. It writes to `streams`.
+/// The context that `run` gives a command, for a test of what a command is made of. It writes to `streams`.
 func testContext(
   streams: CapturedStreams = CapturedStreams(), store testStore: TestStore? = nil,
   keeper otherKeeper: SecurityToolPasswordKeeper? = nil, input: any InputSource = FakeInput(),
   environment: [String: String] = [:], outputIsTerminal: Bool = false, openings: StoreOpenings = StoreOpenings(),
   opened: OpenedURLs = OpenedURLs(), workingDirectory: String = "/nonexistent",
-  keys: SoftwareMacKeys = SoftwareMacKeys()
+  keys: SoftwareMacKeys = SoftwareMacKeys(), replacements: Replacements = Replacements()
 ) -> Context {
   let path = testStore?.path
   let keeper = otherKeeper ?? testStore?.keeper
@@ -156,7 +184,7 @@ func testContext(
       guard let path, let keeper else { throw KeystowError.storeUnavailable(reason: "the test gave no store") }
       return try Store(path: path, keeper: keeper)
     },
-    openURL: { opened.record($0) }, macKeys: { keys }, backupWorkFactor: 4)
+    openURL: { opened.record($0) }, macKeys: { keys }, replaceProcess: replacements.replace, backupWorkFactor: 4)
 }
 
 /// Gives `testStore` a record of keys, as `keystow rekey` leaves one: a pair of `keys`, and a recovery key that is
@@ -184,7 +212,7 @@ func runFinding(
       guard let storeKeeper else { throw KeystowError.storeUnavailable(reason: "the test gave no store") }
       return storeKeeper
     },
-    openURL: { _ in }, macKeys: { SoftwareMacKeys() })
+    openURL: { _ in }, macKeys: { SoftwareMacKeys() }, replaceProcess: { _, _, _ in })
   let code = CLI.run(arguments, context: context)
   return Run(code: code, output: streams.output, error: streams.error)
 }

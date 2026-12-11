@@ -18,6 +18,18 @@ public enum ExecutableSearch {
     return nil
   }
 
+  /// The file that the command `command` names, as `execvp` finds one. With a `/` in it, `command` is a path, taken
+  /// from `workingDirectory` when it is relative, and the file is whatever lies there. Without one, it is the first
+  /// file of that name that `path`, a value of `PATH`, finds. `nil` when there is none.
+  public static func file(for command: String, inPath path: String, from workingDirectory: String) -> String? {
+    guard command.contains("/") else {
+      return first(named: command, inPath: absolute(path, from: workingDirectory))
+    }
+    let base = workingDirectory.hasSuffix("/") ? workingDirectory : workingDirectory + "/"
+    let file = command.hasPrefix("/") ? command : base + command
+    return FileManager.default.fileExists(atPath: file) ? file : nil
+  }
+
   /// `path`, a value of `PATH`, with each relative entry, and each empty one, put after `workingDirectory`, so that a
   /// search does not depend on the process's own working directory.
   public static func absolute(_ path: String, from workingDirectory: String) -> String {
