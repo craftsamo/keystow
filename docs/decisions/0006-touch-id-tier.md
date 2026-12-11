@@ -1,6 +1,6 @@
 # The Touch ID tier
 
-Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13).
+Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). The tag of the Mac's stanza, and the check of keystow's own code against `age`, were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
 
 ## Decision
 
@@ -26,7 +26,15 @@ The commands that set the tier up, read through it and recover with it are for [
   | The pre-shared key | the shared secret of an ML-KEM-768 encapsulation to the Mac's ML-KEM-768 key |
   | Its identifier     | that encapsulation                                                           |
 
-  The stanza has three arguments: its type, the encapsulation of 1,088 bytes, and HPKE's encapsulated key, an uncompressed point of 65 bytes, the last two in the format's base64. Its body is the 32 bytes that HPKE makes of the file key.
+  The stanza has four arguments: its type, a tag of 4 bytes, the encapsulation of 1,088 bytes, and HPKE's encapsulated key, an uncompressed point of 65 bytes, the last three in the format's base64. Its body is the 32 bytes that HPKE makes of the file key.
+
+- **The tag** says which keys the Mac's stanza is for, to whoever has their public halves. It is computed as the format's tagged recipient types compute theirs:
+
+  ```
+  tag = HKDF-Extract-SHA-256(ikm = enc || SHA-256(curve || lattice)[:4], salt = type)[:4]
+  ```
+
+  `enc` is HPKE's encapsulated key, `curve` the Mac's P-256 public key as an uncompressed point, `lattice` its ML-KEM-768 public key, and `type` the stanza's type.
 
 - **The recovery stanza** is age's `mlkem768x25519`: HPKE in its base mode with ML-KEM-768 and X25519.
 - **The Mac's keys** are a P-256 key for key agreement and an ML-KEM-768 key, which CryptoKit makes in the Secure Enclave under an access control of `.privateKeyUsage` and `.biometryCurrentSet`. A store has one pair. What restores them, the `dataRepresentation` of each, is kept in the store beside the items, together with the recovery key's public half, in a record that no listing shows. None of the three is a secret.
@@ -77,6 +85,13 @@ So a protected value has to be ciphertext before it reaches the store, under a k
 - The stanza that age itself writes for hardware keys, `mlkem768p256tagv2`, would have other programs read keystow's files. But it replaced `mlkem768p256tag` on 2026-12-01, its specification was a draft on 2026-12-10, and the format's test vectors hold none for it ([C2SP#402](https://github.com/C2SP/C2SP/pull/402), [CCTV](https://github.com/C2SP/CCTV/tree/main/age/testdata)). Its KEM is not in CryptoKit's HPKE, so keystow would carry an HPKE of its own.
 - Only the Mac that wrote the Mac's stanza can ever read it. The stanza that other programs read, the recovery key's, is age's own.
 
+## Why the Mac's stanza has a tag
+
+- A store can hold values that its Mac's keys do not open: a backup of one Mac restored into the store of another that shares its recovery key, or an older backup restored after the keys were made anew. Without a tag, that shows only when the keys fail, which is after a touch.
+- The age format has tags for this. Its tagged recipient types "are designed for hardware keys, where decryption potentially requires user presence. With knowledge of the public key, it is possible to check if a stanza was addressed to a specific recipient before attempting decryption" ([age](https://c2sp.org/age)). keystow's tag is theirs, over both of the Mac's public halves.
+- The public halves are in the store's record of its keys, so keystow can tell before it asks for anything that a value is sealed to other keys, and say that recovery is the way on.
+- The tag gives nothing away that the store does not hold beside it, and HPKE does not cover it. The header's MAC does, as it covers every argument: a tag that was changed closes the value.
+
 ## Why one age file, in the armored form
 
 - Both stanzas wrap one file key under one header, whose MAC covers them both, so the two ways in open the same value or neither.
@@ -119,6 +134,7 @@ So a protected value has to be ciphertext before it reaches the store, under a k
 - **Keys on curves alone**, X25519 for recovery and P-256 for the Mac: they would run on macOS 15, and `age` 1.4.0 warns at every use of them.
 - **ML-KEM alone for the Mac**: one algorithm, standardized in 2024, with nothing behind it.
 - **age's stanza for hardware keys**: a draft that changed in the month of this decision, with no test vectors, and an HPKE of keystow's own.
+- **A stanza for the Mac with no tag**, as this record first had it: whether a value is sealed to this Mac's keys would show only after a touch.
 - **A stanza of the Mac's and a separate file for recovery**: nothing would hold the two to one value.
 - **One key for the whole store, wrapped once**, with the values under it: `age` could not open a value, and recovery would need keystow.
 - **The item's name sealed with its value**, so that a sealed value cannot be put under another name: `mv` would then need Touch ID, and a process that can write to the store can remove an item anyway.
@@ -158,7 +174,7 @@ What the tier is for: no process reads a protected value unless a person at the 
 - A store's record of its keys is useless on another Mac, and nothing of it is a secret. What a backup does with it, and with the sealed values, is for #18; until then no backup holds a protected item (decision 0005).
 - The exit codes 3 and 7 gain the conditions above in decision 0003's table.
 - The stanza's type names this repository. A change to how the stanza is made gets a new type, and keystow keeps reading the old one.
-- The Mac's stanza is keystow's to keep right, since no other program reads it: its tests run the same code with software keys in place of the Secure Enclave's, and the prototype runs it with the real ones. The recovery stanza and the armor have the format's test vectors.
+- The Mac's stanza is keystow's to keep right, since no other program reads it: its tests run the same code with software keys in place of the Secure Enclave's, and the prototype runs it with the real ones. The recovery stanza, the armor and the header have the format's test vectors, and a check sets them against `age` ([keystow's own code](#keystows-own-code)).
 - Until #18, a version of keystow refuses `--exposure protected` and every `protected` item it meets, as decision 0003 says.
 
 ## The prototype
@@ -176,3 +192,17 @@ What the tier is for: no process reads a protected value unless a person at the 
 - **Behind a locked screen** a new context got nothing. Asking ahead failed in 3 ms with `LAError.systemCancel` (-4), an operation that would have asked by itself failed in 7 ms with the same code, and no dialog was up after the unlock.
 - **The approval, given up.** Once its context was invalidated, it opened nothing.
 - **Recovery.** The recovery key alone opened the three values, and so did `age`, given the armored files and the key as `age-keygen` writes one.
+
+The prototype's stanza for the Mac's keys has three arguments, as this record first had it. The tag came with keystow's own code.
+
+### keystow's own code
+
+`check.zsh`, beside the prototype, sets the code that keystow ships against `age`: `Sources/KeystowCore`, compiled in release mode behind a small command line, with keys of software in place of the Secure Enclave's. Run on 2026-12-11 on Apple silicon with macOS 27.2.1, Swift 6.4.2 and `age` 1.3.1.
+
+- **The recovery key.** For a key that keystow's code made and for one that `age-keygen -pq` made, both programs gave the same public half, of 1,959 characters.
+- **Sealed values.** With each of the two keys, `age` opened what keystow's code had sealed, and keystow's code opened what `age` had encrypted to the key, for values of 18, 29, 65,535, 65,536, 65,537 and 200,000 bytes: less than one chunk, one chunk, one chunk and a byte, and more. Both refused another recovery key, and a sealed value with one character changed.
+- **The size.** A value of 18 bytes was sealed as 4,558 bytes of text in 72 lines, with the stanza for the Mac's keys first and the stanza for the recovery key after it.
+
+keystow's tests run the same code against 133 of the format's 147 test vectors at commit `b88c4b2` of C2SP/CCTV: the 37 for the armor, the 25 for a header, its stanzas and its MAC, the 18 for the `mlkem768x25519` recipient, each with the outcome it must give, and the 53 of decision 0005. The 14 for the `X25519` recipient are left out, since keystow reads none. One of the 18 expects a failure that only the `X25519` recipient can find, in a stanza that keystow passes over: keystow does not open that file either, for want of a stanza that is its own.
+
+CryptoKit takes a share of X25519 that is a point of low order, where the format has an `mlkem768x25519` stanza with such a share refused. keystow looks at the share itself, with a key agreement that such a point brings to zero, and two of the vectors hold it to that.
