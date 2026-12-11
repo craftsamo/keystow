@@ -1,6 +1,6 @@
 # Keychain storage and the item model
 
-Settled on 2026-12-09 in [#10](https://github.com/craftsamo/keystow/issues/10). The default exposure of each type, and the stores keystow refuses to make, were added on 2026-12-09 in [#15](https://github.com/craftsamo/keystow/issues/15). What a `protected` item keeps in place of its value was added on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13).
+Settled on 2026-12-09 in [#10](https://github.com/craftsamo/keystow/issues/10). The default exposure of each type, and the stores keystow refuses to make, were added on 2026-12-09 in [#15](https://github.com/craftsamo/keystow/issues/15). What a `protected` item keeps in place of its value was added on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). Where the store keeps the record of its keys was added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
 
 ## Decision
 
@@ -29,6 +29,12 @@ Settled on 2026-12-09 in [#10](https://github.com/craftsamo/keystow/issues/10). 
       "account": { "ref": "me/work-email" }
     }
   }
+  ```
+
+- **The record of the keys.** A store whose Touch ID tier is set up has one more generic password, which is no item: the record of its keys for the Touch ID tier ([decision 0006](0006-touch-id-tier.md)). Its service is `keystow.protection` and its account `keys`, so no listing of items asks for it, and any program may decrypt it, as an item. Its data is a JSON document that holds no secret: what restores the Mac's two keys of the Secure Enclave, in base64, and the public half of the recovery key.
+
+  ```json
+  { "v": 1, "curve": "…", "lattice": "…", "recovery": "age1pq1…" }
   ```
 
 - **Names.** A name is a path of parts separated by `/`, such as `acme/web/DATABASE_URL`. A part holds letters, digits, `.`, `_` and `-`, and case matters.
