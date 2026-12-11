@@ -50,3 +50,38 @@ Every context is forbidden to show a dialog, so nothing asks for Touch ID: where
 ```sh
 research/touch-id/keys.zsh   # needs macOS 26 or later on a Mac with a Secure Enclave, and its screen unlocked
 ```
+
+## Checking keystow itself, with its owner
+
+`keystow.zsh` runs the built `keystow` against two throwaway stores on this Mac's Secure Enclave, and says after each step whether keystow did what the decision has. `store.swift` makes the stores, which keystow itself makes only with the login keychain, looks into them, and says whether the screen is locked.
+
+The first part needs nobody, and nothing in it asks for Touch ID:
+
+1. An item that is not protected, what `security` and a copy of the store's file give of it, a protected item refused before the store has a recovery key, and `rekey` without a terminal.
+2. `keystow rekey` at a terminal: a recovery key on the alternate screen, typed back, and this Mac's keys.
+3. What a launch, `security`, a copy of the store's file and a backup get of a protected item.
+4. The backup restored into the second store, whose record of keys is then taken away, as on a Mac that never had them. Then `keystow recover` with the recovery key, and `age` with that key.
+
+The second part needs the owner of the Mac, for eight Touch ID dialogs. Before each one the script says what to do with it, and waits for Return:
+
+1. A read after a touch.
+2. A dialog that is cancelled, one that nobody answers for a minute, and one behind a locked screen.
+3. `keystow run` with two protected items, after one dialog.
+4. A read in the store that was recovered.
+5. Another recovery key, and the protection taken off an item.
+
+A step whose dialog met another end than the step asks for, as with a touch where a cancel was asked for, is done again, three times at most.
+
+Nobody copies or types a recovery key. keystow takes one from a terminal and from nothing else, so the script starts it at a pseudo-terminal of its own, reads the key that keystow shows there, and types it back. It keeps the key in a file in the throwaway directory, for the later steps and for `age`.
+
+`keystow` is started with a home, a configuration and a `PATH` inside a throwaway directory and with nothing else, so it reads no configuration, store or keychain of the person who runs it. The values are made up, and so are the recovery keys. The directory and both stores are removed afterwards. What the steps found is in `build/keystow-results.txt`, with what keystow said on standard error.
+
+```sh
+research/touch-id/keystow.zsh                # a minute alone, then about five minutes with the owner of the Mac
+research/touch-id/keystow.zsh preflight      # only the first part
+research/touch-id/keystow.zsh --texts FILE   # with what the person is told and asked taken from FILE
+```
+
+What the person is told and asked is in English. A file that is given with `--texts` replaces any of it, for a person who reads another language: a line of it is `NAME=TEXT`, for the names that the script has at its top. The verdicts, which the decision quotes, stay as they are.
+
+It needs macOS 26 or later with Xcode, Touch ID with a finger enrolled, and `age` 1.3.0 or later for the steps that use it.
