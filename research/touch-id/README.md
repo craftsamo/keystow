@@ -20,3 +20,20 @@ research/touch-id/run.zsh silent   # without the guided part: nothing asks for T
 ```
 
 The guided part raises Touch ID dialogs in the name of `keystow-touch-id-probe`, and writes what it found to `build/results.txt`.
+
+The prototype's stanza for the Mac's keys is the one that the decision first had, with three arguments. keystow's own has a tag as well, which [#18](https://github.com/craftsamo/keystow/issues/18) added.
+
+## Checking keystow's own code
+
+`check.zsh` sets the code that keystow ships for sealed values against the `age` program. It compiles `Sources/KeystowCore` with `sealed.swift`, a small command line for that code, and then:
+
+1. has keystow's code make a recovery key and `age-keygen -pq` make another, and has each program give the public half of both;
+2. has keystow's code seal values of six sizes around the 64 KiB of a chunk to each key, and `age` and keystow's code open them with the key alone;
+3. has `age` encrypt the same values to each key, and keystow's code open them;
+4. gives both another recovery key, and a sealed value with one character changed.
+
+keystow itself is not started, no keychain is touched, and nothing asks for Touch ID: the keys that stand for a Mac's are keys of software, made for one run. The values are made up, and so are the recovery keys, which lie in a throwaway directory for `age` to read and are removed with it.
+
+```sh
+research/touch-id/check.zsh   # needs macOS 26 or later, and age 1.3.0 or later
+```
