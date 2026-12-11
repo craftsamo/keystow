@@ -130,7 +130,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .cancelled:
       "cancelled"
     case .promptUnavailable(let reason):
-      "the value cannot be asked for: \(reason)"
+      "nothing can be asked for at the terminal: \(reason)"
     case .refused(let reason):
       reason
     case .protected(let name):

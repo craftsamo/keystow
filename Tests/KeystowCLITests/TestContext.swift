@@ -5,24 +5,61 @@ import Synchronization
 
 /// Input that a test supplies: standard input's bytes, or what a prompt answers when standard input is a terminal.
 final class FakeInput: InputSource {
+  /// What a prompt on the terminal of a test is answered with.
+  enum Answer: Sendable {
+    /// An answer as it is.
+    case answer(PromptAnswer)
+    /// The recovery key on the screen that was shown last, as someone types it back who kept it.
+    case keyShown
+    /// That key with one character wrong.
+    case keyShownMistyped
+  }
+
+  /// What a test gave, and what the command did with it.
+  private struct State {
+    var standardInput: [UInt8] = []
+    var answers: [Answer] = []
+    var prompts = 0
+    var reads = 0
+    var shown: [String] = []
+  }
+
   let isTerminal: Bool
-  private let state: Mutex<(standardInput: [UInt8], answers: [PromptAnswer], prompts: Int, reads: Int)>
+  private let state: Mutex<State>
+
+  /// What a recovery key's private half begins with, by which a screen's key is found.
+  private static let keyPrefix = "AGE-SECRET-KEY-PQ-1"
 
   /// Input from a pipe or a file.
   init(standardInput: [UInt8] = []) {
     isTerminal = false
-    state = Mutex((standardInput: standardInput, answers: [], prompts: 0, reads: 0))
+    state = Mutex(State(standardInput: standardInput))
   }
 
   /// Input from a terminal, whose prompts answer in turn.
   init(prompts answers: [PromptAnswer]) {
     isTerminal = true
-    state = Mutex((standardInput: [], answers: answers, prompts: 0, reads: 0))
+    state = Mutex(State(answers: answers.map(Answer.answer)))
   }
 
-  /// How many times standard input was read, and how many prompts were shown.
+  /// Input from a terminal, whose prompts and screens answer in turn, with what a screen showed where an answer asks
+  /// for it.
+  init(terminal answers: [Answer]) {
+    isTerminal = true
+    state = Mutex(State(answers: answers))
+  }
+
+  /// How many times standard input was read, and how many prompts were shown, the screens among them.
   var reads: Int { state.withLock { $0.reads } }
   var prompts: Int { state.withLock { $0.prompts } }
+  /// The text of each screen that was shown and taken away, in order.
+  var shown: [String] { state.withLock { $0.shown } }
+
+  /// The recovery key on the screen that was shown last, or `nil` when no screen held one.
+  var keyShown: String? {
+    guard let text = shown.last, let start = text.range(of: Self.keyPrefix) else { return nil }
+    return String(text[start.lowerBound...].prefix { !$0.isWhitespace })
+  }
 
   func readAll() throws -> [UInt8] {
     state.withLock { state in
@@ -32,10 +69,25 @@ final class FakeInput: InputSource {
   }
 
   func prompt(_ message: String) throws -> PromptAnswer {
-    state.withLock { state in
+    let answer: Answer? = state.withLock { state in
       state.prompts += 1
-      return state.answers.isEmpty ? .cancelled : state.answers.removeFirst()
+      return state.answers.isEmpty ? nil : state.answers.removeFirst()
     }
+    switch answer {
+    case nil: return .cancelled
+    case .answer(let answer)?: return answer
+    case .keyShown?: return .line(Array((keyShown ?? "").utf8))
+    case .keyShownMistyped?:
+      // Q and P are both of the key's alphabet, so the text is still written as a key is.
+      var key = Array(keyShown ?? "")
+      if key.count > 30 { key[30] = key[30] == "Q" ? "P" : "Q" }
+      return .line(Array(String(key).utf8))
+    }
+  }
+
+  func show(_ text: String, prompt message: String) throws -> PromptAnswer {
+    state.withLock { $0.shown.append(text) }
+    return try prompt(message)
   }
 }
 

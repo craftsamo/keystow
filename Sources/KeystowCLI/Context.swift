@@ -157,6 +157,10 @@ public protocol InputSource: AnyObject, Sendable {
 
   /// Asks for one line on the terminal, without echoing it.
   func prompt(_ message: String) throws -> PromptAnswer
+
+  /// Shows `text` on the terminal's alternate screen, as a pager shows its text, asks for one line under it without
+  /// echoing it, and takes the screen away, so that `text` does not stay in the terminal's scrollback.
+  func show(_ text: String, prompt message: String) throws -> PromptAnswer
 }
 
 /// What a hidden prompt received.
@@ -186,5 +190,9 @@ public final class StandardInput: InputSource {
 
   public func prompt(_ message: String) throws -> PromptAnswer {
     try TerminalPrompt.ask(message)
+  }
+
+  public func show(_ text: String, prompt message: String) throws -> PromptAnswer {
+    try TerminalPrompt.ask(message, showing: text)
   }
 }
