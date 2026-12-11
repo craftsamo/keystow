@@ -1,6 +1,6 @@
 # Import and backups
 
-Settled on 2026-12-10 in [#17](https://github.com/craftsamo/keystow/issues/17). What `import --replace` does with a `protected` item was added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
+Settled on 2026-12-10 in [#17](https://github.com/craftsamo/keystow/issues/17). What `import --replace` does with a `protected` item, and what a backup holds of such an item and of a store's keys, were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
 
 ## Decision
 
@@ -9,6 +9,7 @@ Settled on 2026-12-10 in [#17](https://github.com/craftsamo/keystow/issues/17). 
 - **A backup is encrypted to a passphrase**, in the [age format](https://c2sp.org/age) and by code of keystow's own, unless plaintext is asked for. The file and its passphrase are all that another Mac needs, and the `age` program opens the file too.
 - **A backup is a new file, whole or not written.** `backup` never overwrites a file, writes with mode 0600, gives the file its name only when it is complete, and leaves no item out.
 - **A name that is taken stops an import and a restore** before they write anything, unless `--replace` is given.
+- **A backup holds a `protected` item sealed**, as the store keeps it, and the store's record of its keys with it ([decision 0006](0006-touch-id-tier.md)). Neither `backup` nor `restore` opens one, so neither asks for Touch ID, and a backup's passphrase opens no protected value.
 
 ### `keystow import FILE FOLDER` — write
 
@@ -33,11 +34,12 @@ What it then does:
 
 Writes every item of the store to the new file FILE, encrypted to a passphrase, or as it is with `--plaintext`.
 
-- **The document** is one JSON document of format 1 under decision 0003's rules, `{"format": 1, "items": [...]}`, in which each item is as `ls --json` prints it, with its `value` added, in the order of the names. It holds nothing else of the store, so no backup holds the store's unlock password.
+- **The document** is one JSON document of format 1 under decision 0003's rules, `{"format": 1, "items": [...]}`, in which each item is as `ls --json` prints it, with its `value` added, in the order of the names. It holds nothing else of the store but what the next point names, so no backup holds the store's unlock password.
+- **A `protected` item** has `sealed` where another item has `value`: its sealed value, the armored text that the store keeps as its data. A store that has a record of its keys gives the document `protection`, that record as the store writes it: what restores the Mac's two keys, and the public half of the recovery key. None of it is a secret, and a sealed value opens only with those keys, after Touch ID on the Mac that has them, or with the recovery key.
 - **The encrypted file** is an age file in its binary form, whose payload is the document and whose one recipient is `scrypt` with the work factor 18, a cost of 2^18 to scrypt, which the reference implementation writes too.
 - **The passphrase** is asked for twice, without echo, when standard input is a terminal, and is read from standard input, as `set` reads a value, when it is not. It follows a value's rules: not empty, no NUL character, UTF-8. One that breaks them, or is not repeated the same, exits with 6, and a prompt closed with no input with 3. keystow makes up no passphrase, and with `--plaintext` it reads none.
 - **The file** must have a free name. A file or a symbolic link of that name exits with 5, before the store is read or a passphrase is asked for. The backup is written to a temporary file beside it, created with mode 0600, and takes its name only when it is complete: the name is first claimed by a creation that fails where anything stands, a symbolic link included, and the finished file is then renamed onto it. A backup larger than the 64 MiB that `restore` reads is not written.
-- **A backup is whole.** An item in a format this version cannot read, or a `protected` one, exits with 7 and is named, and a store with no item exits with 4. Nothing is written then.
+- **A backup is whole.** An item in a format this version cannot read exits with 7 and is named, and a store with no item exits with 4. A `protected` item that could not be restored exits with 7 too: one whose data is no sealed value, and any in a store that has no record of keys. Nothing is written then.
 - Under `KEYSTOW_NO_REVEAL` it exits with 8 before it opens the store. It says on standard error how many items it wrote, and prints nothing on standard output.
 
 ### `keystow restore FILE` — write
@@ -46,29 +48,33 @@ Stores every item of a backup with the name, value, fields, references and expos
 
 - FILE is a regular file of at most 64 MiB. One that begins as an age file is opened with a passphrase, which is asked for once when standard input is a terminal and read from it when it is not. Any other file is read as the document.
 - A passphrase that does not open the file exits with 11. An age file that is armored, that has anything but one `scrypt` stanza, that names a work factor above 22 or that is damaged exits with 1, and whatever of this its header shows is refused before a passphrase is asked for.
-- The document must be of format 1, and each item must have a name, a value, an exposure and fields that decisions 0002 and 0003 allow. An exposure of `protected`, or one this version does not know, a name given twice and anything else that breaks those rules exits with 1, and nothing is written. Keys that this version does not know are passed over, and so are the dates: the keychain gives a restored item its own.
-- When a name it would write is taken, `restore` writes nothing, names every such item and exits with 5. With `--replace`, an existing item gets the backup's value, exposure and fields in place of its own. An item that the backup lacks is left alone.
+- The document must be of format 1, and each item must have a name, a value, an exposure and fields that decisions 0002 and 0003 allow. An exposure that this version does not know, a name given twice and anything else that breaks those rules exits with 1, and nothing is written. Keys that this version does not know are passed over, and so are the dates: the keychain gives a restored item its own.
+- A `protected` item must have `sealed`, a sealed value as this version writes one, and no `value`, and any other item `value` and no `sealed`. A document that holds a protected item must have `protection`, and a `protection` must be a record that this version reads. Anything else exits with 1, as above.
+- When a name it would write is taken, `restore` writes nothing, names every such item and exits with 5. With `--replace`, an existing item gets the backup's value, exposure and fields in place of its own, a `protected` one included: nothing is opened. An item that the backup lacks is left alone.
+- **A protected item is stored as the backup holds it**, sealed. A store that has no record of keys takes the backup's first, so on the Mac that made the backup the restored store reads its protected items with Touch ID alone.
+- **A store has one recovery key.** One whose recovery key is another than the backup's refuses a backup that holds a protected item, with 7 and before it writes anything: `keystow rekey --existing` gives the store the backup's key first. A store that has a record of its own keeps it otherwise.
+- **On another Mac** the restored items are sealed to keys that it does not have. `restore` says how many of them this Mac's keys do not open, and names `keystow recover`, which makes keys for this Mac with the recovery key.
 - A reference to an item that is neither in the backup nor in the store is written with a warning, as `set` writes one.
 - It says on standard error how many items it stored, and prints nothing on standard output. For a document with no item it says so and opens no store.
 
 ### What `import` and `restore` share
 
-- They read FILE in full and check every item before they write, then write one item at a time. When a keychain error stops them partway, they exit with 1 and list the items they had written, as `mv` and `rm` do. The first item written creates the store.
-- With `--replace` they refuse an existing item in a format this version cannot read, with 7, before they change anything. `restore` refuses an existing `protected` item the same way. `import` refuses one only when the store cannot seal its new value, for want of a recovery key or because its keys are another Mac's.
+- They read FILE in full and check every item before they write, then write one item at a time. When a keychain error stops them partway, they exit with 1 and list what they had written, as `mv` and `rm` do. The first write creates the store.
+- With `--replace` they refuse an existing item in a format this version cannot read, with 7, before they change anything. `import` refuses an existing `protected` item only when the store cannot seal its new value, for want of a recovery key or because its keys are another Mac's.
 - They are not refused under `KEYSTOW_NO_REVEAL`: like `set`, they take values in and print none.
 
 ### Exit codes
 
-| Code | `import`                                   | `backup`                                                  | `restore`                                                        |
-| ---- | ------------------------------------------ | --------------------------------------------------------- | ---------------------------------------------------------------- |
-| 1    | FILE cannot be read or is not UTF-8        | the file cannot be written                                | FILE cannot be read, is damaged or is not a document of format 1 |
-| 3    |                                            | the prompt was closed with no input                       | the prompt was closed with no input                              |
-| 4    | FILE does not exist                        | the store holds no item                                   | FILE does not exist                                              |
-| 5    | a name it would write is taken             | FILE's name is taken                                      | a name it would write is taken                                   |
-| 6    | a line was left out                        | the passphrase breaks a value's rules or was not repeated | the passphrase breaks a value's rules                            |
-| 7    | `--replace` meets an item it cannot change | an item cannot be read or is `protected`                  | `--replace` meets an item it cannot change                       |
-| 8    |                                            | `KEYSTOW_NO_REVEAL` is set                                |                                                                  |
-| 11   |                                            |                                                           | the passphrase does not open FILE                                |
+| Code | `import`                                   | `backup`                                                           | `restore`                                                                                                                         |
+| ---- | ------------------------------------------ | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | FILE cannot be read or is not UTF-8        | the file cannot be written                                         | FILE cannot be read, is damaged or is not a document of format 1                                                                  |
+| 3    |                                            | the prompt was closed with no input                                | the prompt was closed with no input                                                                                               |
+| 4    | FILE does not exist                        | the store holds no item                                            | FILE does not exist                                                                                                               |
+| 5    | a name it would write is taken             | FILE's name is taken                                               | a name it would write is taken                                                                                                    |
+| 6    | a line was left out                        | the passphrase breaks a value's rules or was not repeated          | the passphrase breaks a value's rules                                                                                             |
+| 7    | `--replace` meets an item it cannot change | an item cannot be read, or a `protected` one could not be restored | `--replace` meets an item it cannot change, or the backup's `protected` items are sealed to another recovery key than the store's |
+| 8    |                                            | `KEYSTOW_NO_REVEAL` is set                                         |                                                                                                                                   |
+| 11   |                                            |                                                                    | the passphrase does not open FILE                                                                                                 |
 
 11 is a new code. The others keep the meaning that decision 0003 gives them, and its table gains these conditions. As for every command, a store that is unavailable exits with 7 and a configuration that cannot be read with 1.
 
@@ -114,7 +120,14 @@ A keychain item keeps no earlier value, which is why `set` refuses an existing n
 - The mode is 0600 for the encrypted file as well: one writer, and a passphrase is weaker than the store's random password. Proton Pass's CLI creates its export with mode 0600, and `op read --out-file` defaults to it ([pass-cli](https://protonpass.github.io/pass-cli/commands/export), [op read](https://developer.1password.com/docs/cli/reference/commands/read)).
 - A file that had its name while it was written would look like a backup after a crash. So the backup is written under a temporary name and renamed once it is complete.
 - A creation with `O_CREAT | O_EXCL` fails where anything stands, a symbolic link included, and creates nothing behind a link, and `rename` replaces a link, never the file behind it ([Measurements](#measurements)). Claiming the name that way and renaming the finished file onto it works on every file system. `renamex_np` with `RENAME_EXCL` does both at once, but only where the file system offers it ([rename(2)](https://manp.gs/mac/2/rename)). Apple warns that Foundation's atomic write can be turned against a link in a directory that others can write to ([NSData](https://developer.apple.com/documentation/foundation/nsdata/writingoptions/atomic)).
-- A backup with an item missing would be found out too late, so an item that cannot be read stops it, and so does a `protected` one, as `get` refuses both. What a backup does with `protected` items once they can exist is for [#18](https://github.com/craftsamo/keystow/issues/18).
+- A backup with an item missing would be found out too late, so an item that cannot be read stops it. So does a `protected` item that no restore could take: one that holds no sealed value, and one in a store with no record of the keys that it is sealed to.
+
+## Why a protected item stays sealed
+
+- A backup that held a protected value unsealed would undo the tier. `backup` would have to ask for Touch ID, so a backup made with no one present would hold no protected item, and what guards the value afterwards would be the backup's passphrase, or nothing at all with `--plaintext`.
+- A sealed value is text that needs nothing of the store to be read ([decision 0006](0006-touch-id-tier.md)), so a document holds it as it is. `backup` and `restore` open nothing and ask for nothing, and a protected value has the same two ways in wherever its backup lies: the Mac's keys after a touch, and the recovery key.
+- The record of the keys goes with the items because a sealed value opens with what the record names. With it, a store restored on the Mac that made the backup works at once, and on another Mac `keystow recover` takes the recovery key and nothing else. The record holds no secret.
+- A store keeps one recovery key, so that one key opens every protected value of it. Protected items of a backup that is sealed to another key would lie beyond the store's key, so `restore` refuses them and names the command that gives the store the backup's key.
 
 ## Why `backup` reveals
 
@@ -149,7 +162,7 @@ A reader of `ls --json` already reads a backup's items, and format 1 only gains 
 - A passphrase that is lost loses its backup: keystow keeps none.
 - Opening or writing an encrypted backup takes about 0.3 s and 256 MiB of memory for scrypt.
 - A backup restores in the version that wrote it and in later ones. An earlier version refuses a document of a later format, and an exposure it does not know.
-- No backup holds a `protected` item until [#18](https://github.com/craftsamo/keystow/issues/18) decides how.
+- A backup's passphrase opens no `protected` value. Whoever restores a backup on another Mac needs the recovery key for those, and whoever has lost both the Mac and that key has lost them, backup or not.
 - The scrypt and age code are keystow's to keep right: its tests run the test vectors, and a change to it runs the check against `age` again.
 
 ## Measurements

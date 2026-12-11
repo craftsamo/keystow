@@ -1,6 +1,6 @@
 # The Touch ID tier
 
-Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). The tag of the Mac's stanza, what keystow checks before it asks, the checks of keystow's own code, how an item is protected and what `keystow rekey` does were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
+Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). The tag of the Mac's stanza, what keystow checks before it asks, the checks of keystow's own code, how an item is protected, what `keystow rekey` and `keystow recover` do and what a backup holds of the tier were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
 
 ## Decision
 
@@ -10,7 +10,7 @@ Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). 
 - **A recovery key opens every protected value without the Mac.** keystow makes it, shows its private half once and keeps its public half only, and a store takes no protected value before it has one.
 - **Both stanzas hold against a quantum computer.** That takes ML-KEM, and so macOS 26, which [decision 0007](0007-license-and-distribution.md) makes the oldest macOS for keystow as a whole.
 
-`set`, `edit` and `get` work with protected items, and `keystow rekey` gives a store its recovery key, as [decision 0003](0003-commands.md) lists them. The commands that recover with the key, and that read for a command, are still for [#18](https://github.com/craftsamo/keystow/issues/18), and so are backups.
+`set`, `edit` and `get` work with protected items, `keystow rekey` gives a store its recovery key and `keystow recover` gives a Mac its keys, as [decision 0003](0003-commands.md) lists them, and [decision 0005](0005-import-and-backups.md) says what a backup holds of a protected item. The command that reads for another command is still for [#18](https://github.com/craftsamo/keystow/issues/18).
 
 ### A sealed value
 
@@ -69,7 +69,7 @@ Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). 
 - **At a terminal, and one that can show a text once.** A recovery key is never read from standard input or a file, so `rekey` exits with 1 without a terminal. A terminal that names itself `dumb` in `TERM`, or not at all, has no alternate screen, and `rekey` shows no key there: it exits with 1 as well.
 - **A key that exists already** is typed in, with `keystow rekey --existing`, instead of a new one being made: the key of another Mac's store, so that one key serves them all, or one that `age-keygen -pq` made. It has three tries too, and each try that fails says whether a character was wrong or the text is no key.
 - **First of all.** A store takes no protected value before it has a recovery key. On a store that has no keys, `rekey` also makes the Mac's two keys, which asks for nothing but needs a Mac on which Touch ID can be asked for, and it creates the store when there is none.
-- **Recovering.** On a Mac whose keys do not open the store's protected values, the person types the recovery key. keystow makes a pair of keys for that Mac, opens every protected value with the recovery key, and seals each again to the new pair and to the same recovery key.
+- **Recovering.** `keystow recover` is for a Mac whose keys do not open the store's protected values: after a store came from another Mac, after fingers were added or removed, and for a new store that is to share a recovery key that exists. The person types the recovery key at the terminal, with three tries. keystow opens every protected value with it, and exits with 11, naming each one that the key does not open, before it changes anything. It then makes a pair of keys for that Mac, records them with the same recovery key, and seals each value again to both. It asks for no Touch ID, since the recovery key opens the values, but it needs a Mac on which Touch ID can be asked for, which alone makes keys.
 - **Replacing it** takes Touch ID on a Mac whose keys work: `rekey` on a store that has a recovery key opens every protected value, under one dialog, and seals each again to the Mac's keys and to the new recovery key. A store that holds no protected item gets its new key with nothing asked.
 - **In what order.** The dialog comes before the new key is shown. Once its owner has the key, keystow reads the store again, and leaves it as it is, with exit code 1, when its keys or its protected items changed meanwhile. It then seals one value at a time, and records the new key once every value is sealed to it. After a keychain error part way it lists what it had sealed, and `keystow rekey --existing` finishes with the new key.
 - **What stops `rekey` before it asks for anything.** Keys that are not this Mac's own, a value sealed to other keys, and protected items in a store with no record of keys: each exits with 7 and names `keystow recover`. An item that this version cannot read, of which it cannot tell whether it is protected, and a protected item that holds no sealed value: each exits with 7 and names the item.
@@ -154,6 +154,11 @@ So a protected value has to be ciphertext before it reaches the store, under a k
 - The price is that the values that were opened stay in keystow's memory while its owner copies the key, and that the store can change meanwhile. So keystow reads the store again before it writes, and leaves a store that changed as it is: sealing what it opened would put an old value over a new one.
 - The record is written last, so that it never names a key to which a value is not sealed. Which recovery key a value is sealed to does not show, its stanza having no tag ([age](https://c2sp.org/age)). After a failure part way keystow therefore says what it sealed, and `rekey --existing` seals every value again, the ones that are sealed to the key already among them.
 
+## Why `recover` records the new keys first
+
+- What restores a key of the Secure Enclave exists nowhere but where keystow puts it. A value that was sealed to a pair whose record was never written would open with the recovery key alone, so the record of the new pair comes before the first value.
+- A failure after that leaves values of two pairs in the store. The ones that the recorded pair does not open show by their tag, `check` reports them, and running `recover` again opens every value with the recovery key and seals them all to one pair.
+
 ## Alternatives turned down
 
 - **A signed helper with a biometric item in the data protection keychain**: the one design in which other processes can neither read the item nor raise its prompt. It needs a paid Apple Developer account and a signed bundle with a provisioning profile, which decision 0002 turned down for a build from source.
@@ -184,6 +189,7 @@ What the tier is for: no process reads a protected value unless a person at the 
 
 - **Without a touch, nothing opens a protected value.** What any process of the user reads from the store, through keystow, through `security` or through the Keychain APIs, is the sealed file, and so is what a copy of the store's file holds. Opening it takes the Mac's Secure Enclave and a finger, or the recovery key.
 - **The login password does not stand in for the finger**, and neither does a finger that was enrolled later.
+- **A backup is no way around the finger.** It holds a protected value as the store does, sealed, so its passphrase opens none, and what a reader of a backup has of a protected item is what a reader of the store has.
 - **A quantum computer** that breaks P-256 and X25519 opens neither stanza: each needs ML-KEM-768 broken as well.
 - **Any process of the user can raise the dialog.** It reads from the store what restores the keys, and asks the Secure Enclave itself, or it runs keystow. The dialog names the program that asks, and a program names itself as it likes.
 - **A touch approves a process, not a value.** The process that got the approval can open every protected value of the store, the ones stored later included, for as long as it keeps its context. keystow asks for what a command names, opens that and gives the approval up; a program of another making is held by nothing of the kind. So the check that a person has is the moment: a dialog that comes when they asked for nothing is one to cancel.
@@ -200,7 +206,7 @@ What the tier is for: no process reads a protected value unless a person at the 
 - A read of protected values costs one touch, about 0.2 s for the first value after it and about 10 ms for each of the others.
 - A finger added or removed, a Secure Enclave that was reset and another Mac all lead to recovery. A person who has lost the recovery key replaces it while the Mac's keys still work; one who has lost both has lost the values, since keystow keeps no copy.
 - A sealed value takes about 4,500 bytes of the store beyond the value's own, most of them the two encapsulations of ML-KEM-768.
-- A store's record of its keys is useless on another Mac, and nothing of it is a secret. What a backup does with it, and with the sealed values, is for #18; until then no backup holds a protected item (decision 0005).
+- A store's record of its keys is useless on another Mac, and nothing of it is a secret. A backup holds it beside the sealed values ([decision 0005](0005-import-and-backups.md)): restored on the Mac that made it, a backup needs nothing more, and restored elsewhere it needs the recovery key.
 - The exit codes 3 and 7 gain the conditions above in decision 0003's table.
 - The stanza's type names this repository. A change to how the stanza is made gets a new type, and keystow keeps reading the old one.
 - The Mac's stanza is keystow's to keep right, since no other program reads it: its tests run the same code with software keys in place of the Secure Enclave's, and the prototype runs it with the real ones. The recovery stanza, the armor and the header have the format's test vectors, and a check sets them against `age` ([keystow's own code](#keystows-own-code)).
