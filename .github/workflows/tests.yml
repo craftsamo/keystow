@@ -75,16 +75,39 @@ jobs:
             echo "swift=false" >> "$GITHUB_OUTPUT"
           fi
 
+  # Homebrew builds keystow with whichever developer tools a Mac has, so every
+  # Swift that a Mac with macOS 26 or later can have builds and tests it here.
   swift:
-    name: Swift
+    name: Swift (${{ matrix.toolchain }})
     needs: changes
     if: needs.changes.outputs.swift == 'true'
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest: the Swift 6.2 of Xcode 26.0, which the first
+          # Command Line Tools for macOS 26 have as well.
+          - toolchain: Xcode 26.0
+            runner: macos-26
+            xcode: /Applications/Xcode_26.0.app
+          # The default Xcode of the macOS 26 image, whose Swift is 6.3.
+          - toolchain: macOS 26 default
+            runner: macos-26
+            lint: true
+          # The default Xcode of the Xcode 27 image, whose Swift is 6.4.
+          - toolchain: Xcode 27 default
+            runner: xcode-27
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Select Xcode
+        if: matrix.xcode
+        env:
+          XCODE: ${{ matrix.xcode }}
+        run: sudo xcode-select --switch "$XCODE"
       - name: Show the toolchain
         id: toolchain
         run: |
@@ -98,7 +121,10 @@ jobs:
           path: .build
           key: swift-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Package.resolved') }}
           restore-keys: swift-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.id }}-
+      # swift-format comes with the toolchain, and its versions do not format
+      # alike, so one toolchain says what the formatting is.
       - name: Check formatting
+        if: matrix.lint
         run: swift format lint --strict --recursive Sources Tests Package.swift
       - name: Build
         run: swift build --build-tests
