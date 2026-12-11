@@ -27,8 +27,6 @@ public enum AgeFile {
   /// The largest work factor that `open` takes, which is the largest the reference implementation opens.
   public static let largestWorkFactor = 22
 
-  /// The line that an armored file begins with.
-  private static let armoredBeginning = Array("-----BEGIN AGE ENCRYPTED FILE-----".utf8)
   /// The type of the one stanza that this code reads.
   private static let scryptType = "scrypt"
   /// What scrypt's salt begins with, ahead of the salt in the stanza.
@@ -45,7 +43,7 @@ public enum AgeFile {
 
   /// Whether `bytes` begin as an age file does, in its binary form or its armored one.
   public static func isAgeFile(_ bytes: [UInt8]) -> Bool {
-    bytes.starts(with: AgeHeader.versionLine) || bytes.starts(with: armoredBeginning)
+    bytes.starts(with: AgeHeader.versionLine) || bytes.starts(with: AgeArmor.firstLine)
   }
 
   /// An age file whose payload is `payload` and whose one recipient is `passphrase`. `passphrase` must not be empty,
@@ -107,7 +105,7 @@ public enum AgeFile {
 
     /// Reads the header of `file`, which must not be armored and must hold one scrypt stanza and no other.
     init(_ file: [UInt8]) throws {
-      guard !file.starts(with: armoredBeginning) else { throw Failure.armored }
+      guard !file.starts(with: AgeArmor.firstLine) else { throw Failure.armored }
       do {
         header = try AgeHeader(parsing: file)
       } catch {
