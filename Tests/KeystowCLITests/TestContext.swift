@@ -113,12 +113,14 @@ struct Run {
 }
 
 /// Runs `arguments` with `testStore` as the store, and the input, environment and terminal a test gives. A `keeper`
-/// given in place of the store's own stands for a login keychain that no longer keeps the store's password.
+/// given in place of the store's own stands for a login keychain that no longer keeps the store's password. `keys`
+/// stand for the Mac's Secure Enclave and Touch ID: keys of software, and an approval that the test gives or
+/// withholds.
 func run(
   _ arguments: [String], store testStore: TestStore? = nil, keeper otherKeeper: SecurityToolPasswordKeeper? = nil,
   input: FakeInput = FakeInput(), environment: [String: String] = [:], outputIsTerminal: Bool = false,
   openings: StoreOpenings = StoreOpenings(), opened: OpenedURLs = OpenedURLs(),
-  workingDirectory: String = "/nonexistent"
+  workingDirectory: String = "/nonexistent", keys: SoftwareMacKeys = SoftwareMacKeys()
 ) -> Run {
   let streams = CapturedStreams()
   let path = testStore?.path
@@ -133,14 +135,14 @@ func run(
       guard let path, let keeper else { throw KeystowError.storeUnavailable(reason: "the test gave no store") }
       return try Store(path: path, keeper: keeper)
     },
-    openURL: { opened.record($0) }, backupWorkFactor: 4)
+    openURL: { opened.record($0) }, macKeys: { keys }, backupWorkFactor: 4)
   let code = CLI.run(arguments, context: context)
   return Run(code: code, output: streams.output, error: streams.error)
 }
 
 /// Runs `arguments` in a context that finds keystow's files through `environment`, as the `keystow` process does.
 /// `testStore`'s keeper stands in for the login keychain, and the account's home directory is `home`, so nothing of
-/// the user is read. Without a store, opening one fails.
+/// the user is read. Without a store, opening one fails. Keys of software stand for the Mac's.
 func runFinding(
   _ arguments: [String], environment: [String: String], home: String, workingDirectory: String = "/",
   store testStore: TestStore? = nil, input: FakeInput = FakeInput()
@@ -154,7 +156,7 @@ func runFinding(
       guard let storeKeeper else { throw KeystowError.storeUnavailable(reason: "the test gave no store") }
       return storeKeeper
     },
-    openURL: { _ in })
+    openURL: { _ in }, macKeys: { SoftwareMacKeys() })
   let code = CLI.run(arguments, context: context)
   return Run(code: code, output: streams.output, error: streams.error)
 }

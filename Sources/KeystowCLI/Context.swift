@@ -30,6 +30,10 @@ public struct Context: Sendable {
   /// Opens a URL in the default browser.
   public var openURL: @Sendable (String) throws -> Void
 
+  /// The Mac's keys of the Touch ID tier, and the approval that using them takes: the Secure Enclave and Touch ID,
+  /// but for tests. Nothing is asked of them until a command opens a protected value.
+  public var macKeys: @Sendable () -> any MacKeys
+
   /// The work factor that `backup` seals with: ``AgeFile/workFactor``, but for tests, since a debug build takes half a
   /// minute to seal at it.
   public var backupWorkFactor: Int
@@ -38,7 +42,8 @@ public struct Context: Sendable {
     streams: any Streams, environment: [String: String], input: any InputSource, outputIsTerminal: Bool,
     workingDirectory: String, directories: Directories, configuration: @escaping @Sendable () throws -> Configuration,
     storePath: @escaping @Sendable () throws -> String, makeStore: @escaping @Sendable () throws -> Store,
-    openURL: @escaping @Sendable (String) throws -> Void, backupWorkFactor: Int = AgeFile.workFactor
+    openURL: @escaping @Sendable (String) throws -> Void, macKeys: @escaping @Sendable () -> any MacKeys,
+    backupWorkFactor: Int = AgeFile.workFactor
   ) {
     self.streams = streams
     self.environment = environment
@@ -50,7 +55,13 @@ public struct Context: Sendable {
     self.storePath = storePath
     self.makeStore = makeStore
     self.openURL = openURL
+    self.macKeys = macKeys
     self.backupWorkFactor = backupWorkFactor
+  }
+
+  /// The Touch ID tier of `store`, with the Mac's keys of this context.
+  func protection(of store: Store) -> Protection {
+    Protection(store: store, keys: macKeys())
   }
 
   /// `path` as an absolute path: itself when it begins with `/`, and otherwise the working directory joined to it.
@@ -76,13 +87,14 @@ public struct Context: Sendable {
 
   /// A context that finds keystow's files through `environment`: its directories, its configuration, read once and
   /// only when a command needs it, and the store at the path the configuration gives, or else at its default path.
-  /// `accountHome` gives the account's home directory, and `keeper` the keeper of the store's password.
+  /// `accountHome` gives the account's home directory, `keeper` the keeper of the store's password, and `macKeys`
+  /// the Mac's keys of the Touch ID tier.
   public static func finding(
     environment: [String: String], accountHome: @escaping @Sendable () -> String, workingDirectory: String,
     streams: any Streams,
     input: any InputSource, outputIsTerminal: Bool,
     keeper: @escaping @Sendable () throws -> any StorePasswordKeeper,
-    openURL: @escaping @Sendable (String) throws -> Void
+    openURL: @escaping @Sendable (String) throws -> Void, macKeys: @escaping @Sendable () -> any MacKeys
   ) -> Context {
     let directories = Directories(environment: environment, accountHome: accountHome)
     let remembered = ReadOnce { try Configuration.read(directories) }
@@ -91,18 +103,19 @@ public struct Context: Sendable {
     return Context(
       streams: streams, environment: environment, input: input, outputIsTerminal: outputIsTerminal,
       workingDirectory: workingDirectory, directories: directories, configuration: configuration, storePath: storePath,
-      makeStore: { try Store(path: storePath(), keeper: keeper()) }, openURL: openURL)
+      makeStore: { try Store(path: storePath(), keeper: keeper()) }, openURL: openURL, macKeys: macKeys)
   }
 
   /// The context of the `keystow` process: its own streams, environment and terminal, the configuration and the store
-  /// it names, whose password the login keychain keeps, and macOS's `open` command for URLs.
+  /// it names, whose password the login keychain keeps, macOS's `open` command for URLs, and the Mac's Secure
+  /// Enclave and Touch ID.
   public static func standard() -> Context {
     finding(
       environment: ProcessInfo.processInfo.environment,
       accountHome: { FileManager.default.homeDirectoryForCurrentUser.path },
       workingDirectory: FileManager.default.currentDirectoryPath, streams: StandardStreams(),
       input: StandardInput(), outputIsTerminal: isatty(STDOUT_FILENO) == 1,
-      keeper: { try SecurityToolPasswordKeeper.login() }, openURL: openInBrowser)
+      keeper: { try SecurityToolPasswordKeeper.login() }, openURL: openInBrowser, macKeys: { SecureEnclaveKeys() })
   }
 
   /// The arguments of macOS's `open` for `url`. `-u` opens it as a URL even when a file at the same relative path
