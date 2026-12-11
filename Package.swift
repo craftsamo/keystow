@@ -11,8 +11,9 @@ let package = Package(
     .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.0")
   ],
   targets: [
-    // The item model and the store, shared with the shims and free of the command-line parser.
-    .target(name: "KeystowCore"),
+    // The item model and the store, shared with the shims and free of the command-line parser. Its `version.json`
+    // holds keystow's version, which a release sets there, and becomes a constant of the module.
+    .target(name: "KeystowCore", resources: [.embedInCode("version.json")]),
     // The commands, which take the store and the standard streams from their caller. `run` starts a command as a
     // launch does, with what the launch has for it.
     .target(
