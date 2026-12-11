@@ -5,12 +5,12 @@ import Testing
 
 @testable import KeystowCLI
 
-/// What the suites of `keystow rekey` share. Every store lives in a throwaway directory, the Mac's keys are keys of
-/// software, the terminal is a test's, and each recovery key is made for the test and guards nothing. No dialog is
-/// raised.
-protocol RekeySuite {}
+/// What the suites of the commands that give a store its keys share. Every store lives in a throwaway directory, the
+/// Mac's keys are keys of software, the terminal is a test's, and each recovery key is made for the test and guards
+/// nothing. No dialog is raised.
+protocol TierSuite {}
 
-extension RekeySuite {
+extension TierSuite {
   /// A made-up value for a protected item.
   var phrase: String { "not a real phrase of words" }
   /// An environment whose terminal has an alternate screen.
@@ -38,7 +38,7 @@ extension RekeySuite {
 }
 
 /// What `keystow rekey` does (decision 0006): it sets the tier up, and replaces a recovery key.
-@Suite struct RekeyTests: RekeySuite {
+@Suite struct RekeyTests: TierSuite {
   @Test func setsTheTierUpAndCreatesTheStore() throws {
     try withTestStore { store in
       let keys = SoftwareMacKeys()

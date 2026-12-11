@@ -8,7 +8,7 @@ import Testing
 /// What stops `keystow rekey` (decision 0006): whatever shows without a touch stops it before anyone is asked for
 /// one or is shown a key, a dialog that is not approved stops it before a key is shown, and a store that changed
 /// while its owner had the key on the screen is left as it is.
-@Suite struct RekeyRefusalTests: RekeySuite {
+@Suite struct RekeyRefusalTests: TierSuite {
   @Test(arguments: [TouchIDUnavailable.notInReach, .noFinger, .lockedOut])
   func setsNothingUpOnAMacWhereTouchIDCannotBeAskedFor(_ why: TouchIDUnavailable) throws {
     try withTestStore { store in
