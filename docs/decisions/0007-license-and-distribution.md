@@ -1,6 +1,6 @@
 # License, distribution and versioning
 
-Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14). The toolchains that CI builds with, how a release sets the version, the tap's name and how its formula is written and checked were added on 2026-12-11 in [#19](https://github.com/craftsamo/keystow/issues/19).
+Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14). The toolchains that CI builds with, how a release sets the version, the tap's name, how its formula is written and checked and how a release brings it to the tap were added on 2026-12-11 in [#19](https://github.com/craftsamo/keystow/issues/19).
 
 ## Decision
 
@@ -40,6 +40,8 @@ The tap, its formula, the release workflow and the README are for [#19](https://
 
 - **The formula is written from this repository.** Its template is `homebrew/keystow.rb`, with a mark for the URL of a source archive and one for the archive's SHA-256, so a change to how keystow is built is reviewed with the source that it builds. The formula's test holds the version that the installed keystow prints to the formula's.
 - **CI installs through it.** For the source of each commit that could change what is installed, a job writes the formula and has Homebrew install keystow through it by its full name, on a runner that never had keystow, with Homebrew's style check, the formula's test and Homebrew's audit. It then runs the README's walkthrough against what was installed, in the runner's own home, where keystow makes its store as it does for whoever follows the README.
+- **A release brings its formula to the tap.** Once a release is published, a job of the same workflow writes the formula for the tag, with the URL of the tag's source archive and its SHA-256, and has Homebrew install keystow through it from the tap on a runner, with the checks above and the README's walkthrough. Only then is the formula pushed to the tap, so the tap never holds one that did not install. A release whose tag does not carry its version is refused.
+- **The push is made with a deploy key of the tap**, which may write to the tap and to nothing else. Its private half is a secret of an environment of this repository that only `main` may use.
 - **Before keystow installs**, a Mac needs macOS 26 or later, Homebrew, and the Command Line Tools for Xcode or Xcode itself. The formula depends on no other formula, so nothing else is installed with keystow.
 - **Installing** is `brew install craftsamo/tap/keystow`. The full name adds the tap and trusts that one formula.
 - **An upgrade** is another build, from the source of the new tag.
@@ -109,6 +111,14 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - **The full name trusts the least.** Since Homebrew 6.0.0 a tap that is not Homebrew's own needs explicit trust: "Trusting a tap means accepting that its code may run with your user's privileges whenever Homebrew loads it." An install by the full name "trusts only the formula being installed", and after a bare `brew tap` an install by the short name fails until `brew trust` is run ([Tap Trust](https://docs.brew.sh/Tap-Trust), [How to Create and Maintain a Tap](https://docs.brew.sh/How-to-Create-and-Maintain-a-Tap)).
 - **An upgrade's new code hash costs nothing.** Decision 0002 laid the store out so that a keystow built again reads every item, and the keys of decision 0006 work for another build.
 
+## Why a release pushes its formula, and with a key
+
+- **A release takes one step.** Whoever publishes it has nothing to do in a second repository, and the formula of a release cannot be forgotten.
+- **The key adds no trust of a new kind.** The release workflow already holds a key that may push to `main` here, past its protection. Whoever could misuse that workflow to change the tap could change the source that the tap's formula builds.
+- **The key reaches little.** It is a deploy key, which is good for the tap alone, and an environment that only `main` may use holds it, so a workflow on another branch does not get it.
+- **Nothing is pushed that did not install.** The tap has no checks of its own, as the tap that this follows has none: [anomalyco/homebrew-tap](https://github.com/anomalyco/homebrew-tap/tree/ff1d89b5ef828ac8ed6b1be733a8b66922879bff) gets its formulae from the release workflows of the tools that it holds, with a deploy key ([publish-homebrew.sh](https://github.com/anomalyco/opencode/blob/5f8ee0f5074f99a8b5d5cafb94126f879a274b50/.github/release/publish-homebrew.sh)). Here the job that pushes installs first.
+- **The formula is written here**, so the recipe changes in the same pull request as the source that needs the change, and CI tries it before any release does.
+
 ## Why the linker's signature
 
 - **Nothing reads keystow's signature.** Every item of the store lets any program decrypt it (decision 0002), and the keys of the Secure Enclave work for any process that holds what restores them (decision 0006). A signature would give keystow no right that another program lacks.
@@ -154,6 +164,8 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - **homebrew-core**: closed to keystow until its repository has the stars and the age. Its formulae get bottles from Homebrew's own CI, so the day it opens is a day to decide the channel again.
 - **A Developer ID signature and notarization**: for binaries that are handed out, which keystow has none of.
 - **The hardened runtime, with or without its entitlement**: as above.
+- **A pull request in the tap for each release**: no key in this repository, and an approval and a merge every time.
+- **A workflow of the tap that looks for a new release once a day**, which `brew tap-new` writes: no key either, and a pull request whose checks a person has to start, since a workflow opened it ([Triggering a workflow](https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/triggering-a-workflow)).
 - **A formula that writes the version into the source before it builds**: the source of a tag would say `0.0.0`, and so would every build that is not Homebrew's.
 - **A pull request for each release that changes a constant**: a step by hand, and a tag with another release's version when it is forgotten.
 - **1.0.0 as the first release**: it would freeze commands that nobody has used.

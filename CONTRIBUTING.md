@@ -76,7 +76,9 @@ A maintainer labels the pull request. The label decides how far the next version
 
 The merged pull requests collect in a draft of the next release, whose version follows from their labels. A maintainer publishes it from the Actions tab, with the workflow "Publish release". The workflow sets the draft's version in `package.json` and in `Sources/KeystowCore/version.json`, which the build makes a constant of the executable, and publishes the draft on that commit. So the tag of a release names a commit that carries the release's version, and `keystow --version` prints it for whoever builds that tag.
 
-A draft that is published on the Releases page is tagged before its version is set, so do not publish one there.
+Once the release is published, the workflow writes the formula for its tag, has Homebrew install keystow through it on a runner, runs the walkthrough of the README against what was installed, and only then pushes the formula to the tap, with a deploy key of the tap. When that job fails, the release is out and the tap still has the formula of the release before: the workflow "Update the tap", started by hand with the release's tag, does the job again. Started as a rehearsal, it does all of it for the commit it runs on and leaves the tap as it is, which shows before a release that the formula would reach the tap.
+
+A draft that is published on the Releases page is tagged before its version is set, and nothing takes it to the tap, so do not publish one there.
 
 ## License
 
