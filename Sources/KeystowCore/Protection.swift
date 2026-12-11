@@ -100,6 +100,13 @@ public struct Protection {
     names.count == 1 ? "read the protected item \(names[0])" : "read \(names.count) protected items"
   }
 
+  /// The reason that the dialog shows for a read of the items named `names` on behalf of the command `command`,
+  /// which is named by the last part of its path.
+  public static func reasonToRead(_ names: [ItemName], for command: String) -> String {
+    let name = command.split(separator: "/").last.map(String.init) ?? command
+    return "\(reasonToRead(names)) for \(DisplayText.escaped(name))"
+  }
+
   /// The reason that the dialog shows when the item named `name` is to be stored unsealed again.
   public static func reasonToUnprotect(_ name: ItemName) -> String {
     "take the protection off the item \(name)"
