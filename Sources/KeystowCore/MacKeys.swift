@@ -1,3 +1,9 @@
+/// What a Touch ID dialog of keystow's is held to (decision 0006).
+public enum TouchIDDialog {
+  /// How long a dialog may go without an answer before keystow takes it down, in seconds.
+  public static let answerLimit = 60
+}
+
 /// Why Touch ID cannot be asked for on this Mac now.
 public enum TouchIDUnavailable: Equatable, Sendable {
   /// No Touch ID is in reach: the Mac has none, its lid is closed, or the keyboard that has it is not connected.

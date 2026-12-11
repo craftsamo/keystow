@@ -1,0 +1,81 @@
+/// The Touch ID tier of one store (decision 0006): it seals a value to the store's keys, and opens protected values
+/// under one approval, after every check that needs no dialog. What stops it is a ``KeystowError`` that names the
+/// way on.
+public struct Protection {
+  /// How this Mac stands to the store's protected values, as far as it shows without a dialog.
+  public enum Standing: Equatable, Sendable {
+    /// The store has no record of keys.
+    case noRecord
+    /// The store's keys are not this Mac's own to use: another Mac's, or changed.
+    case keysNotThisMacs
+    /// The store's keys are this Mac's own: its record, and the public halves of the Mac's keys.
+    case ready(ProtectionRecord, MacPublicKeys)
+  }
+
+  private let store: Store
+  private let keys: any MacKeys
+
+  /// The tier of `store`, with `keys` for the Mac's keys and the approval.
+  public init(store: Store, keys: any MacKeys) {
+    self.store = store
+    self.keys = keys
+  }
+
+  /// The sealed value that a protected item named `name` holds as its data. Throws
+  /// `KeystowError.sealedValueUnreadable` when the data is none.
+  public static func sealedValue(of name: ItemName, in data: SecretValue) throws -> SealedValue {
+    guard let sealed = try? SealedValue(text: String(decoding: data.data, as: UTF8.self)) else {
+      throw KeystowError.sealedValueUnreadable(name)
+    }
+    return sealed
+  }
+
+  /// How this Mac stands to the store's protected values. It asks for nothing.
+  public func standing() throws -> Standing {
+    guard let record = try store.protectionRecord() else { return .noRecord }
+    guard keys.areOwn(record.keys), let publicKeys = try? keys.publicKeys(of: record.keys) else {
+      return .keysNotThisMacs
+    }
+    return .ready(record, publicKeys)
+  }
+
+  /// `value` sealed to the store's keys and to its recovery key. It asks for nothing, since a value is sealed to
+  /// public halves. A store with no recovery key yet seals nothing, and neither does one whose keys this Mac cannot
+  /// use: this Mac could not open what it sealed.
+  public func seal(_ value: SecretValue) throws -> SealedValue {
+    switch try standing() {
+    case .noRecord: throw KeystowError.noRecoveryKey
+    case .keysNotThisMacs: throw KeystowError.keysNotThisMacs
+    case .ready(let record, let publicKeys):
+      return try SealedValue.seal(value, to: publicKeys, recovery: record.recovery)
+    }
+  }
+
+  /// The values of `items`, opened under one approval whose dialog shows `reason`. Before the dialog it checks what
+  /// it can check without one: that the store has keys, that they are this Mac's own, that each value is sealed to
+  /// them, and that Touch ID can be asked for.
+  public func open(_ items: [(name: ItemName, sealed: SealedValue)], reason: String) throws -> [SecretValue] {
+    let record: ProtectionRecord
+    switch try standing() {
+    case .noRecord: throw KeystowError.noKeysForThisMac
+    case .keysNotThisMacs: throw KeystowError.keysNotThisMacs
+    case .ready(let found, let publicKeys):
+      if let other = items.first(where: { !$0.sealed.isSealed(to: publicKeys) }) {
+        throw KeystowError.sealedToOtherKeys(other.name)
+      }
+      record = found
+    }
+    if let why = keys.touchIDUnavailable() { throw KeystowError.touchIDUnavailable(why) }
+    do {
+      return try keys.open(items.map(\.sealed), with: record.keys, reason: reason)
+    } catch let failure as MacKeysFailure {
+      switch failure {
+      case .unavailable(let why): throw KeystowError.touchIDUnavailable(why)
+      case .notApproved(let why): throw KeystowError.notApproved(why)
+      case .notThisMacs: throw KeystowError.keysNotThisMacs
+      case .refusedAfterApproval: throw KeystowError.keysRefused
+      case .valueNotOpened(let index, _): throw KeystowError.sealedValueUnreadable(items[index].name)
+      }
+    }
+  }
+}

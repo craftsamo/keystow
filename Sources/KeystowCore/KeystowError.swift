@@ -75,16 +75,34 @@ public enum KeystowError: Error, Equatable, Sendable {
   case keysRecordUnreadable
   /// The store's record of its keys did not read back as written.
   case keysRecordNotVerified
+  /// A value is to be protected in a store that has no recovery key yet.
+  case noRecoveryKey
+  /// A protected value is to be opened in a store that has no record of keys.
+  case noKeysForThisMac
+  /// The store's keys are not this Mac's own to use: another Mac's, or changed.
+  case keysNotThisMacs
+  /// The item is sealed to other keys than the store's.
+  case sealedToOtherKeys(ItemName)
+  /// What a protected item holds is no sealed value, or was changed after it was sealed.
+  case sealedValueUnreadable(ItemName)
+  /// Touch ID cannot be asked for.
+  case touchIDUnavailable(TouchIDUnavailable)
+  /// A Touch ID dialog was not approved.
+  case notApproved(NotApproved)
+  /// The Mac's keys were approved and refuse to work, as after fingers were added or removed.
+  case keysRefused
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
     switch self {
     case .invalidName, .invalidFolder, .invalidFieldName, .invalidField, .invalidAssignment, .invalidUsage: 2
-    case .cancelled: 3
+    case .cancelled, .notApproved: 3
     case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant, .noFile, .nothingToBackUp: 4
     case .alreadyExists, .fileExists: 5
     case .valueRefused, .linesLeftOut, .passphraseRefused: 6
-    case .storeUnavailable, .unreadable, .protected, .keysRecordUnreadable: 7
+    case .storeUnavailable, .unreadable, .protected, .keysRecordUnreadable, .noRecoveryKey, .noKeysForThisMac,
+      .keysNotThisMacs, .sealedToOtherKeys, .sealedValueUnreadable, .touchIDUnavailable, .keysRefused:
+      7
     case .refused: 8
     case .requiredMissing: 10
     case .notOpened: 11
@@ -167,6 +185,46 @@ public enum KeystowError: Error, Equatable, Sendable {
       "the store's record of its keys is in a format this version of keystow cannot read"
     case .keysRecordNotVerified:
       "the store's record of its keys did not read back as written"
+    case .noRecoveryKey:
+      "the store has no recovery key yet, which a protected item needs: keystow rekey makes one"
+    case .noKeysForThisMac:
+      "the store has no keys for this Mac to open a protected item with: \(Self.recoverMakesKeys)"
+    case .keysNotThisMacs:
+      "the store's keys are another Mac's, or were changed: \(Self.recoverMakesKeys)"
+    case .sealedToOtherKeys(let name):
+      "\(name): the item is sealed to other keys than this Mac's: "
+        + "keystow recover opens it with the recovery key and seals it to this Mac's"
+    case .sealedValueUnreadable(let name):
+      "\(name): what the item holds is not a sealed value that this Mac's keys open"
+    case .touchIDUnavailable(let why):
+      "Touch ID cannot be asked for: \(Self.describe(why))"
+    case .notApproved(let why):
+      "not approved: \(Self.describe(why))"
+    case .keysRefused:
+      "this Mac's keys no longer work, as after fingers were added or removed: \(Self.recoverMakesKeys)"
+    }
+  }
+
+  /// The way on for a store whose keys this Mac cannot use.
+  private static let recoverMakesKeys = "keystow recover makes keys for this Mac, with the recovery key"
+
+  /// Why Touch ID cannot be asked for, in words.
+  private static func describe(_ why: TouchIDUnavailable) -> String {
+    switch why {
+    case .notInReach: "none is in reach"
+    case .noFinger: "no finger is enrolled"
+    case .lockedOut: "it is locked after tries that failed, until the Mac is unlocked with its password"
+    case .other(let code): "macOS gave the code \(code)"
+    }
+  }
+
+  /// Why a Touch ID dialog was not approved, in words.
+  private static func describe(_ why: NotApproved) -> String {
+    switch why {
+    case .cancelled: "the Touch ID dialog was cancelled"
+    case .unanswered: "the Touch ID dialog had no answer in \(TouchIDDialog.answerLimit) seconds"
+    case .takenAway: "macOS took the Touch ID dialog away, as it does behind a locked screen"
+    case .noMatch: "Touch ID met no finger that it knows"
     }
   }
 
