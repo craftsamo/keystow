@@ -71,6 +71,10 @@ public enum KeystowError: Error, Equatable, Sendable {
   case passphraseRefused(reason: String)
   /// The passphrase does not open the backup that `restore` was given.
   case notOpened(path: String)
+  /// The store's record of its keys is in a format this version cannot read.
+  case keysRecordUnreadable
+  /// The store's record of its keys did not read back as written.
+  case keysRecordNotVerified
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
@@ -80,11 +84,13 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant, .noFile, .nothingToBackUp: 4
     case .alreadyExists, .fileExists: 5
     case .valueRefused, .linesLeftOut, .passphraseRefused: 6
-    case .storeUnavailable, .unreadable, .protected: 7
+    case .storeUnavailable, .unreadable, .protected, .keysRecordUnreadable: 7
     case .refused: 8
     case .requiredMissing: 10
     case .notOpened: 11
-    case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath: 1
+    case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath,
+      .keysRecordNotVerified:
+      1
     }
   }
 
@@ -157,6 +163,10 @@ public enum KeystowError: Error, Equatable, Sendable {
       "the passphrase \(reason)"
     case .notOpened(let path):
       "\(DisplayText.escaped(path)): the passphrase does not open this backup"
+    case .keysRecordUnreadable:
+      "the store's record of its keys is in a format this version of keystow cannot read"
+    case .keysRecordNotVerified:
+      "the store's record of its keys did not read back as written"
     }
   }
 
