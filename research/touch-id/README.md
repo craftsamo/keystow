@@ -37,3 +37,16 @@ keystow itself is not started, no keychain is touched, and nothing asks for Touc
 ```sh
 research/touch-id/check.zsh   # needs macOS 26 or later, and age 1.3.0 or later
 ```
+
+`keys.zsh` runs the code that keystow ships for the Mac's keys on this Mac's Secure Enclave, as far as that goes with nobody there. It compiles `Sources/KeystowCore` with `keys.swift`, a small command line for that code, and then:
+
+1. asks whether Touch ID can be asked for;
+2. makes the two keys;
+3. asks whose keys the bytes are that restore them, as they were made and changed in eleven ways, each in a process of its own, since CryptoKit ends the process on some bytes;
+4. seals a made-up value to the keys, and has it opened with nobody to ask.
+
+Every context is forbidden to show a dialog, so nothing asks for Touch ID: where keystow would ask, the program fails instead. No keychain is touched, and the keys are gone afterwards, since what restores them lies in a throwaway directory.
+
+```sh
+research/touch-id/keys.zsh   # needs macOS 26 or later on a Mac with a Secure Enclave
+```
