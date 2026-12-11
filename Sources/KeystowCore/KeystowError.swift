@@ -25,7 +25,7 @@ public enum KeystowError: Error, Equatable, Sendable {
   case promptUnavailable(reason: String)
   /// A reveal command while `KEYSTOW_NO_REVEAL` is set.
   case refused(reason: String)
-  /// A `protected` item, which a backup does not hold yet and `restore` does not replace.
+  /// A `protected` item, which a backup does not hold yet.
   case protected(ItemName)
   /// The item does not exist.
   case notFound(ItemName)
@@ -99,6 +99,8 @@ public enum KeystowError: Error, Equatable, Sendable {
   case tierChanged
   /// The recovery key that was typed does not open the item.
   case notOpenedByRecoveryKey(ItemName)
+  /// A backup's protected items are sealed to another recovery key than the store's.
+  case otherRecoveryKey
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
@@ -109,7 +111,8 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .alreadyExists, .fileExists: 5
     case .valueRefused, .linesLeftOut, .passphraseRefused, .recoveryKeyRefused: 6
     case .storeUnavailable, .unreadable, .protected, .keysRecordUnreadable, .noRecoveryKey, .noKeysForThisMac,
-      .keysNotThisMacs, .sealedToOtherKeys, .sealedValueUnreadable, .touchIDUnavailable, .keysRefused:
+      .keysNotThisMacs, .sealedToOtherKeys, .sealedValueUnreadable, .touchIDUnavailable, .keysRefused,
+      .otherRecoveryKey:
       7
     case .refused: 8
     case .requiredMissing: 10
@@ -142,7 +145,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .refused(let reason):
       reason
     case .protected(let name):
-      "\(name): the item is protected, and this version of keystow backs up and restores no protected item"
+      "\(name): the item is protected, and this version of keystow backs up no protected item"
     case .notFound(let name):
       "\(name): no such item"
     case .emptyFolder(let folder):
@@ -218,6 +221,9 @@ public enum KeystowError: Error, Equatable, Sendable {
       "the store's keys or its protected items changed meanwhile, so nothing is changed"
     case .notOpenedByRecoveryKey(let name):
       "\(name): the recovery key does not open the item"
+    case .otherRecoveryKey:
+      "the backup holds protected items, and its recovery key is another than the store's: "
+        + "keystow rekey --existing gives the store the backup's key first"
     }
   }
 

@@ -3,6 +3,8 @@ import KeystowCore
 
 /// `keystow restore FILE`, a write command: stores the items of a backup, which it opens with a passphrase when it
 /// is an age file (decision 0005). It takes values in and prints none, so `KEYSTOW_NO_REVEAL` does not refuse it.
+/// A protected item is stored as the backup holds it, sealed, and a store that has no record of keys takes the
+/// backup's, so nothing is opened and no Touch ID is asked for (decision 0006).
 struct RestoreCommand: ParsableCommand {
   static let configuration = CommandConfiguration(
     commandName: "restore",
@@ -24,6 +26,7 @@ struct RestoreCommand: ParsableCommand {
   private static let damaged = "it was changed or cut short after it was written"
   private static let outOfMemory = "there is not enough memory to open it"
   private static let nothingToRestore = "no item to restore"
+  private static let recoverMakesKeys = "keystow recover makes keys for this Mac, with the recovery key"
 
   func run() throws {
     let context = Context.running
@@ -32,15 +35,23 @@ struct RestoreCommand: ParsableCommand {
       throw KeystowError.noFile(path: path)
     }
     let document = AgeFile.isAgeFile(bytes) ? try open(bytes, path: path, context) : bytes
-    let items = try decode(document, path: path)
+    let backup = try decode(document, path: path)
+    let items = backup.items
     guard !items.isEmpty else {
       context.streams.error("keystow: \(DisplayText.escaped(path)): \(Self.nothingToRestore)\n")
       return
     }
 
     let store = try context.makeStore()
+    let protected = Set(items.filter { $0.document.exposure == .protected }.map(\.name))
+    // A store has one recovery key, which opens every protected value that it holds. Protected items that are
+    // sealed to another would be out of its reach, so they are refused before anything is written.
+    if !protected.isEmpty, let own = try store.protectionRecord(), own.recovery != backup.protection?.recovery {
+      throw KeystowError.otherRecoveryKey
+    }
     let entries = items.map { ItemsToWrite.Entry(name: $0.name, value: $0.value, document: $0.document) }
-    let before = try ItemsToWrite(entries: entries).write(to: store, replacing: replace, context)
+    let before = try ItemsToWrite(entries: entries, protection: backup.protection)
+      .write(to: store, replacing: replace, context)
     let names = before.union(items.map(\.name))
     for item in items {
       warnAboutMissingReferences(item.document.references, of: item.name, among: names, to: context.streams)
@@ -48,6 +59,20 @@ struct RestoreCommand: ParsableCommand {
     let count = items.count
     context.streams.error(
       "keystow: restored \(count) \(count == 1 ? "item" : "items") from \(DisplayText.escaped(path))\n")
+    try noteWhatThisMacCannotOpen(of: protected, in: store, context)
+  }
+
+  /// Says on standard error how many of the protected items that were restored this Mac's keys do not open, as on a
+  /// Mac other than the one that made the backup, and that `keystow recover` is the way on. It asks for nothing.
+  private func noteWhatThisMacCannotOpen(of restored: Set<ItemName>, in store: Store, _ context: Context) throws {
+    guard !restored.isEmpty else { return }
+    let closed = try context.protection(of: store).unopenable(
+      among: try store.items().filter { restored.contains($0.name) })
+    guard !closed.isEmpty else { return }
+    let count = closed.count
+    context.streams.error(
+      "keystow: this Mac's keys do not open \(count) protected \(count == 1 ? "item" : "items") of the backup: "
+        + "\(Self.recoverMakesKeys)\n")
   }
 
   /// The document that the age file `file` holds. Its header is checked before a passphrase is asked for, so that a
@@ -62,8 +87,8 @@ struct RestoreCommand: ParsableCommand {
     }
   }
 
-  /// The items of `document`, or the error that says why the file at `path` is no backup that this version restores.
-  private func decode(_ document: [UInt8], path: String) throws -> [BackupDocument.Item] {
+  /// What `document` holds, or the error that says why the file at `path` is no backup that this version restores.
+  private func decode(_ document: [UInt8], path: String) throws -> BackupDocument.Contents {
     do {
       return try BackupDocument.decode(document)
     } catch let refusal as BackupDocument.Refusal {
