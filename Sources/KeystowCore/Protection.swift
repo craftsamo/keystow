@@ -12,6 +12,20 @@ public struct Protection {
     case ready(ProtectionRecord, MacPublicKeys)
   }
 
+  /// Why this Mac's keys do not open a protected item, as far as that shows without a dialog.
+  public enum Unopenable: Equatable, Sendable {
+    /// The store has no record of keys.
+    case noRecord
+    /// The store's record of its keys is in a format that this version cannot read.
+    case recordUnreadable
+    /// The store's keys are not this Mac's own to use: another Mac's, or changed.
+    case keysNotThisMacs
+    /// The item is sealed to other keys than the store's.
+    case sealedToOtherKeys
+    /// What the item holds is no sealed value.
+    case notSealed
+  }
+
   private let store: Store
   private let keys: any MacKeys
 
@@ -101,6 +115,46 @@ public struct Protection {
       let (document, data) = try store.reveal(item.name)
       guard document.exposure == .protected else { return nil }
       return (item.name, try Self.sealedValue(of: item.name, in: data))
+    }
+  }
+
+  /// The protected items among `items` that this Mac's keys do not open, each with why. It asks for nothing, and
+  /// nothing of the Mac's keys either when none of `items` is protected. An item that is gone by now is left out.
+  public func unopenable(among items: [StoredItem]) throws -> [ItemName: Unopenable] {
+    let protected = items.filter { $0.document?.exposure == .protected }
+    guard !protected.isEmpty else { return [:] }
+    // How the Mac stands to the store's keys is the same for every item, so it is found once.
+    let standing: Standing?
+    do {
+      standing = try self.standing()
+    } catch KeystowError.keysRecordUnreadable {
+      standing = nil
+    }
+    var found: [ItemName: Unopenable] = [:]
+    for item in protected {
+      guard let (document, data) = try revealed(item.name), document.exposure == .protected else { continue }
+      guard let sealed = try? Self.sealedValue(of: item.name, in: data) else {
+        found[item.name] = .notSealed
+        continue
+      }
+      switch standing {
+      case nil: found[item.name] = .recordUnreadable
+      case .noRecord?: found[item.name] = .noRecord
+      case .keysNotThisMacs?: found[item.name] = .keysNotThisMacs
+      case .ready(_, let publicKeys)?:
+        if !sealed.isSealed(to: publicKeys) { found[item.name] = .sealedToOtherKeys }
+      }
+    }
+    return found
+  }
+
+  /// The document and the data of the item named `name`, read together, or `nil` when there is no such item that
+  /// this version can read.
+  private func revealed(_ name: ItemName) throws -> (document: ItemDocument, value: SecretValue)? {
+    do {
+      return try store.reveal(name)
+    } catch KeystowError.notFound, KeystowError.unreadable {
+      return nil
     }
   }
 
