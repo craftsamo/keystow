@@ -1,6 +1,6 @@
 # The Touch ID tier
 
-Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). The tag of the Mac's stanza, what keystow checks before it asks, the checks of keystow's own code, how an item is protected, what `keystow rekey` and `keystow recover` do and what a backup holds of the tier were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
+Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). The tag of the Mac's stanza, what keystow checks before it asks, the checks of keystow's own code, how an item is protected, what `keystow rekey`, `keystow recover` and `keystow run` do and what a backup holds of the tier were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
 
 ## Decision
 
@@ -10,7 +10,7 @@ Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). 
 - **A recovery key opens every protected value without the Mac.** keystow makes it, shows its private half once and keeps its public half only, and a store takes no protected value before it has one.
 - **Both stanzas hold against a quantum computer.** That takes ML-KEM, and so macOS 26, which [decision 0007](0007-license-and-distribution.md) makes the oldest macOS for keystow as a whole.
 
-`set`, `edit` and `get` work with protected items, `keystow rekey` gives a store its recovery key and `keystow recover` gives a Mac its keys, as [decision 0003](0003-commands.md) lists them, and [decision 0005](0005-import-and-backups.md) says what a backup holds of a protected item. The command that reads for another command is still for [#18](https://github.com/craftsamo/keystow/issues/18).
+`set`, `edit` and `get` work with protected items, `keystow rekey` gives a store its recovery key, `keystow recover` gives a Mac its keys and `keystow run` reads for a command, as [decision 0003](0003-commands.md) lists them, and [decision 0005](0005-import-and-backups.md) says what a backup holds of a protected item.
 
 ### A sealed value
 
@@ -47,10 +47,17 @@ Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). 
 - **Taking the protection off** is `edit` with another exposure. The value is opened, after a dialog that says that the protection is taken off the item, and stored unsealed. `set --replace` with another exposure stores the new value unsealed and opens nothing, so it asks for nothing.
 - **`check` reports each protected item that this Mac's keys do not open**, as far as that shows without a dialog: the store has no record of keys, or one that this version cannot read, its keys are not this Mac's own, the item is sealed to other keys, or what it holds is no sealed value.
 
+### Reading for a command
+
+- **A protected item is never injected.** A launch and `keystow export` pass an item only when its exposure is `inject` ([decision 0004](0004-injection.md)), so a protected item reaches a command through `get`, or through `keystow run`, which names it.
+- **`keystow run VAR=NAME... -- COMMAND [ARGUMENT...]`** starts COMMAND with each variable VAR set to the value of the item NAME, whatever the item's exposure. However many protected items it names, there is one dialog, and its reason names what is read and the command that it is for, by the last part of the command's path.
+- **The command line is what is asked for.** A variable that the environment holds already is set to the item's value, where a launch leaves such a variable alone. COMMAND is found before anything is read, so nobody is asked for a touch for a command that is not there, and keystow then replaces itself with it.
+- **Where it starts no command it exits as a launch does**: with 125 for a missing item, an item that cannot be read, a read that is not approved or cannot be asked for, and `KEYSTOW_NO_REVEAL`, with 126 for a command that cannot be run, and with 127 for one that is not there.
+
 ### What a read asks
 
 - **First, what needs no dialog.** keystow checks that the store has a record of keys, that the keys are this Secure Enclave's own to use, that each value it is to open is sealed to them, which its tag says, and that Touch ID can be asked for. A read that fails one of these exits with 7 and raises no dialog.
-- **Once per command.** Before it opens the first protected value, keystow asks for the right to use the keys, with `LAContext.evaluateAccessControl`, and gives a reason that says what it is about to read: the item's name, or how many items when there are several. `edit` says that the protection is taken off the item, and `rekey` that the items are sealed to a new recovery key. macOS shows the reason inside a sentence of its own, which names the program that asks: in English, `"keystow" is trying to <reason>.`
+- **Once per command.** Before it opens the first protected value, keystow asks for the right to use the keys, with `LAContext.evaluateAccessControl`, and gives a reason that says what it is about to read: the item's name, or how many items when there are several, and under `run` the command that they are for. `edit` says that the protection is taken off the item, and `rekey` that the items are sealed to a new recovery key. macOS shows the reason inside a sentence of its own, which names the program that asks: in English, `"keystow" is trying to <reason>.`
 - **No dialog after that one.** keystow then forbids the context to show a dialog, so that an operation which would ask again fails instead, opens the values, and invalidates the context, which gives the approval up.
 - **Sixty seconds.** A dialog that has no answer after 60 seconds is taken down, by invalidating its context.
 - **What a read exits with**, in the codes of [decision 0003](0003-commands.md):
@@ -60,7 +67,7 @@ Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). 
   | 3    | The read was not approved: the dialog was cancelled, had no answer in 60 seconds, met no finger that Touch ID knows, or was taken away by macOS, which happens at once behind a locked screen.                                                                                                                                                                                                                                             |
   | 7    | The read could not be asked for, or the keys do not open the value. Before a dialog: the store has no keys for this Mac, its keys are another Mac's, the value is sealed to other keys, no Touch ID is in reach, no finger is enrolled, or Touch ID is locked after tries that failed. After an approval: the keys refuse to work, as they do once fingers were added or removed. The message says which, and when recovery is the way on. |
 
-- **Whatever opens a protected value asks**: `get`, `edit` when it takes an item's protection off, `rekey` when it replaces the recovery key of a store that holds protected items, and whatever else #18 lets read one. Listing, renaming and removing open nothing, and ask for nothing.
+- **Whatever opens a protected value asks**: `get`, `run`, `edit` when it takes an item's protection off, and `rekey` when it replaces the recovery key of a store that holds protected items. Listing, renaming, removing, backing up and restoring open nothing, and ask for nothing, and neither does `recover`, which opens with the recovery key.
 
 ### The recovery key
 
@@ -154,6 +161,13 @@ So a protected value has to be ciphertext before it reaches the store, under a k
 - The price is that the values that were opened stay in keystow's memory while its owner copies the key, and that the store can change meanwhile. So keystow reads the store again before it writes, and leaves a store that changed as it is: sealing what it opened would put an old value over a new one.
 - The record is written last, so that it never names a key to which a value is not sealed. Which recovery key a value is sealed to does not show, its stanza having no tag ([age](https://c2sp.org/age)). After a failure part way keystow therefore says what it sealed, and `rekey --existing` seals every value again, the ones that are sealed to the key already among them.
 
+## Why `run`, and no dialog in a launch
+
+- A launch reads what a declaration names, whenever a wrapped command starts. A dialog there would come when nobody asked for one, for a secret that the command may not use, and the [threat model](#threat-model) has the moment of a dialog as the check that a person has. So a launch passes no protected item, and a protected item goes to a command only when a person names it on a command line.
+- `get` covers a command that takes its secret on standard input or as text. `run` is for the many that take it from their environment, and it asks once for a command that needs several.
+- `op run -- <command>`, `aws-vault exec <profile> -- <command>` and `dotenvx run -- <command>` put their own arguments before the `--` and the command after it ([op run](https://developer.1password.com/docs/cli/reference/commands/run/), [aws-vault](https://github.com/99designs/aws-vault/blob/master/README.md), [dotenvx run](https://dotenvx.com/docs/cli/run)). `run` does the same, and takes everything from its first variable on as it is written, so that an option after the `--` is the command's.
+- It exits as a launch does, with the codes of GNU `env`, since it is the same kind of thing to a script: a command that was started, or one of three reasons why none was ([env](https://www.gnu.org/software/coreutils/manual/html_node/env-invocation.html)).
+
 ## Why `recover` records the new keys first
 
 - What restores a key of the Secure Enclave exists nowhere but where keystow puts it. A value that was sealed to a pair whose record was never written would open with the recovery key alone, so the record of the new pair comes before the first value.
@@ -179,6 +193,7 @@ So a protected value has to be ciphertext before it reaches the store, under a k
 - **A recovery passphrase**: an age file for a passphrase has one `scrypt` stanza, which "MUST be the only stanza in the header", so it cannot stand beside the Mac's.
 - **Keeping the recovery key for the person**, in the login keychain or in iCloud Keychain: on the Mac, it would open every value for any process of the user.
 - **Showing the recovery key in the scrollback, or writing it to a file**: it would stay on the Mac.
+- **Passing protected items in a launch, after a dialog**: a dialog whenever a wrapped command starts, whether or not anyone is there and whether or not the command uses the secret.
 - **Showing a new recovery key before the dialog**: a dialog that is not approved, or keys that refuse after it, would leave its owner with a key that opens nothing, and perhaps without the old one.
 - **Leaving a value alone that is sealed to the recovery key already**, when `rekey --existing` is given the key that the store has: after a replacement that stopped part way the values differ in the key that they are sealed to, and nothing shows which.
 - **Protection without a recovery key**: a finger added to the Mac would be enough to lose every value.
@@ -194,7 +209,7 @@ What the tier is for: no process reads a protected value unless a person at the 
 - **Any process of the user can raise the dialog.** It reads from the store what restores the keys, and asks the Secure Enclave itself, or it runs keystow. The dialog names the program that asks, and a program names itself as it likes.
 - **A touch approves a process, not a value.** The process that got the approval can open every protected value of the store, the ones stored later included, for as long as it keeps its context. keystow asks for what a command names, opens that and gives the approval up; a program of another making is held by nothing of the kind. So the check that a person has is the moment: a dialog that comes when they asked for nothing is one to cancel.
 - **With the screen locked, no approval can be had.** Asking fails at once, and no dialog waits behind the lock. But a lock does not end an approval: a process that was approved before the screen was locked still opens values behind it.
-- **After an approved read, the value is where the command put it**, as decision 0003 says of `get`: on a terminal, in a pipe, in a variable. It is also in keystow's memory while the command runs, which for `rekey` is as long as its owner takes over the new key. keystow is not built with the hardened runtime ([decision 0007](0007-license-and-distribution.md)), so a debugger may attach to it, for which macOS asks an administrator's password once in a login session, and not at all on a Mac that is set up for development (`DevToolsSecurity(8)`).
+- **After an approved read, the value is where the command put it**, as decision 0003 says of `get`: on a terminal, in a pipe, in a variable. Under `run` it is in the environment of the command, which the processes that the command starts inherit. It is also in keystow's memory while the command runs, which for `rekey` is as long as its owner takes over the new key. keystow is not built with the hardened runtime ([decision 0007](0007-license-and-distribution.md)), so a debugger may attach to it, for which macOS asks an administrator's password once in a login session, and not at all on a Mac that is set up for development (`DevToolsSecurity(8)`).
 - **The tier guards secrecy, not the store.** A process of the user can remove a protected item or put another sealed value in its place, as it can with any item. It can change the store's record of its keys as well, so that values sealed afterwards are sealed to keys of its choosing. And it can put another program where keystow is, since Homebrew's prefix is its user's to write, or ahead of it on `PATH`; such a program gets whatever the person then approves.
 - **Whoever holds the recovery key and a sealed value opens it**, anywhere and with no finger. That is what the key is for, and why keystow keeps it nowhere. The key is in keystow's memory, and passes the keyboard, when it is made, when it is typed back and when a Mac is recovered.
 - **Other users of the Mac** are kept from the store itself, as decision 0002 says. An administrator can run code as the user, and is then one more process of the user.

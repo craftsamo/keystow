@@ -1,6 +1,6 @@
 # Injection into launched commands
 
-Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12). How the home directory and the XDG variables are read, the part of TOML in full, the names in a declaration, how allowed declarations are recorded, what `keystow link` does with the files it finds, how a launch reads `.env` names, searches `PATH` and treats a declaration it cannot open, when a variant that no declaration has is refused, what `keystow export` reads first, and the measurement of the implementation were added on 2026-12-10 in [#16](https://github.com/craftsamo/keystow/issues/16).
+Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12). How the home directory and the XDG variables are read, the part of TOML in full, the names in a declaration, how allowed declarations are recorded, what `keystow link` does with the files it finds, how a launch reads `.env` names, searches `PATH` and treats a declaration it cannot open, when a variant that no declaration has is refused, what `keystow export` reads first, and the measurement of the implementation were added on 2026-12-10 in [#16](https://github.com/craftsamo/keystow/issues/16). How `keystow run` differs from a launch was added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
 
 ## Decision
 
@@ -113,6 +113,7 @@ Prints the variables that a launch in the current directory would receive from t
 ### Exit codes and kinds
 
 - **A launch** exits with the command's status, or with 125 when keystow refuses or fails, 126 when the real command cannot be run and 127 when there is none, the codes that GNU `env` uses.
+- **`keystow run`** is no launch, and exits as one ([decision 0006](0006-touch-id-tier.md)). It reads the items that its command line names and no declaration, whatever their exposure, and sets a variable that is set already. It finds its command as `execvp` finds one, by its path when it holds a `/`, and it passes over no file: a link to keystow that `PATH` finds is started like any other, and is then a launch of its own, which adds what its declaration gives.
 - **`keystow export`** exits with 8 under `KEYSTOW_NO_REVEAL`, before it opens the store, and when, inside a launch, it is asked for a variant other than the launch's. It exits with 4 when it is asked for a variant that the repository's declaration lacks, or for one whose name cannot be a variant's, with 10 when a `required` variable cannot be supplied, and with 1 when the configuration or the allowed declaration cannot be read.
 - **`keystow allow`** exits with 4, 1 or 8, as above. **`keystow link`** exits with 1 when it cannot make or remove a link, when a file that is not a link stands where one belongs, and when `PATH` finds no `keystow`.
 - **Every command that reads the configuration** exits with 1 when it cannot be read: every command that opens the store, `keystow link` and `keystow export`. `check` fails as well rather than report a problem, since it cannot tell which store to check. `help` and `--version` do not read the configuration.
