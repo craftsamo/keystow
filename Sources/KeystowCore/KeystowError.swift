@@ -95,6 +95,8 @@ public enum KeystowError: Error, Equatable, Sendable {
   case terminalNeeded(reason: String)
   /// What was typed for a recovery key is none, or is not the key that was shown.
   case recoveryKeyRefused(reason: String)
+  /// The store's record of its keys or its protected items changed while a command that replaces them ran.
+  case tierChanged
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
@@ -111,7 +113,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .requiredMissing: 10
     case .notOpened: 11
     case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath,
-      .keysRecordNotVerified, .terminalNeeded:
+      .keysRecordNotVerified, .terminalNeeded, .tierChanged:
       1
     }
   }
@@ -210,6 +212,8 @@ public enum KeystowError: Error, Equatable, Sendable {
       reason
     case .recoveryKeyRefused(let reason):
       "the recovery key \(reason)"
+    case .tierChanged:
+      "the store's keys or its protected items changed meanwhile, so nothing is changed"
     }
   }
 

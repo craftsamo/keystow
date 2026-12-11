@@ -82,6 +82,39 @@ public struct Protection {
     "take the protection off the item \(name)"
   }
 
+  /// The reason that the dialog shows when the items named `names` are to be sealed to a new recovery key.
+  public static func reasonToRekey(_ names: [ItemName]) -> String {
+    names.count == 1
+      ? "seal the protected item \(names[0]) to a new recovery key"
+      : "seal \(names.count) protected items to a new recovery key"
+  }
+
+  /// The store's protected items, each with the sealed value that it holds, sorted by name. It asks for nothing.
+  /// Throws `KeystowError.unreadable` for an item in a format that this version cannot read, of which it cannot tell
+  /// whether it is protected, and `KeystowError.sealedValueUnreadable` for a protected item that holds no sealed
+  /// value.
+  public func protectedItems() throws -> [(name: ItemName, sealed: SealedValue)] {
+    try store.items().compactMap { item in
+      guard let listed = item.document else { throw KeystowError.unreadable(item.name) }
+      guard listed.exposure == .protected else { return nil }
+      // The document is read again with the data, in one read, so that it is about that very data.
+      let (document, data) = try store.reveal(item.name)
+      guard document.exposure == .protected else { return nil }
+      return (item.name, try Self.sealedValue(of: item.name, in: data))
+    }
+  }
+
+  /// A new pair of keys for this Mac, as what restores them. It asks for nothing, but a Mac on which Touch ID cannot
+  /// be asked for makes none.
+  public func makeKeys() throws -> MacKeyRepresentations {
+    if let why = keys.touchIDUnavailable() { throw KeystowError.touchIDUnavailable(why) }
+    do {
+      return try keys.make()
+    } catch MacKeysFailure.unavailable(let why) {
+      throw KeystowError.touchIDUnavailable(why)
+    }
+  }
+
   /// The values of `items`, opened under one approval whose dialog shows `reason`. Before the dialog it checks what
   /// it can check without one: that the store has keys, that they are this Mac's own, that each value is sealed to
   /// them, and that Touch ID can be asked for.
