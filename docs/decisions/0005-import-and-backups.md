@@ -1,6 +1,6 @@
 # Import and backups
 
-Settled on 2026-12-10 in [#17](https://github.com/craftsamo/keystow/issues/17).
+Settled on 2026-12-10 in [#17](https://github.com/craftsamo/keystow/issues/17). What `import --replace` does with a `protected` item was added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
 
 ## Decision
 
@@ -26,7 +26,7 @@ What it then does:
 
 - Each line left out is named on standard error by the file, its line and, when it has one, its variable, with the reason and never with its text. The variables that were taken are still stored, and `import` exits with 6.
 - A variable with an empty value is left out with a note of its own, since decision 0002 stores no empty value. Such notes alone do not change the exit code.
-- When a name it would write is taken, `import` writes nothing, names every such item and exits with 5. With `--replace`, an existing item gets the new value and keeps its fields and its exposure, as with `set --replace`.
+- When a name it would write is taken, `import` writes nothing, names every such item and exits with 5. With `--replace`, an existing item gets the new value and keeps its fields and its exposure, as with `set --replace`. A `protected` item so keeps its protection: its new value is sealed, which asks for no Touch ID ([decision 0006](0006-touch-id-tier.md)).
 - It says on standard error how many items it stored, and prints nothing on standard output. When no variable is taken, it opens no store: it says that the file has none to import, or exits with 6 when it left lines out.
 
 ### `keystow backup FILE` — reveal
@@ -54,7 +54,7 @@ Stores every item of a backup with the name, value, fields, references and expos
 ### What `import` and `restore` share
 
 - They read FILE in full and check every item before they write, then write one item at a time. When a keychain error stops them partway, they exit with 1 and list the items they had written, as `mv` and `rm` do. The first item written creates the store.
-- With `--replace` they refuse an existing `protected` item, and one in a format this version cannot read, with 7, before they change anything.
+- With `--replace` they refuse an existing item in a format this version cannot read, with 7, before they change anything. `restore` refuses an existing `protected` item the same way. `import` refuses one only when the store cannot seal its new value, for want of a recovery key or because its keys are another Mac's.
 - They are not refused under `KEYSTOW_NO_REVEAL`: like `set`, they take values in and print none.
 
 ### Exit codes
