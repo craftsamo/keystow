@@ -80,6 +80,15 @@ public struct Protection {
     }
   }
 
+  /// What seals values to the keys and to the recovery key that `record` names, whether the store holds that record
+  /// yet or not: for a command that is about to give the store new keys. The keys must be this Mac's own to use.
+  public func sealer(for record: ProtectionRecord) throws -> Sealer {
+    guard keys.areOwn(record.keys), let publicKeys = try? keys.publicKeys(of: record.keys) else {
+      throw KeystowError.keysNotThisMacs
+    }
+    return Sealer(keys: publicKeys, recovery: record.recovery)
+  }
+
   /// `value` sealed to the store's keys and to its recovery key, as ``sealer()`` seals it.
   public func seal(_ value: SecretValue) throws -> SealedValue {
     try sealer().seal(value)
