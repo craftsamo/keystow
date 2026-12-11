@@ -223,7 +223,52 @@ import Testing
     }
   }
 
-  @Test func exitsWithSevenAndNamesAProtectedItem() throws {
+  @Test func writesAProtectedItemSealedWithTheRecordOfTheKeysAndAsksForNoTouchID() throws {
+    try sandbox { store, directory in
+      let keys = SoftwareMacKeys()
+      try setUpTier(of: store, keys: keys)
+      let phrase = FakeInput(standardInput: Array("not-a-real-token-3".utf8))
+      #expect(run(["set", "acme/vault", "--exposure", "protected"], store: store, input: phrase, keys: keys).code == 0)
+      let held = try store.open().value(of: try ItemName("acme/vault"))
+
+      let path = directory.appendingPathComponent("backup.json").path
+      let result = run(["backup", "--plaintext", path], store: store, keys: keys)
+      #expect(result.code == 0 && result.error == "keystow: wrote 3 items to \(path)\n")
+      #expect(keys.reasons.isEmpty)
+
+      // The item is in the file as the store keeps it, and its value is in neither.
+      let written = try bytes(at: path)
+      #expect(!String(decoding: written, as: UTF8.self).contains("not-a-real-token-3"))
+      let document = try #require(try JSONSerialization.jsonObject(with: Data(written)) as? [String: Any])
+      let items = try #require(document["items"] as? [[String: Any]])
+      #expect(items.map { $0["name"] as? String } == ["acme/key", "acme/vault", "acme/web/TOKEN"])
+      #expect(items[1]["sealed"] as? String == String(decoding: held.data, as: UTF8.self))
+      #expect(items[1]["value"] == nil && items[1]["exposure"] as? String == "protected")
+      #expect(items[0]["sealed"] == nil && items[0]["value"] as? String == "not-a-real-token-2")
+      // The record of the keys goes with it.
+      let record = try #require(try store.open().protectionRecord())
+      let protection = try #require(document["protection"] as? [String: Any])
+      #expect(protection["recovery"] as? String == record.recovery.text && protection["v"] as? Int == 1)
+
+      // A passphrase seals such a backup like any other.
+      let sealed = directory.appendingPathComponent("backup.age").path
+      #expect(run(["backup", sealed], store: store, input: standardInput(), keys: keys).code == 0)
+      #expect(keys.reasons.isEmpty)
+    }
+  }
+
+  @Test func writesTheRecordOfTheKeysOfAStoreThatHoldsNoProtectedItem() throws {
+    try sandbox { store, directory in
+      try setUpTier(of: store, keys: SoftwareMacKeys())
+      let path = directory.appendingPathComponent("backup.json").path
+      #expect(run(["backup", "--plaintext", path], store: store).code == 0)
+      let document = try #require(try JSONSerialization.jsonObject(with: Data(bytes(at: path))) as? [String: Any])
+      #expect(document["protection"] is [String: Any])
+    }
+  }
+
+  @Test func exitsWithSevenForAProtectedItemThatCouldNotBeRestored() throws {
+    // Protected items in a store with no record of keys: a backup of them would restore nowhere.
     try sandbox { store, directory in
       try store.open().add(
         try ItemName("acme/vault"), value: try SecretValue(Array("not-a-real-token-3".utf8)),
@@ -231,9 +276,18 @@ import Testing
       let input = FakeInput(prompts: [line(Self.passphrase), line(Self.passphrase)])
       let result = run(["backup", directory.appendingPathComponent("backup.age").path], store: store, input: input)
       try expectRefused(result, code: 7, in: directory)
-      #expect(result.error == "keystow: \(KeystowError.protected(try ItemName("acme/vault")).message)\n")
-      #expect(!result.error.contains("not-a-real-token-3"))
+      #expect(result.error.contains("keystow recover") && !result.error.contains("not-a-real-token-3"))
       #expect(input.prompts == 0 && input.reads == 0)
+    }
+    // A protected item that holds no sealed value: a backup is whole.
+    try sandbox { store, directory in
+      try setUpTier(of: store, keys: SoftwareMacKeys())
+      try store.open().add(
+        try ItemName("acme/vault"), value: try SecretValue(Array("not-a-real-token-3".utf8)),
+        document: ItemDocument(exposure: .protected))
+      let result = run(["backup", "--plaintext", directory.appendingPathComponent("backup.json").path], store: store)
+      try expectRefused(result, code: 7, in: directory)
+      #expect(result.error.hasPrefix("keystow: acme/vault: ") && !result.error.contains("not-a-real-token-3"))
     }
   }
 

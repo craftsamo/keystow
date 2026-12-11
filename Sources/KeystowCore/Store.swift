@@ -254,7 +254,7 @@ public final class Store {
   }
 
   /// An access whose decrypt entries let any program read the item, as `security add-generic-password -A` makes.
-  private func anyProgramAccess(label: String) throws -> SecAccess {
+  func anyProgramAccess(label: String) throws -> SecAccess {
     var access: SecAccess?
     var status = SecAccessCreate(label as CFString, nil, &access)
     guard status == errSecSuccess, let access else {
@@ -303,7 +303,7 @@ public final class Store {
   /// The open keychain, created first when the store does not exist yet: a random password that the keeper keeps and
   /// that is read back, and no automatic lock. A store that lost its file is not created again
   /// (``checkItsFileIsNotLost()``).
-  private func keychainCreatingIt() throws -> SecKeychain {
+  func keychainCreatingIt() throws -> SecKeychain {
     if let keychain = try keychain() { return keychain }
     try checkItsFileIsNotLost()
     let directory = URL(fileURLWithPath: path).deletingLastPathComponent()

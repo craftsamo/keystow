@@ -13,11 +13,13 @@ let package = Package(
   targets: [
     // The item model and the store, shared with the shims and free of the command-line parser.
     .target(name: "KeystowCore"),
-    // The commands, which take the store and the standard streams from their caller.
+    // The commands, which take the store and the standard streams from their caller. `run` starts a command as a
+    // launch does, with what the launch has for it.
     .target(
       name: "KeystowCLI",
       dependencies: [
         "KeystowCore",
+        "KeystowLaunch",
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
       ]
     ),

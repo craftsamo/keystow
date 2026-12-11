@@ -2,7 +2,9 @@ import ArgumentParser
 import KeystowCore
 
 /// `keystow backup FILE`, a reveal command: writes every item, with its value, to a new file, encrypted to a
-/// passphrase or as it is (decision 0005).
+/// passphrase or as it is (decision 0005). A protected item is written as the store keeps it, sealed, with the
+/// store's record of its keys, so a backup asks for no Touch ID and its passphrase opens no protected value
+/// (decision 0006).
 struct BackupCommand: ParsableCommand {
   static let configuration = CommandConfiguration(
     commandName: "backup",
@@ -29,14 +31,17 @@ struct BackupCommand: ParsableCommand {
     let listed = try store.items()
     guard !listed.isEmpty else { throw KeystowError.nothingToBackUp }
     for item in listed {
-      guard let document = item.document else { throw KeystowError.unreadable(item.name) }
-      guard document.exposure != .protected else { throw KeystowError.protected(item.name) }
+      guard item.document != nil else { throw KeystowError.unreadable(item.name) }
     }
+    // A sealed value goes with the record of the keys that it is sealed to. A store that holds protected items and
+    // no record would make a backup that restores nowhere, which shows before a passphrase is asked for.
+    let record = try store.protectionRecord()
+    try requireRecord(record, for: listed.compactMap(\.document))
 
     var passphrase: [UInt8]?
     if !plaintext { passphrase = try readPassphrase(confirming: true, context) }
 
-    var bytes = BackupDocument.encode(try reveal(listed, from: store))
+    var bytes = BackupDocument.encode(try reveal(listed, from: store, record: record), protection: record)
     if let passphrase { bytes = try seal(bytes, to: passphrase, path: path, context) }
     guard bytes.count <= BackupDocument.maximumFileSize else {
       throw KeystowError.ownFileFailed(path: path, reason: Self.tooLarge)
@@ -47,14 +52,27 @@ struct BackupCommand: ParsableCommand {
       "keystow: wrote \(count) \(count == 1 ? "item" : "items") to \(DisplayText.escaped(path))\n")
   }
 
-  /// Each of `listed` with the document and value of one read, so that the exposure checked is the one of the value
-  /// written. The dates are the listing's.
-  private func reveal(_ listed: [StoredItem], from store: Store) throws -> [(item: StoredItem, value: SecretValue)] {
+  /// Throws unless the store has a `record` of its keys, or none of `documents` is a protected item's.
+  private func requireRecord(_ record: ProtectionRecord?, for documents: [ItemDocument]) throws {
+    guard record != nil || !documents.contains(where: { $0.exposure == .protected }) else {
+      throw KeystowError.noKeysForThisMac
+    }
+  }
+
+  /// Each of `listed` with the document and the data of one read, so that the exposure written is the one of the
+  /// data written: a value, or for a protected item its sealed value, which must be one, since a backup is whole.
+  /// The dates are the listing's.
+  private func reveal(_ listed: [StoredItem], from store: Store, record: ProtectionRecord?) throws
+    -> [(item: StoredItem, value: SecretValue)]
+  {
     try listed.map { item in
-      let (document, value) = try store.reveal(item.name)
-      guard document.exposure != .protected else { throw KeystowError.protected(item.name) }
+      let (document, data) = try store.reveal(item.name)
+      if document.exposure == .protected {
+        try requireRecord(record, for: [document])
+        _ = try Protection.sealedValue(of: item.name, in: data)
+      }
       let revealed = StoredItem(name: item.name, document: document, created: item.created, modified: item.modified)
-      return (item: revealed, value: value)
+      return (item: revealed, value: data)
     }
   }
 

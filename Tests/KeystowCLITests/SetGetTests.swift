@@ -151,17 +151,12 @@ import Testing
     }
   }
 
-  @Test func neitherRevealsNorReplacesAProtectedItem() throws {
+  @Test func findsNoItemToGetUnderANameThatNoItemHas() throws {
     try withTestStore { store in
-      try store.open().add(
-        try ItemName("guarded"), value: try SecretValue(Array(token.utf8)), document: ItemDocument(exposure: .protected)
-      )
-      let get = run(["get", "guarded"], store: store)
-      #expect(get.code == 7)
+      #expect(run(["set", "a"], store: store, input: piped(token)).code == 0)
+      let get = run(["get", "missing"], store: store)
+      #expect(get.code == 4)
       #expect(get.output.isEmpty)
-      #expect(run(["set", "guarded", "--replace", "--exposure", "inject"], store: store, input: piped("x")).code == 7)
-      #expect(run(["get", "guarded"], store: store).code == 7)
-      #expect(run(["get", "missing"], store: store).code == 4)
     }
   }
 

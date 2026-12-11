@@ -25,8 +25,6 @@ public enum KeystowError: Error, Equatable, Sendable {
   case promptUnavailable(reason: String)
   /// A reveal command while `KEYSTOW_NO_REVEAL` is set.
   case refused(reason: String)
-  /// A `protected` item, which this version cannot read.
-  case protected(ItemName)
   /// The item does not exist.
   case notFound(ItemName)
   /// The folder holds no item.
@@ -71,20 +69,54 @@ public enum KeystowError: Error, Equatable, Sendable {
   case passphraseRefused(reason: String)
   /// The passphrase does not open the backup that `restore` was given.
   case notOpened(path: String)
+  /// The store's record of its keys is in a format this version cannot read.
+  case keysRecordUnreadable
+  /// The store's record of its keys did not read back as written.
+  case keysRecordNotVerified
+  /// A value is to be protected in a store that has no recovery key yet.
+  case noRecoveryKey
+  /// A protected value is to be opened in a store that has no record of keys.
+  case noKeysForThisMac
+  /// The store's keys are not this Mac's own to use: another Mac's, or changed.
+  case keysNotThisMacs
+  /// The item is sealed to other keys than the store's.
+  case sealedToOtherKeys(ItemName)
+  /// What a protected item holds is no sealed value, or was changed after it was sealed.
+  case sealedValueUnreadable(ItemName)
+  /// Touch ID cannot be asked for.
+  case touchIDUnavailable(TouchIDUnavailable)
+  /// A Touch ID dialog was not approved.
+  case notApproved(NotApproved)
+  /// The Mac's keys were approved and refuse to work, as after fingers were added or removed.
+  case keysRefused
+  /// A recovery key that cannot be shown or typed where the command runs.
+  case terminalNeeded(reason: String)
+  /// What was typed for a recovery key is none, or is not the key that was shown.
+  case recoveryKeyRefused(reason: String)
+  /// The store's record of its keys or its protected items changed while a command that replaces them ran.
+  case tierChanged
+  /// The recovery key that was typed does not open the item.
+  case notOpenedByRecoveryKey(ItemName)
+  /// A backup's protected items are sealed to another recovery key than the store's.
+  case otherRecoveryKey
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
     switch self {
     case .invalidName, .invalidFolder, .invalidFieldName, .invalidField, .invalidAssignment, .invalidUsage: 2
-    case .cancelled: 3
+    case .cancelled, .notApproved: 3
     case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant, .noFile, .nothingToBackUp: 4
     case .alreadyExists, .fileExists: 5
-    case .valueRefused, .linesLeftOut, .passphraseRefused: 6
-    case .storeUnavailable, .unreadable, .protected: 7
+    case .valueRefused, .linesLeftOut, .passphraseRefused, .recoveryKeyRefused: 6
+    case .storeUnavailable, .unreadable, .keysRecordUnreadable, .noRecoveryKey, .noKeysForThisMac, .keysNotThisMacs,
+      .sealedToOtherKeys, .sealedValueUnreadable, .touchIDUnavailable, .keysRefused, .otherRecoveryKey:
+      7
     case .refused: 8
     case .requiredMissing: 10
-    case .notOpened: 11
-    case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath: 1
+    case .notOpened, .notOpenedByRecoveryKey: 11
+    case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath,
+      .keysRecordNotVerified, .terminalNeeded, .tierChanged:
+      1
     }
   }
 
@@ -106,11 +138,9 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .cancelled:
       "cancelled"
     case .promptUnavailable(let reason):
-      "the value cannot be asked for: \(reason)"
+      "nothing can be asked for at the terminal: \(reason)"
     case .refused(let reason):
       reason
-    case .protected(let name):
-      "\(name): the item is protected, and this version of keystow cannot read protected items"
     case .notFound(let name):
       "\(name): no such item"
     case .emptyFolder(let folder):
@@ -157,6 +187,61 @@ public enum KeystowError: Error, Equatable, Sendable {
       "the passphrase \(reason)"
     case .notOpened(let path):
       "\(DisplayText.escaped(path)): the passphrase does not open this backup"
+    case .keysRecordUnreadable:
+      "the store's record of its keys is in a format this version of keystow cannot read"
+    case .keysRecordNotVerified:
+      "the store's record of its keys did not read back as written"
+    case .noRecoveryKey:
+      "the store has no recovery key yet, which a protected item needs: keystow rekey makes one"
+    case .noKeysForThisMac:
+      "the store has no keys for this Mac to open a protected item with: \(Self.recoverMakesKeys)"
+    case .keysNotThisMacs:
+      "the store's keys are another Mac's, or were changed: \(Self.recoverMakesKeys)"
+    case .sealedToOtherKeys(let name):
+      "\(name): the item is sealed to other keys than this Mac's: "
+        + "keystow recover opens it with the recovery key and seals it to this Mac's"
+    case .sealedValueUnreadable(let name):
+      "\(name): what the item holds is not a sealed value that this Mac's keys open"
+    case .touchIDUnavailable(let why):
+      "Touch ID cannot be asked for: \(Self.describe(why))"
+    case .notApproved(let why):
+      "not approved: \(Self.describe(why))"
+    case .keysRefused:
+      "this Mac's keys no longer work, as after fingers were added or removed: \(Self.recoverMakesKeys)"
+    case .terminalNeeded(let reason):
+      reason
+    case .recoveryKeyRefused(let reason):
+      "the recovery key \(reason)"
+    case .tierChanged:
+      "the store's keys or its protected items changed meanwhile, so nothing is changed"
+    case .notOpenedByRecoveryKey(let name):
+      "\(name): the recovery key does not open the item"
+    case .otherRecoveryKey:
+      "the backup holds protected items, and its recovery key is another than the store's: "
+        + "keystow rekey --existing gives the store the backup's key first"
+    }
+  }
+
+  /// The way on for a store whose keys this Mac cannot use.
+  private static let recoverMakesKeys = "keystow recover makes keys for this Mac, with the recovery key"
+
+  /// Why Touch ID cannot be asked for, in words.
+  private static func describe(_ why: TouchIDUnavailable) -> String {
+    switch why {
+    case .notInReach: "none is in reach"
+    case .noFinger: "no finger is enrolled"
+    case .lockedOut: "it is locked after tries that failed, until the Mac is unlocked with its password"
+    case .other(let code): "macOS gave the code \(code)"
+    }
+  }
+
+  /// Why a Touch ID dialog was not approved, in words.
+  private static func describe(_ why: NotApproved) -> String {
+    switch why {
+    case .cancelled: "the Touch ID dialog was cancelled"
+    case .unanswered: "the Touch ID dialog had no answer in \(TouchIDDialog.answerLimit) seconds"
+    case .takenAway: "macOS took the Touch ID dialog away, as it does behind a locked screen"
+    case .noMatch: "Touch ID met no finger that it knows"
     }
   }
 

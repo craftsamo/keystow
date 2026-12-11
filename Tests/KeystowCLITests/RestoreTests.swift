@@ -190,7 +190,7 @@ import Testing
     let cases: [(text: String, reason: String)] = [
       ("not-a-real-token-1", noBackup), ("", noBackup),
       (#"{"format":2,"items":[]}"#, "it is a backup in a format that this version cannot read"),
-      (document(entry("a", exposure: "protected")), "a is protected, and this version restores no protected item"),
+      (document(entry("a", exposure: "protected")), "a is protected, and has a value that is not sealed"),
       (document(entry("a", exposure: "reveal")), "the exposure of a is not one that this version knows"),
       (document(entry("a b")), "item 1 has no name that an item may have"),
       (document(entry("a"), entry("b", value: "")), "the value of b is not one that an item may hold"),
@@ -279,14 +279,148 @@ import Testing
       #expect(later.error == "keystow: \(KeystowError.unreadable(b).message)\n")
       #expect(try held(in: target).map(\.name) == ["b", "x"])
 
-      try target.open().remove(b)
-      try target.open().add(
-        b, value: try SecretValue(Array("not-a-real-token-2".utf8)), document: ItemDocument(exposure: .protected))
-      let locked = run(["restore", path, "--replace"], store: target)
-      #expect(locked.code == 7 && locked.error == "keystow: \(KeystowError.protected(b).message)\n")
-      #expect(try held(in: target).map(\.name) == ["b", "x"])
       expectNoSecret(in: later)
-      expectNoSecret(in: locked)
+    }
+  }
+
+  /// Writes the document of a backup of `source` to `directory`, as `backup --plaintext` writes one: every item as
+  /// the store keeps it, and the store's record of its keys. Returns its path.
+  private func backup(of source: TestStore, in directory: URL) throws -> String {
+    let store = try source.open()
+    let entries = try store.items().map { (item: $0, value: try store.reveal($0.name).value) }
+    return try write(BackupDocument.encode(entries, protection: try store.protectionRecord()), in: directory)
+  }
+
+  /// Sets the tier of `source` up with `keys`, stores a protected item and one that is not, and writes a backup of
+  /// the store to `directory`. Returns the backup's path and the store's recovery key.
+  private func protectedBackup(of source: TestStore, keys: SoftwareMacKeys, in directory: URL) throws
+    -> (path: String, recovery: RecoveryKey)
+  {
+    let recovery = try setUpTier(of: source, keys: keys)
+    let phrase = FakeInput(standardInput: Array("not-a-real-token-phrase".utf8))
+    let arguments = ["set", "keys/PHRASE", "type=mnemonic-phrase", "--exposure", "protected"]
+    #expect(run(arguments, store: source, input: phrase, keys: keys).code == 0)
+    set("acme/TOKEN", "not-a-real-token-1", in: source)
+    return (try backup(of: source, in: directory), recovery)
+  }
+
+  /// A terminal whose owner types `key`.
+  private func typing(_ key: RecoveryKey) -> FakeInput {
+    FakeInput(terminal: [.answer(line(key.text))])
+  }
+
+  @Test func restoresProtectedItemsAndTheRecordOfTheKeysOnTheMacThatMadeTheBackup() throws {
+    try sandbox { source, target, directory in
+      let keys = SoftwareMacKeys()
+      let backup = try protectedBackup(of: source, keys: keys, in: directory)
+      let result = run(["restore", backup.path], store: target, keys: keys)
+      #expect(result.code == 0 && result.output.isEmpty)
+      #expect(result.error == "keystow: restored 2 items from \(backup.path)\n")
+      #expect(keys.reasons.isEmpty)
+      expectNoSecret(in: result)
+      // The store took the backup's record, and holds the protected item as the backup does: sealed.
+      #expect(try target.open().protectionRecord() == (try source.open().protectionRecord()))
+      let name = try ItemName("keys/PHRASE")
+      #expect(try target.open().reveal(name) == (try source.open().reveal(name)))
+      // Touch ID alone reads it there.
+      #expect(run(["get", "keys/PHRASE"], store: target, keys: keys).output == "not-a-real-token-phrase")
+      #expect(run(["check"], store: target, keys: keys).code == 0)
+    }
+  }
+
+  @Test func restoresProtectedItemsFromABackupThatAPassphraseOpens() throws {
+    try sandbox { source, target, directory in
+      let keys = SoftwareMacKeys()
+      _ = try protectedBackup(of: source, keys: keys, in: directory)
+      let path = directory.appendingPathComponent("backup.age").path
+      #expect(run(["backup", path], store: source, input: standardInput(), keys: keys).code == 0)
+      #expect(run(["restore", path], store: target, input: standardInput(), keys: keys).code == 0)
+      #expect(keys.reasons.isEmpty)
+      #expect(run(["get", "keys/PHRASE"], store: target, keys: keys).output == "not-a-real-token-phrase")
+    }
+  }
+
+  @Test func namesRecoveryOnAMacWhoseKeysDoNotOpenWhatItRestored() throws {
+    try sandbox { source, target, directory in
+      let backup = try protectedBackup(of: source, keys: SoftwareMacKeys(), in: directory)
+      let here = SoftwareMacKeys(mac: 2)
+      let result = run(["restore", backup.path], store: target, keys: here)
+      #expect(result.code == 0 && result.output.isEmpty)
+      #expect(
+        result.error == """
+          keystow: restored 2 items from \(backup.path)
+          keystow: this Mac's keys do not open 1 protected item of the backup: \
+          keystow recover makes keys for this Mac, with the recovery key
+
+          """)
+      #expect(run(["get", "keys/PHRASE"], store: target, keys: here).code == 7)
+      #expect(run(["get", "acme/TOKEN"], store: target, keys: here).output == "not-a-real-token-1")
+      // The recovery key alone makes the item this Mac's to read.
+      #expect(run(["recover"], store: target, input: typing(backup.recovery), keys: here).code == 0)
+      #expect(run(["get", "keys/PHRASE"], store: target, keys: here).output == "not-a-real-token-phrase")
+      #expect(here.reasons == ["read the protected item keys/PHRASE"])
+    }
+  }
+
+  @Test func refusesProtectedItemsOfAnotherRecoveryKeyBeforeWritingAnything() throws {
+    try sandbox { source, target, directory in
+      let keys = SoftwareMacKeys()
+      let backup = try protectedBackup(of: source, keys: keys, in: directory)
+      // The store has a tier of its own, with a recovery key of its own.
+      try setUpTier(of: target, keys: keys)
+      set("x", "not-a-real-token-9", in: target)
+      let before = try held(in: target)
+      let record = try target.open().protectionRecord()
+
+      let result = run(["restore", backup.path], store: target, keys: keys)
+      #expect(result.code == 7 && result.output.isEmpty)
+      #expect(result.error.contains("keystow rekey --existing"))
+      #expect(try held(in: target) == before)
+      #expect(try target.open().protectionRecord() == record)
+      expectNoSecret(in: result)
+
+      // Given the backup's recovery key, the store takes the items and keeps its own keys, which do not open them.
+      #expect(run(["rekey", "--existing"], store: target, input: typing(backup.recovery), keys: keys).code == 0)
+      let own = try #require(try target.open().protectionRecord())
+      let again = run(["restore", backup.path], store: target, keys: keys)
+      #expect(again.code == 0 && again.error.contains("keystow recover"))
+      #expect(try target.open().protectionRecord() == own)
+      #expect(try held(in: target).map(\.name) == ["acme/TOKEN", "keys/PHRASE", "x"])
+    }
+  }
+
+  @Test func takesABackupWithNoProtectedItemWhateverItsRecoveryKey() throws {
+    try sandbox { source, target, directory in
+      let keys = SoftwareMacKeys()
+      try setUpTier(of: source, keys: keys)
+      set("a", "not-a-real-token-1", in: source)
+      let path = try backup(of: source, in: directory)
+      // A store with a record of its own keeps it.
+      try setUpTier(of: target, keys: keys)
+      let record = try target.open().protectionRecord()
+      #expect(run(["restore", path], store: target, keys: keys).code == 0)
+      #expect(try target.open().protectionRecord() == record)
+    }
+  }
+
+  @Test func replacesAProtectedItemWithTheBackupsAndOpensNothing() throws {
+    try sandbox { _, target, directory in
+      let keys = SoftwareMacKeys()
+      try setUpTier(of: target, keys: keys)
+      let phrase = FakeInput(standardInput: Array("not-a-real-token-1".utf8))
+      #expect(run(["set", "b", "--exposure", "protected"], store: target, input: phrase, keys: keys).code == 0)
+      let path = try write(Array(document(entry("a"), entry("b", value: "not-a-real-token-2")).utf8), in: directory)
+      let result = run(["restore", path, "--replace"], store: target, keys: keys)
+      #expect(result.code == 0 && result.error == "keystow: restored 2 items from \(path)\n")
+      #expect(keys.reasons.isEmpty)
+      let now = try held(in: target)
+      #expect(now.map(\.name) == ["a", "b"])
+      #expect(
+        now[1]
+          == Held(
+            name: "b", value: try SecretValue(Array("not-a-real-token-2".utf8)),
+            document: ItemDocument(exposure: .inject)))
+      expectNoSecret(in: result)
     }
   }
 

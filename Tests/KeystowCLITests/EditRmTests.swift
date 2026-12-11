@@ -40,21 +40,12 @@ import Testing
     try withTestStore { store in
       stored("a", in: store)
       #expect(run(["edit", "a"], store: store).code == 2)
-      #expect(run(["edit", "a", "--exposure", "protected"], store: store).code == 2)
+      #expect(run(["edit", "a", "--exposure", "everyone"], store: store).code == 2)
       #expect(run(["edit", "missing", "note=x"], store: store).code == 4)
+      #expect(run(["edit", "missing", "--exposure", "explicit"], store: store).code == 4)
       try store.addItemOfALaterFormat("later")
       #expect(run(["edit", "later", "note=x"], store: store).code == 7)
-    }
-  }
-
-  @Test func leavesAProtectedItemAlone() throws {
-    try withTestStore { store throws in
-      try store.open().add(
-        try ItemName("guarded"), value: try SecretValue(Array(token.utf8)), document: ItemDocument(exposure: .protected)
-      )
-      #expect(run(["edit", "guarded", "--exposure", "explicit"], store: store).code == 7)
-      #expect(run(["edit", "guarded", "note=x"], store: store).code == 7)
-      #expect(try document("guarded", in: store)?.exposure == .protected)
+      #expect(run(["edit", "later", "--exposure", "explicit"], store: store).code == 7)
     }
   }
 

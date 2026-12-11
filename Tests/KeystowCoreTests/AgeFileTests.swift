@@ -127,7 +127,7 @@ import Testing
     expectRefused(.notOnePassphrase, uppercase.bytes)
 
     var double = try seal()
-    double.lines.insert(double.lines[1], at: 3)
+    double.lines.insert(contentsOf: double.lines[1...2], at: 3)
     expectRefused(.notOnePassphrase, double.bytes)
   }
 
@@ -159,6 +159,8 @@ import Testing
       { $0.lines[3] = "---  " + $0.lines[3].dropFirst(4) },
       { $0.lines[3] = "-- " + $0.lines[3].dropFirst(4) },
       { $0.lines[3] = String($0.lines[3].dropLast()) },
+      // A second stanza with no body: a header is read whole before its stanzas are counted.
+      { $0.lines.insert($0.lines[1], at: 3) },
     ]
     for edit in edits {
       var sealed = try seal()
@@ -218,7 +220,7 @@ import Testing
     expectHeaderRefused(.notOnePassphrase, other.bytes)
 
     var double = try seal()
-    double.lines.insert(double.lines[1], at: 3)
+    double.lines.insert(contentsOf: double.lines[1...2], at: 3)
     expectHeaderRefused(.notOnePassphrase, double.bytes)
   }
 

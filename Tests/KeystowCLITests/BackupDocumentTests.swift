@@ -1,5 +1,6 @@
 import Foundation
 import KeystowCore
+import KeystowTestSupport
 import Testing
 
 @testable import KeystowCLI
@@ -11,6 +12,23 @@ import Testing
   private static let otherFormat = "it is a backup in a format that this version cannot read"
   private static let noName = "item 1 has no name that an item may have"
   private static let badField = "a field of a is not one that an item may have"
+  private static let badSealed = "a is protected, and what it holds is not a sealed value as this version writes one"
+  private static let badProtection = "its record of a store's keys is not one that this version can read"
+
+  /// A record of keys and a value sealed to it, made for a test: the keys are keys of software, and the recovery key
+  /// guards nothing.
+  private func sealedValue() throws -> (record: ProtectionRecord, sealed: SealedValue) {
+    let keys = SoftwareMacKeys()
+    let record = ProtectionRecord(keys: try keys.make(), recovery: try RecoveryKey().recipient)
+    let value = try SecretValue(Array("not a real phrase".utf8))
+    let sealed = try SealedValue.seal(value, to: try keys.publicKeys(of: record.keys), recovery: record.recovery)
+    return (record, sealed)
+  }
+
+  /// `text` as a JSON string, with its quotes.
+  private func json(_ text: String) throws -> String {
+    String(decoding: try JSONSerialization.data(withJSONObject: text, options: [.fragmentsAllowed]), as: UTF8.self)
+  }
 
   /// An item that is as it should be, with `parts` in place of the JSON of the same key that it gives. A part that is
   /// empty leaves its key out.
@@ -29,7 +47,7 @@ import Testing
   }
 
   private func decode(_ text: String) throws -> [BackupDocument.Item] {
-    try BackupDocument.decode(Array(text.utf8))
+    try BackupDocument.decode(Array(text.utf8)).items
   }
 
   private func expectRefused(_ text: String, _ reason: String) {
@@ -61,7 +79,34 @@ import Testing
       BackupDocument.Item(
         name: try ItemName($0.name), value: try SecretValue(Array($0.value.utf8)), document: $0.document)
     }
-    #expect(try BackupDocument.decode(BackupDocument.encode(entries)) == expected)
+    #expect(try BackupDocument.decode(BackupDocument.encode(entries)) == .init(items: expected, protection: nil))
+  }
+
+  @Test func givesBackAProtectedItemSealedAndTheRecordOfTheKeys() throws {
+    let (record, sealed) = try sealedValue()
+    let entries = [
+      (item: try stored("keys/PHRASE", ItemDocument(exposure: .protected)), value: sealed.itemData),
+      (item: try stored("acme/TOKEN", ItemDocument(exposure: .inject)), value: try SecretValue([0x78])),
+    ]
+    let written = BackupDocument.encode(entries, protection: record)
+    // The protected item has its sealed value where the other has its value, and the document has the record.
+    let document = try #require(try JSONSerialization.jsonObject(with: Data(written)) as? [String: Any])
+    let items = try #require(document["items"] as? [[String: Any]])
+    #expect(items[0]["sealed"] as? String == sealed.text && items[0]["value"] == nil)
+    #expect(items[1]["value"] as? String == "x" && items[1]["sealed"] == nil)
+    #expect((document["protection"] as? [String: Any])?["recovery"] as? String == record.recovery.text)
+
+    let read = try BackupDocument.decode(written)
+    #expect(read.protection == record)
+    #expect(read.items.map(\.value) == [sealed.itemData, try SecretValue([0x78])])
+    #expect(read.items.map(\.document.exposure) == [.protected, .inject])
+  }
+
+  @Test func takesTheRecordOfTheKeysBesideItemsOfWhichNoneIsProtected() throws {
+    let record = try sealedValue().record
+    let entries = [(item: try stored("a", ItemDocument(exposure: .inject)), value: try SecretValue([0x78]))]
+    #expect(try BackupDocument.decode(BackupDocument.encode(entries, protection: record)).protection == record)
+    #expect(try BackupDocument.decode(BackupDocument.encode(entries)).protection == nil)
   }
 
   @Test func givesNoItemForADocumentWithNone() throws {
@@ -157,9 +202,49 @@ import Testing
     )
   }
 
-  @Test func refusesAProtectedItem() {
+  /// A document with the one protected item `a`, whose `sealed` is `sealed` written out, and with `protection`.
+  private func protectedDocument(sealed: String, protection: String) -> String {
+    let entry = item(["value": "", "exposure": #""protected""#, "sealed": sealed])
+    return #"{"format":1,"items":[\#(entry)],"protection":\#(protection)}"#
+  }
+
+  @Test(arguments: ["", "3", "null", #""""#, #""not a sealed value""#, #"["x"]"#])
+  func refusesAProtectedItemThatHoldsNoSealedValueAsThisVersionWritesOne(sealed: String) throws {
+    let record = String(decoding: try sealedValue().record.encoded(), as: UTF8.self)
+    expectRefused(protectedDocument(sealed: sealed, protection: record), Self.badSealed)
+  }
+
+  @Test func refusesASealedValueThatWasCutShort() throws {
+    let (record, sealed) = try sealedValue()
+    let cut = try json(String(sealed.text.prefix(sealed.text.count / 2)))
     expectRefused(
-      document(item(["exposure": #""protected""#])), "a is protected, and this version restores no protected item")
+      protectedDocument(sealed: cut, protection: String(decoding: record.encoded(), as: UTF8.self)), Self.badSealed)
+  }
+
+  @Test func refusesAProtectedItemWithAValueAndAnItemWithASealedValueThatIsNotProtected() throws {
+    let (record, sealed) = try sealedValue()
+    let protection = String(decoding: record.encoded(), as: UTF8.self)
+    let both = item(["exposure": #""protected""#, "sealed": try json(sealed.text)])
+    expectRefused(
+      #"{"format":1,"items":[\#(both)],"protection":\#(protection)}"#,
+      "a is protected, and has a value that is not sealed")
+    expectRefused(document(item(["exposure": #""protected""#])), "a is protected, and has a value that is not sealed")
+    expectRefused(
+      document(item(["sealed": try json(sealed.text)])), "a has a sealed value, and is not protected")
+  }
+
+  @Test func refusesProtectedItemsWithoutTheRecordOfTheKeysThatTheyAreSealedTo() throws {
+    let sealed = try json(try sealedValue().sealed.text)
+    expectRefused(
+      document(item(["value": "", "exposure": #""protected""#, "sealed": sealed])),
+      "it holds protected items, and no record of the keys that they are sealed to")
+  }
+
+  @Test(arguments: [
+    "null", "3", #""text""#, "[]", "{}", #"{"v":2}"#, #"{"v":1,"curve":"","lattice":"","recovery":""}"#,
+  ])
+  func refusesARecordOfTheKeysThatThisVersionCannotRead(protection: String) {
+    expectRefused(#"{"format":1,"items":[\#(item())],"protection":\#(protection)}"#, Self.badProtection)
   }
 
   @Test(arguments: ["", "3", "null", "true", #""""#, #""reveal""#, #""Inject""#, #""inject ""#, #"["inject"]"#])

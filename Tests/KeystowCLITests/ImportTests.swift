@@ -127,7 +127,46 @@ import Testing
     }
   }
 
-  @Test func refusesToReplaceAProtectedItemBeforeWritingAnything() throws {
+  @Test func sealsTheNewValueOfAProtectedItemAndAsksForNothing() throws {
+    try sandbox { store, directory in
+      let keys = SoftwareMacKeys()
+      try setUpTier(of: store, keys: keys)
+      set("f/B", ["type=token", "--exposure", "protected"], in: store)
+      set("f/C", in: store)
+      let path = try dotenv("A=abc123\nB=not-a-real-secret\nC=abc123\n", in: directory)
+      let result = run(["import", path, "f", "--replace"], store: store, keys: keys)
+      #expect(result.code == 0 && result.output.isEmpty)
+      #expect(result.error == "keystow: stored 3 items in f/\n")
+      #expect(keys.reasons.isEmpty)
+      // The protected item keeps its document, and what it holds is the new value, sealed.
+      let (document, data) = try store.open().reveal(try ItemName("f/B"))
+      #expect(document.exposure == .protected && document.type == .token)
+      let held = String(decoding: data.data, as: UTF8.self)
+      #expect(held.hasPrefix("-----BEGIN AGE ENCRYPTED FILE-----") && !held.contains("not-a-real-secret"))
+      #expect(run(["get", "f/B"], store: store, keys: keys).output == "not-a-real-secret")
+      #expect(keys.reasons == ["read the protected item f/B"])
+      // The others are stored as they are.
+      #expect(value("f/A", in: store).output == "abc123")
+      #expect(value("f/C", in: store).output == "abc123")
+    }
+  }
+
+  @Test func refusesToReplaceAProtectedValueThatTheStoreCannotSealBeforeWritingAnything() throws {
+    try sandbox { store, directory in
+      try setUpTier(of: store, keys: SoftwareMacKeys())
+      set("f/B", ["--exposure", "protected"], in: store)
+      let before = try store.open().value(of: try ItemName("f/B"))
+      let path = try dotenv("A=abc123\nB=abc123\n", in: directory)
+      // The store's keys are another Mac's here.
+      let elsewhere = run(["import", path, "f", "--replace"], store: store, keys: SoftwareMacKeys(mac: 2))
+      #expect(elsewhere.code == 7 && elsewhere.output.isEmpty)
+      #expect(elsewhere.error.contains("keystow recover"))
+      #expect(try store.open().items().map(\.name.rawValue) == ["f/B"])
+      #expect(try store.open().value(of: try ItemName("f/B")) == before)
+    }
+  }
+
+  @Test func refusesToReplaceAProtectedValueInAStoreWithNoKeysBeforeWritingAnything() throws {
     try sandbox { store, directory in
       try store.open().add(
         try ItemName("f/B"), value: try SecretValue(Array("not-a-real-token".utf8)),
@@ -135,7 +174,20 @@ import Testing
       let path = try dotenv("A=abc123\nB=abc123\n", in: directory)
       let result = run(["import", path, "f", "--replace"], store: store)
       #expect(result.code == 7 && result.output.isEmpty)
+      #expect(result.error.contains("keystow rekey"))
       #expect(try store.open().items().map(\.name.rawValue) == ["f/B"])
+    }
+  }
+
+  @Test func addsItemsBesideAProtectedOneThatItDoesNotName() throws {
+    try sandbox { store, directory in
+      try setUpTier(of: store, keys: SoftwareMacKeys())
+      set("f/B", ["--exposure", "protected"], in: store)
+      let path = try dotenv("A=abc123\n", in: directory)
+      // Nothing is sealed, so keys that are another Mac's stop nothing.
+      let result = run(["import", path, "f", "--replace"], store: store, keys: SoftwareMacKeys(mac: 2))
+      #expect(result.code == 0)
+      #expect(value("f/A", in: store).output == "abc123")
     }
   }
 

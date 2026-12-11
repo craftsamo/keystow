@@ -109,4 +109,28 @@ import Testing
   @Test func aFinalSlashOfTheWorkingDirectoryIsNotDoubled() {
     #expect(ExecutableSearch.absolute("bin:.:/abs", from: "/work/") == "/work/bin:/work:/abs")
   }
+
+  @Test func aCommandWithoutASlashIsSearchedForInThePathFromTheWorkingDirectory() throws {
+    try withTemporaryDirectory { base in
+      let tool = try makeTool(base, in: "one")
+      #expect(ExecutableSearch.file(for: "tool", inPath: base.path + "/one", from: "/nonexistent") == tool)
+      // A relative entry of the path is taken from the working directory.
+      #expect(ExecutableSearch.file(for: "tool", inPath: "one", from: base.path) == tool)
+      #expect(ExecutableSearch.file(for: "tool", inPath: "two", from: base.path) == nil)
+      #expect(ExecutableSearch.file(for: "", inPath: base.path + "/one", from: base.path) == nil)
+    }
+  }
+
+  @Test func aCommandWithASlashIsTheFileAtThatPathWhateverThePath() throws {
+    try withTemporaryDirectory { base in
+      let tool = try makeTool(base, in: "one")
+      let plain = try makeTool(base, in: "two", mode: 0o644)
+      #expect(ExecutableSearch.file(for: tool, inPath: "", from: "/nonexistent") == tool)
+      #expect(ExecutableSearch.file(for: "one/tool", inPath: "", from: base.path) == tool)
+      #expect(ExecutableSearch.file(for: "./one/tool", inPath: "", from: base.path + "/") == base.path + "/./one/tool")
+      // Whether such a file can be run shows when it is started.
+      #expect(ExecutableSearch.file(for: plain, inPath: "", from: "/nonexistent") == plain)
+      #expect(ExecutableSearch.file(for: "one/missing", inPath: base.path + "/one", from: base.path) == nil)
+    }
+  }
 }

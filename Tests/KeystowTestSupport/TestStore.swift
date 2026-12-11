@@ -64,6 +64,27 @@ public final class TestStore {
     guard status == errSecSuccess else { throw KeychainStatusError(status: status) }
   }
 
+  /// Puts `bytes` where the store keeps the record of its keys, as another version of keystow or another program
+  /// would write it. The store must have been written to, so that its file exists and is unlocked.
+  public func writeKeysRecord(_ bytes: [UInt8]) throws {
+    var keychain: SecKeychain?
+    var status = SecKeychainOpen(path, &keychain)
+    if status == errSecSuccess, let keychain {
+      let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Store.protectionService,
+        kSecAttrAccount as String: Store.protectionAccount, kSecMatchSearchList as String: [keychain],
+      ]
+      SecItemDelete(query as CFDictionary)
+      let attributes: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Store.protectionService,
+        kSecAttrAccount as String: Store.protectionAccount, kSecValueData as String: Data(bytes),
+        kSecUseKeychain as String: keychain,
+      ]
+      status = SecItemAdd(attributes as CFDictionary, nil)
+    }
+    guard status == errSecSuccess else { throw KeychainStatusError(status: status) }
+  }
+
   /// Deletes the store, its directory and the keychain that kept its password.
   public func delete() {
     var keychain: SecKeychain?

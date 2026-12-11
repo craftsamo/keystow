@@ -2,7 +2,7 @@ import ArgumentParser
 import KeystowCore
 
 /// `keystow set NAME [KEY=TEXT...]`, a write command: stores a new item, or replaces one with `--replace`
-/// (decision 0003).
+/// (decision 0003). A protected item's value is stored sealed, which asks for no Touch ID (decision 0006).
 struct SetCommand: ParsableCommand {
   static let configuration = CommandConfiguration(
     commandName: "set",
@@ -17,7 +17,7 @@ struct SetCommand: ParsableCommand {
   @Option(name: .customLong("ref"), help: "A field that refers to another item, as KEY=NAME.")
   var references: [String] = []
 
-  @Option(help: "Who may reach the value: inject or explicit.")
+  @Option(help: "Who may reach the value: inject, explicit or protected.")
   var exposure: String?
 
   @Flag(help: "Replace an existing item's value, or create the item when it is missing.")
@@ -34,18 +34,20 @@ struct SetCommand: ParsableCommand {
       let item = try store.item(name)
       guard replace else { throw KeystowError.alreadyExists(name) }
       guard let document = item.document else { throw KeystowError.unreadable(name) }
-      // A protected item is left alone until Touch ID exists, so its exposure cannot be lowered by replacing it.
-      guard document.exposure != .protected else { throw KeystowError.protected(name) }
       existing = document
     } catch KeystowError.notFound {
       existing = nil
     }
+    let document = changes.applied(to: existing ?? ItemDocument(exposure: .default(for: changes.type)))
+    // Whether the store can seal is found before the value is asked for, too. A value that replaces a protected one
+    // is sealed like any other, and nothing of the old one is opened.
+    let sealer = document.exposure == .protected ? try context.protection(of: store).sealer() : nil
     let value = try readValue(for: name, context)
+    let data = try sealer?.seal(value).itemData ?? value
     if let existing {
-      try store.update(name, value: value, document: changes.isEmpty ? nil : changes.applied(to: existing))
+      try store.update(name, value: data, document: document == existing ? nil : document)
     } else {
-      let document = ItemDocument(exposure: changes.exposure ?? .default(for: changes.type))
-      try store.add(name, value: value, document: changes.applied(to: document))
+      try store.add(name, value: data, document: document)
     }
     try store.warnAboutMissingReferences(changes.writtenReferences, of: name, to: context.streams)
   }

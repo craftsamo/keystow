@@ -38,6 +38,54 @@ import Testing
   @Test func cancelsWhenControlDComesFirst() throws {
     #expect(try prompt(typing: [[0x04]]).answer == .cancelled)
   }
+
+  /// The sequences that take a terminal to its alternate screen and back, as the prompt writes them.
+  static let toTheAlternateScreen = "\u{1B}[?1049h\u{1B}[2J\u{1B}[H"
+  static let backToTheMainScreen = "\u{1B}[2J\u{1B}[?1049l"
+
+  @Test func showsATextOnTheAlternateScreenAndTakesTheScreenAway() throws {
+    let result = try prompt(typing: [Array("\n".utf8)], showing: "not-a-real-key, shown once\n")
+    #expect(result.answer == .line([]))
+    let enters = try #require(result.shown.range(of: Self.toTheAlternateScreen))
+    let text = try #require(result.shown.range(of: "not-a-real-key, shown once"))
+    let prompt = try #require(result.shown.range(of: "Value: "))
+    let leaves = try #require(result.shown.range(of: Self.backToTheMainScreen))
+    // The text and the prompt lie between the two, and nothing follows the screen's end.
+    #expect(enters.upperBound <= text.lowerBound && text.upperBound <= prompt.lowerBound)
+    #expect(prompt.upperBound <= leaves.lowerBound)
+    #expect(result.shown.hasSuffix(Self.backToTheMainScreen))
+    #expect(result.echoesAfterwards)
+  }
+
+  @Test func takesTheAlternateScreenAwayWhenThePromptIsCancelled() throws {
+    let result = try prompt(typing: [[0x04]], showing: "not-a-real-key\n")
+    #expect(result.answer == .cancelled)
+    #expect(result.shown.hasSuffix(Self.backToTheMainScreen))
+    #expect(result.echoesAfterwards)
+  }
+
+  @Test func leavesTheMainScreenAloneWithNoTextToShow() throws {
+    let result = try prompt(typing: [Array("not-a-real-token\n".utf8)])
+    #expect(!result.shown.contains("\u{1B}"))
+  }
+
+  @Test func showsNoTextWhereItWouldWriteToWhatIsNoTerminal() throws {
+    var primary: Int32 = -1
+    var secondary: Int32 = -1
+    guard openpty(&primary, &secondary, nil, nil, nil) == 0 else { throw NoPseudoTerminal() }
+    var ends: [Int32] = [-1, -1]
+    #expect(pipe(&ends) == 0)
+    defer { for descriptor in [primary, secondary, ends[0], ends[1]] { close(descriptor) } }
+    // The terminal is there to read, and what the prompt would write to is a pipe, as standard error may be.
+    #expect(throws: KeystowError.self) {
+      try TerminalPrompt.ask("Value: ", showing: "not-a-real-key\n", reading: secondary, writing: ends[1])
+    }
+    var waiting = pollfd(fd: ends[0], events: Int16(POLLIN), revents: 0)
+    #expect(poll(&waiting, 1, 0) == 0)
+    var settings = termios()
+    tcgetattr(secondary, &settings)
+    #expect(settings.c_lflag & tcflag_t(ECHO) != 0)
+  }
 }
 
 /// What a prompt on a pseudo-terminal answered, what the terminal showed, how many bytes were left unread, and whether
@@ -60,8 +108,9 @@ private final class AnswerBox: Sendable {
   let done = DispatchSemaphore(value: 0)
 }
 
-/// Shows a prompt on a new pseudo-terminal, types `chunks` once the prompt is up, and waits for its answer.
-private func prompt(typing chunks: [[UInt8]]) throws -> Prompted {
+/// Shows a prompt on a new pseudo-terminal, with `text` on the alternate screen when there is one, types `chunks`
+/// once the prompt is up, and waits for its answer.
+private func prompt(typing chunks: [[UInt8]], showing text: String? = nil) throws -> Prompted {
   var primary: Int32 = -1
   var secondary: Int32 = -1
   guard openpty(&primary, &secondary, nil, nil, nil) == 0 else { throw NoPseudoTerminal() }
@@ -74,7 +123,7 @@ private func prompt(typing chunks: [[UInt8]]) throws -> Prompted {
   // On a thread of its own, which starts at once: a block on a global dispatch queue is given no thread while the
   // other tests keep every core busy, and the prompt would show only once they are done.
   Thread.detachNewThread {
-    let answer = Result { try TerminalPrompt.ask("Value: ", reading: terminal, writing: terminal) }
+    let answer = Result { try TerminalPrompt.ask("Value: ", showing: text, reading: terminal, writing: terminal) }
     box.answer.withLock { $0 = answer }
     box.done.signal()
   }

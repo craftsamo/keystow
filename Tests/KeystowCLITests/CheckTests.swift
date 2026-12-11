@@ -65,6 +65,68 @@ import Testing
     }
   }
 
+  @Test func reportsEachProtectedItemThatThisMacsKeysDoNotOpenAndAsksForNothing() throws {
+    try withTestStore { store throws in
+      let keys = SoftwareMacKeys()
+      try setUpTier(of: store, keys: keys)
+      let phrase = FakeInput(standardInput: Array("not a real phrase".utf8))
+      #expect(
+        run(["set", "keys/PHRASE", "--exposure", "protected"], store: store, input: phrase, keys: keys).code == 0)
+      stored("acme/TOKEN", in: store)
+      // Sealed to the keys that the store names, which are this Mac's own: nothing to report.
+      #expect(run(["check"], store: store, keys: keys).output == "store: \(store.path) (unlocked)\nno problems found\n")
+
+      // The keys of another Mac.
+      let elsewhere = run(["check"], store: store, keys: SoftwareMacKeys(mac: 2))
+      #expect(elsewhere.code == 9)
+      #expect(
+        elsewhere.output == """
+          store: \(store.path) (unlocked)
+          problem: keys/PHRASE: this Mac's keys do not open it: the store's keys are another Mac's, or were changed
+
+          """)
+      let json = run(["check", "--json"], store: store, keys: SoftwareMacKeys(mac: 2))
+      #expect(json.code == 9)
+      let problems = try #require(try document(json.output)["problems"] as? [[String: String]])
+      #expect(problems == [["kind": "unopenable", "item": "keys/PHRASE"]])
+
+      // Other keys than the ones that the store names now.
+      let record = try #require(try store.open().protectionRecord())
+      try store.open().setProtectionRecord(ProtectionRecord(keys: try keys.make(), recovery: record.recovery))
+      let other = run(["check"], store: store, keys: keys)
+      #expect(other.code == 9)
+      #expect(other.output.contains("problem: keys/PHRASE: this Mac's keys do not open it: it is sealed to other keys"))
+
+      // A record of the keys that this version cannot read.
+      try store.writeKeysRecord(Array(#"{"v":2}"#.utf8))
+      let later = run(["check"], store: store, keys: keys)
+      #expect(
+        later.code == 9 && later.output.contains("keys/PHRASE: this Mac's keys do not open it: the store's record"))
+
+      #expect(keys.reasons.isEmpty)
+    }
+  }
+
+  @Test func reportsAProtectedItemWithNoKeysOnRecordAndOneThatHoldsNoSealedValue() throws {
+    try withTestStore { store throws in
+      let keys = SoftwareMacKeys()
+      let value = try SecretValue(Array("not a real phrase".utf8))
+      let sealed = try SealedValue.seal(
+        value, to: try keys.publicKeys(of: try keys.make()), recovery: try RecoveryKey().recipient)
+      try store.open().add(try ItemName("a"), value: sealed.itemData, document: ItemDocument(exposure: .protected))
+      try store.open().add(try ItemName("b"), value: value, document: ItemDocument(exposure: .protected))
+      let check = run(["check"], store: store, keys: keys)
+      #expect(check.code == 9)
+      #expect(
+        check.output.split(separator: "\n").map(String.init) == [
+          "store: \(store.path) (unlocked)",
+          "problem: a: this Mac's keys do not open it: the store has no record of keys",
+          "problem: b: this Mac's keys do not open it: what it holds is no sealed value",
+        ])
+      #expect(!check.output.contains("not a real phrase") && keys.reasons.isEmpty)
+    }
+  }
+
   @Test func reportsAStoreThatDoesNotUnlock() throws {
     try withTestStore { store throws in
       stored("a", in: store)

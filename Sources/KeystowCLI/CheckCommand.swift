@@ -3,10 +3,11 @@ import Foundation
 import KeystowCore
 
 /// `keystow check`, a read command: reports the store's path and state, and every problem it finds (decision 0003).
+/// It opens no protected value, and asks for no Touch ID.
 struct CheckCommand: ParsableCommand {
   static let configuration = CommandConfiguration(
     commandName: "check",
-    abstract: "Report references to missing items, expired items, and items this version cannot read.")
+    abstract: "Report references to missing items, expired items, and items that cannot be read or opened.")
 
   /// The exit code when `check` finds a problem.
   static let problemsExitCode: Int32 = 9
@@ -20,6 +21,7 @@ struct CheckCommand: ParsableCommand {
     case missingReference(item: ItemName, field: FieldKey, target: ItemName)
     case expired(item: ItemName, expires: String)
     case unreadable(item: ItemName)
+    case unopenable(item: ItemName, why: Protection.Unopenable)
 
     var object: [String: Any] {
       switch self {
@@ -28,6 +30,7 @@ struct CheckCommand: ParsableCommand {
         ["kind": "missing-reference", "item": item.rawValue, "field": field.rawValue, "target": target.rawValue]
       case .expired(let item, let expires): ["kind": "expired", "item": item.rawValue, "expires": expires]
       case .unreadable(let item): ["kind": "unreadable", "item": item.rawValue]
+      case .unopenable(let item, _): ["kind": "unopenable", "item": item.rawValue]
       }
     }
 
@@ -38,6 +41,18 @@ struct CheckCommand: ParsableCommand {
         "problem: \(item): field \(field) refers to \(target), which does not exist"
       case .expired(let item, let expires): "problem: \(item): expired on \(expires)"
       case .unreadable(let item): "problem: \(item): this version of keystow cannot read it"
+      case .unopenable(let item, let why): "problem: \(item): this Mac's keys do not open it: \(Self.describe(why))"
+      }
+    }
+
+    /// Why this Mac's keys do not open a protected item, in words.
+    private static func describe(_ why: Protection.Unopenable) -> String {
+      switch why {
+      case .noRecord: "the store has no record of keys"
+      case .recordUnreadable: "the store's record of its keys is in a format this version of keystow cannot read"
+      case .keysNotThisMacs: "the store's keys are another Mac's, or were changed"
+      case .sealedToOtherKeys: "it is sealed to other keys than the store's"
+      case .notSealed: "what it holds is no sealed value"
       }
     }
   }
@@ -52,7 +67,8 @@ struct CheckCommand: ParsableCommand {
       if store.exists {
         let items = try store.items()
         state = "unlocked"
-        problems = Self.problems(in: items, today: Self.today())
+        let unopenable = try context.protection(of: store).unopenable(among: items)
+        problems = Self.problems(in: items, unopenable: unopenable, today: Self.today())
       } else {
         try store.checkItsFileIsNotLost()
       }
@@ -77,8 +93,11 @@ struct CheckCommand: ParsableCommand {
   }
 
   /// The problems of `items`, in the order of their names: an item this version cannot read, a reference to a
-  /// missing item, and an item whose `expires` date is before `today`.
-  static func problems(in items: [StoredItem], today: String) -> [Problem] {
+  /// missing item, an item whose `expires` date is before `today`, and a protected item among `unopenable`, which
+  /// this Mac's keys do not open.
+  static func problems(
+    in items: [StoredItem], unopenable: [ItemName: Protection.Unopenable] = [:], today: String
+  ) -> [Problem] {
     let names = Set(items.map(\.name))
     return items.flatMap { item -> [Problem] in
       guard let document = item.document else { return [.unreadable(item: item.name)] }
@@ -88,6 +107,7 @@ struct CheckCommand: ParsableCommand {
       if case .text(let expires)? = document.fields[FieldKey(.expires)], expires < today {
         found.append(.expired(item: item.name, expires: expires))
       }
+      if let why = unopenable[item.name] { found.append(.unopenable(item: item.name, why: why)) }
       return found
     }
   }
