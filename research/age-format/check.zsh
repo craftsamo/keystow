@@ -13,8 +13,9 @@ dir=$(mktemp -d "${TMPDIR:-/tmp}/keystow-age.XXXXXX")
 trap 'rm -rf $dir' EXIT
 cd $dir
 
-swiftc -O $root/Sources/KeystowCore/Scrypt.swift $root/Sources/KeystowCore/AgeFile.swift $here/implementation.swift \
-  -o $build/implementation
+core=$root/Sources/KeystowCore
+swiftc -O $core/Scrypt.swift $core/AgeFormat.swift $core/AgeHeader.swift $core/AgePayload.swift $core/AgeFile.swift \
+  $here/implementation.swift -o $build/implementation
 
 # keystow's code writes and `age` opens, then `age` writes and keystow's code opens, at sizes around the 64 KiB of a
 # chunk.

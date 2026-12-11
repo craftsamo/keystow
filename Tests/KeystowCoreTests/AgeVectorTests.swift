@@ -5,7 +5,7 @@ import Testing
 @testable import KeystowCore
 
 /// `AgeFile` against the test vectors of the age format that `Vectors/age` holds (C2SP/CCTV): the 25 for the `scrypt`
-/// recipient, which `open` is given whole, and the 28 for the payload, which `openPayload` is given after the header.
+/// recipient, which `open` is given whole, and the 28 for the payload, which `AgePayload` is given after the header.
 @Suite struct AgeVectorTests {
   /// How many vectors the directory holds, so that a path that finds fewer fails the suite.
   static let vectorCount = 53
@@ -108,11 +108,11 @@ import Testing
     for vector in vectors {
       let payload = try afterHeader(vector.file)
       if vector.expectsSuccess {
-        let opened = try AgeFile.openPayload(payload, fileKey: vector.fileKey)
+        let opened = try AgePayload.open(payload, fileKey: vector.fileKey)
         #expect(hash(opened) == vector.payloadHash, "\(vector.name)")
       } else {
-        #expect(throws: AgeFile.Failure.damaged, "\(vector.name)") {
-          try AgeFile.openPayload(payload, fileKey: vector.fileKey)
+        #expect(throws: AgePayload.Damaged(), "\(vector.name)") {
+          try AgePayload.open(payload, fileKey: vector.fileKey)
         }
       }
     }
