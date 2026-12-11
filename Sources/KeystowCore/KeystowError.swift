@@ -91,6 +91,10 @@ public enum KeystowError: Error, Equatable, Sendable {
   case notApproved(NotApproved)
   /// The Mac's keys were approved and refuse to work, as after fingers were added or removed.
   case keysRefused
+  /// A recovery key that cannot be shown or typed where the command runs.
+  case terminalNeeded(reason: String)
+  /// What was typed for a recovery key is none, or is not the key that was shown.
+  case recoveryKeyRefused(reason: String)
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
@@ -99,7 +103,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .cancelled, .notApproved: 3
     case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant, .noFile, .nothingToBackUp: 4
     case .alreadyExists, .fileExists: 5
-    case .valueRefused, .linesLeftOut, .passphraseRefused: 6
+    case .valueRefused, .linesLeftOut, .passphraseRefused, .recoveryKeyRefused: 6
     case .storeUnavailable, .unreadable, .protected, .keysRecordUnreadable, .noRecoveryKey, .noKeysForThisMac,
       .keysNotThisMacs, .sealedToOtherKeys, .sealedValueUnreadable, .touchIDUnavailable, .keysRefused:
       7
@@ -107,7 +111,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .requiredMissing: 10
     case .notOpened: 11
     case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath,
-      .keysRecordNotVerified:
+      .keysRecordNotVerified, .terminalNeeded:
       1
     }
   }
@@ -202,6 +206,10 @@ public enum KeystowError: Error, Equatable, Sendable {
       "not approved: \(Self.describe(why))"
     case .keysRefused:
       "this Mac's keys no longer work, as after fingers were added or removed: \(Self.recoverMakesKeys)"
+    case .terminalNeeded(let reason):
+      reason
+    case .recoveryKeyRefused(let reason):
+      "the recovery key \(reason)"
     }
   }
 

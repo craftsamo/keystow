@@ -22,6 +22,7 @@ final class FakeInput: InputSource {
     var prompts = 0
     var reads = 0
     var shown: [String] = []
+    var messages: [String] = []
   }
 
   let isTerminal: Bool
@@ -54,6 +55,8 @@ final class FakeInput: InputSource {
   var prompts: Int { state.withLock { $0.prompts } }
   /// The text of each screen that was shown and taken away, in order.
   var shown: [String] { state.withLock { $0.shown } }
+  /// The message of each prompt, in order, the ones under a screen among them.
+  var messages: [String] { state.withLock { $0.messages } }
 
   /// The recovery key on the screen that was shown last, or `nil` when no screen held one.
   var keyShown: String? {
@@ -71,6 +74,7 @@ final class FakeInput: InputSource {
   func prompt(_ message: String) throws -> PromptAnswer {
     let answer: Answer? = state.withLock { state in
       state.prompts += 1
+      state.messages.append(message)
       return state.answers.isEmpty ? nil : state.answers.removeFirst()
     }
     switch answer {
@@ -118,14 +122,31 @@ struct Run {
 /// withholds.
 func run(
   _ arguments: [String], store testStore: TestStore? = nil, keeper otherKeeper: SecurityToolPasswordKeeper? = nil,
-  input: FakeInput = FakeInput(), environment: [String: String] = [:], outputIsTerminal: Bool = false,
+  input: any InputSource = FakeInput(), environment: [String: String] = [:], outputIsTerminal: Bool = false,
   openings: StoreOpenings = StoreOpenings(), opened: OpenedURLs = OpenedURLs(),
   workingDirectory: String = "/nonexistent", keys: SoftwareMacKeys = SoftwareMacKeys()
 ) -> Run {
   let streams = CapturedStreams()
+  let context = testContext(
+    streams: streams, store: testStore, keeper: otherKeeper, input: input, environment: environment,
+    outputIsTerminal: outputIsTerminal, openings: openings, opened: opened, workingDirectory: workingDirectory,
+    keys: keys)
+  let code = CLI.run(arguments, context: context)
+  return Run(code: code, output: streams.output, error: streams.error)
+}
+
+/// The context that ``run(_:store:keeper:input:environment:outputIsTerminal:openings:opened:workingDirectory:keys:)``
+/// gives a command, for a test of what a command is made of. It writes to `streams`.
+func testContext(
+  streams: CapturedStreams = CapturedStreams(), store testStore: TestStore? = nil,
+  keeper otherKeeper: SecurityToolPasswordKeeper? = nil, input: any InputSource = FakeInput(),
+  environment: [String: String] = [:], outputIsTerminal: Bool = false, openings: StoreOpenings = StoreOpenings(),
+  opened: OpenedURLs = OpenedURLs(), workingDirectory: String = "/nonexistent",
+  keys: SoftwareMacKeys = SoftwareMacKeys()
+) -> Context {
   let path = testStore?.path
   let keeper = otherKeeper ?? testStore?.keeper
-  let context = Context(
+  return Context(
     streams: streams, environment: environment, input: input, outputIsTerminal: outputIsTerminal,
     workingDirectory: workingDirectory,
     directories: Directories(environment: ["HOME": "/nonexistent/home"], accountHome: { "/nonexistent/home" }),
@@ -136,8 +157,6 @@ func run(
       return try Store(path: path, keeper: keeper)
     },
     openURL: { opened.record($0) }, macKeys: { keys }, backupWorkFactor: 4)
-  let code = CLI.run(arguments, context: context)
-  return Run(code: code, output: streams.output, error: streams.error)
 }
 
 /// Gives `testStore` a record of keys, as `keystow rekey` leaves one: a pair of `keys`, and a recovery key that is
