@@ -70,6 +70,12 @@ A maintainer labels the pull request. The label decides how far the next version
 
 [Decision 0007](docs/decisions/0007-license-and-distribution.md) says what a version promises, and when 1.0.0 comes.
 
+## Releases
+
+The merged pull requests collect in a draft of the next release, whose version follows from their labels. A maintainer publishes it from the Actions tab, with the workflow "Publish release". The workflow sets the draft's version in `package.json` and in `Sources/KeystowCore/version.json`, which the build makes a constant of the executable, and publishes the draft on that commit. So the tag of a release names a commit that carries the release's version, and `keystow --version` prints it for whoever builds that tag.
+
+A draft that is published on the Releases page is tagged before its version is set, so do not publish one there.
+
 ## License
 
 keystow is under the [Apache License, Version 2.0](LICENSE). What you contribute is taken under the same license, as its section 5 says.

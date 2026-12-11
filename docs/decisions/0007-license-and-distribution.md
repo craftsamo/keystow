@@ -1,6 +1,6 @@
 # License, distribution and versioning
 
-Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14). The toolchains that CI builds with were added on 2026-12-11 in [#19](https://github.com/craftsamo/keystow/issues/19).
+Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14). The toolchains that CI builds with and how a release sets the version were added on 2026-12-11 in [#19](https://github.com/craftsamo/keystow/issues/19).
 
 ## Decision
 
@@ -57,12 +57,14 @@ The tap, its formula, the release workflow and the README are for [#19](https://
   | `feature`                      | minor       | minor         |
   | any other                      | patch       | patch         |
 
-- **The first release is 0.1.0**, published when the repository becomes public (#19).
+- **The first release is 0.1.0**, published when the repository becomes public (#19). The pull requests merged before it carry the labels of their kinds, of which `feature` makes its draft 0.1.0.
 - **What is stored stays readable.** From 0.1.0 on, a later version reads whatever an earlier one stored: a store and its items, a backup, and a sealed value. A format that changes gets a new number or a new name, and the code that reads the old one stays.
 - **What the earlier records call a contract holds from the first release**, as they say: an exit code keeps its meaning, JSON format 1 only gains keys ([decision 0003](0003-commands.md)), and so do a backup's document ([decision 0005](0005-import-and-backups.md)) and the keys of the configuration and of declarations ([decision 0004](0004-injection.md)).
 - **Until 1.0.0 the rest of the command line may change** in a minor version: a command's name, its options and arguments, what it prints for a person to read, and a default. A pull request that does so carries the `breaking` label, and the release notes list it under Breaking Changes.
 - **1.0.0 comes** once three months have passed since the last release that held a breaking change, or since 0.1.0 when none did, and no such change is planned. From then on a breaking change raises the major version.
 - **`keystow --version`** prints the version of the release that the executable was built from.
+- **Where the version is kept.** It is the `version` of `Sources/KeystowCore/version.json`, a file of one key. SwiftPM makes a constant of the file's bytes with its `.embedInCode` rule, so the executable holds the version and needs no file beside it. `package.json` has the same version for the release tooling, and a test holds the two together.
+- **How a release sets it.** A release is published from the Actions tab. The tooling sets the draft's version in both files with one commit and publishes the draft on that commit, so the source of a tag carries the tag's version. A draft that is published on the Releases page is tagged before its version is set, and is not how keystow is released.
 
 ## Context
 
@@ -131,6 +133,13 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - The release tooling raises the major version for a `breaking` label whatever the version is, so 0.3.0 would become 1.0.0 by a label. A category of the release notes can name an increment of its own, so until 1.0.0 `.github/release-notes.json` has that label raise the minor version.
 - Three months without a breaking change is a rule that a calendar can check, and by then the commands have been used. The pull request that declares 1.0.0 puts `breaking` back among the labels that raise the major version and carries the label itself, so that the tooling makes the release that follows 1.0.0.
 
+## Why the version is a file that the build embeds
+
+- **The release tooling sets a version in JSON and YAML files, and in no other.** It does so in the commit that it then tags, and a constant of a Swift source is out of its reach.
+- **SwiftPM turns a file into a constant.** Its `.embedInCode` rule, there since Swift 5.9, generates an array of the file's bytes for the module ([release notes](https://github.com/swiftlang/swift-package-manager/blob/main/Sources/PackageManagerDocs/Documentation.docc/ReleaseNotes/5.9.md)). So a JSON file among the sources is both what the tooling can set and what the executable is compiled with, and nothing is read from a file when keystow runs.
+- **A tag's source says which release it is.** Whoever builds a tag, Homebrew or a person with a clone, gets an executable that prints the tag's version, and a release takes no step by hand.
+- **A launch pays nothing.** The constant is read when the command-line interface is set up, which a launch of a wrapped command never does ([decision 0004](0004-injection.md)).
+
 ## Alternatives turned down
 
 - **MIT**: the license of most tools around keystow, and a tenth of the text. It says nothing of patents.
@@ -143,6 +152,8 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - **homebrew-core**: closed to keystow until its repository has the stars and the age. Its formulae get bottles from Homebrew's own CI, so the day it opens is a day to decide the channel again.
 - **A Developer ID signature and notarization**: for binaries that are handed out, which keystow has none of.
 - **The hardened runtime, with or without its entitlement**: as above.
+- **A formula that writes the version into the source before it builds**: the source of a tag would say `0.0.0`, and so would every build that is not Homebrew's.
+- **A pull request for each release that changes a constant**: a step by hand, and a tag with another release's version when it is forgotten.
 - **1.0.0 as the first release**: it would freeze commands that nobody has used.
 - **No promise at all before 1.0.0**: a tool that keeps secrets would then be free to stop reading them.
 
@@ -152,7 +163,9 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - A Mac on macOS 15 cannot install keystow.
 - Every upgrade is a build, of about 18 seconds on the Mac of the measurements, and needs the developer tools.
 - The formula builds with whichever developer tools a Mac has, from the Command Line Tools 26.0 on, whose Swift is 6.2 ([xcode.rb](https://github.com/Homebrew/brew/blob/7.0.20/Library/Homebrew/os/mac/xcode.rb#L330-L343), [Xcode support](https://developer.apple.com/support/xcode/)). CI builds with that Swift, with 6.3 and with 6.4, and the measurements of these records ran on 6.4. Swift 6.2 built keystow as it was when CI first ran with it, and every test passed.
-- #19 names the tap, and writes the formula and the README's list of what a Mac needs. It decides how a release sets the version that `keystow --version` prints, a constant of a Swift source that the release tooling does not reach. And it sees to it that the first draft is 0.1.0: no pull request merged so far has a label.
+- #19 names the tap, and writes the formula and the README's list of what a Mac needs.
+- A release is published from the Actions tab and nowhere else, and `CONTRIBUTING.md` says so.
+- Every pull request is labelled before it merges, since the labels make the version and sort the notes of a release. The 28 that were merged without one got theirs in #19: 18 `feature`, 7 `documentation` and 3 `maintenance`.
 - A pull request that makes a caller change something carries the `breaking` label, and `CONTRIBUTING.md` says what each label does to the version.
 - Fixes go into the latest release alone, as `SECURITY.md` says.
 - Decision 0002 names a Developer ID signature as one way on, should keychains outside `~/Library/Keychains` come to record partitions. Such a signature is only on a binary that its holder built, so that day would reopen this record's channel.
