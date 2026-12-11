@@ -64,7 +64,7 @@ public struct SealedValue: Equatable, Sendable {
 
   /// The value, opened with one operation of each of the Mac's private keys. Throws a ``Failure``, and whatever a
   /// key throws when it is not allowed to work, as a key of the Secure Enclave does without an approval.
-  func open<Curve: HPKEDiffieHellmanPrivateKey, Lattice: KEMPrivateKey>(curve: Curve, lattice: Lattice) throws
+  public func open<Curve: HPKEDiffieHellmanPrivateKey, Lattice: KEMPrivateKey>(curve: Curve, lattice: Lattice) throws
     -> SecretValue
   {
     guard let fileKey = try MacStanza.unwrap(macStanza, curve: curve, lattice: lattice) else {

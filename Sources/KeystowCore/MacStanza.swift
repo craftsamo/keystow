@@ -8,7 +8,7 @@ public struct MacPublicKeys: Equatable, Sendable {
   let curve: P256.KeyAgreement.PublicKey
   let lattice: MLKEM768.PublicKey
 
-  init(curve: P256.KeyAgreement.PublicKey, lattice: MLKEM768.PublicKey) {
+  public init(curve: P256.KeyAgreement.PublicKey, lattice: MLKEM768.PublicKey) {
     self.curve = curve
     self.lattice = lattice
   }
