@@ -36,7 +36,7 @@ keystow reads and writes the Keychain through Security. Its Touch ID tier uses C
 
 - Every launch of a wrapped command loads the frameworks the command-line interface needs, which costs 0.1 to 0.25 ms.
 - Only the name `keystow` runs the command-line interface; any other name runs the shim.
-- A program started under a name other than its link's, as `exec -a` does, is not recognized as a wrapped command. Any shim reached through a link shares this limit ([BusyBox bug 15481](https://bugs.busybox.net/show_bug.cgi?id=15481)).
+- A program started under a name other than its link's, as `exec -a` does, is not recognized as a wrapped command. Any shim reached through a link shares this limit ([BusyBox bug 15481](https://web.archive.org/web/20250417080902/https://bugs.busybox.net/show_bug.cgi?id=15481), in the Internet Archive's copy, since BusyBox has closed that bug tracker).
 - The shim's code stays a separate part of the source, so it can become an executable of its own if a later measurement calls for one.
 - Items have one program to trust. Whether that trust survives an upgrade is for [#10](https://github.com/craftsamo/keystow/issues/10) to find out.
 
