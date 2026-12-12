@@ -1,0 +1,32 @@
+name: Update the tap
+
+on:
+  # By hand: for a release whose formula did not reach the tap, or as a
+  # rehearsal, which does all of it for the commit it runs on and leaves the
+  # tap as it is.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of a release that exists, such as v0.1.0; empty for a rehearsal
+        type: string
+        default: ""
+      rehearsal:
+        description: Rehearse with the source of this commit, and change nothing in the tap
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  # What a release calls, called as a release calls it, with the key passed by
+  # name. So a rehearsal shows that the key reaches the job too, and not only
+  # that the tap would take the commit.
+  tap:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/tap.yml
+    with:
+      tag: ${{ inputs.tag }}
+      rehearsal: ${{ inputs.rehearsal }}
+    secrets:
+      HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}

@@ -1,33 +1,28 @@
-name: Update the tap
+name: Formula to the tap
 
 on:
-  # After a release, from the workflow that published it.
+  # From the workflow that published a release, and from "Update the tap",
+  # which a person starts. Both call this one alike, so what a rehearsal shows
+  # holds for a release.
   workflow_call:
-    inputs:
-      tag:
-        description: The tag of the release, such as v0.1.0
-        type: string
-        required: true
-  # By hand: for a release whose formula did not reach the tap, or as a
-  # rehearsal, which does all of it for the commit it runs on and leaves the
-  # tap as it is.
-  workflow_dispatch:
     inputs:
       tag:
         description: The tag of a release that exists, such as v0.1.0; empty for a rehearsal
         type: string
         default: ""
       rehearsal:
-        description: Rehearse with the source of this commit, and change nothing in the tap
+        description: Rehearse with the source of the commit that the run is on, and change nothing in the tap
         type: boolean
         default: false
+    secrets:
+      # The environment of the job holds this key, and a caller passes it by
+      # this name all the same: an environment's secret that is not passed
+      # reaches a called job empty, and no error says so.
+      HOMEBREW_TAP_DEPLOY_KEY:
+        description: The private half of the tap's deploy key
+        required: true
 
 permissions: {}
-
-# One formula goes to the tap at a time.
-concurrency:
-  group: tap
-  cancel-in-progress: false
 
 jobs:
   # The formula of a release is written for the source of its tag, and
@@ -39,6 +34,10 @@ jobs:
     name: Formula
     runs-on: macos-26
     timeout-minutes: 30
+    # One formula goes to the tap at a time.
+    concurrency:
+      group: tap
+      cancel-in-progress: false
     # The environment holds the tap's deploy key, and only main may use it.
     environment: tap
     permissions:
