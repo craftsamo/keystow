@@ -38,3 +38,7 @@ jobs:
     uses: ./.github/workflows/tap.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
+    # The environment of the called job holds the key, and the job gets it only
+    # when it is passed by name.
+    secrets:
+      HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
