@@ -1,7 +1,8 @@
 // Makes and looks into the throwaway stores of keystow.zsh, the guided check of keystow itself, for decision 0006,
 // and tells it whether the screen is locked.
 //
-// It works only in a throwaway directory that keystow.zsh creates, and refuses any other path. A Keychain call that
+// It works only in a throwaway directory that keystow.zsh creates, or the check of the README's walkthrough
+// (research/walkthrough), which has it make one empty store, and refuses any other path. A Keychain call that
 // would ask the user fails instead of showing a dialog. No value is ever printed: what it prints of an item is the
 // sealed value of a protected one, which is what any process reads of it, or one word about it.
 //
@@ -36,12 +37,17 @@ func fail(_ message: String) -> Never {
   exit(1)
 }
 
-/// `path`, unchanged, when it is absolute and lies in a `keystow-guided.*` directory that keystow.zsh made.
+/// What the name of a throwaway directory begins with: that of keystow.zsh, and that of the check of the README's
+/// walkthrough, which makes its store with this helper too.
+let throwawayPrefixes = ["keystow-guided.", "keystow-walkthrough."]
+
+/// `path`, unchanged, when it is absolute and lies in a throwaway directory that one of the two checks made.
 func throwaway(_ path: String) -> String {
   let parts = path.split(separator: "/")
-  guard path.hasPrefix("/"), !parts.contains(".."), parts.contains(where: { $0.hasPrefix("keystow-guided.") }),
-    !path.contains("/Library/Keychains"), !path.contains("login.keychain")
-  else { fail("refusing \(path), which keystow.zsh did not create") }
+  let inThrowaway = parts.contains { part in throwawayPrefixes.contains { part.hasPrefix($0) } }
+  guard path.hasPrefix("/"), !parts.contains(".."), inThrowaway, !path.contains("/Library/Keychains"),
+    !path.contains("login.keychain")
+  else { fail("refusing \(path), which no check of keystow created") }
   return path
 }
 

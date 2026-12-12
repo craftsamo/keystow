@@ -1,6 +1,6 @@
 # License, distribution and versioning
 
-Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14).
+Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14). The toolchains that CI builds with, how a release sets the version, the tap's name, how its formula is written and checked and how a release brings it to the tap were added on 2026-12-11 in [#19](https://github.com/craftsamo/keystow/issues/19).
 
 ## Decision
 
@@ -22,11 +22,12 @@ The tap, its formula, the release workflow and the README are for [#19](https://
 ### The Macs
 
 - **macOS 26 or later.** `Package.swift` says so, with the tools version 6.2, the Swift of the first developer tools for macOS 26. The formula says so with `depends_on macos: :tahoe`.
+- **Every Swift from 6.2 on.** The formula builds with whichever developer tools a Mac has, so CI builds keystow and runs its tests with three: the Swift 6.2 of Xcode 26.0, the oldest that a Mac with macOS 26 can have, and the default Xcode of GitHub's image for macOS 26 and of its image for Xcode 27, whose Swift is 6.3 and 6.4.
 - **Apple silicon** is what keystow is tested on. An Intel Mac with macOS 26 is not ruled out, and nothing is promised there.
 
 ### The channel
 
-- **The tap** is a repository of its own, `homebrew-<tap>`, which #19 names.
+- **The tap** is `craftsamo/homebrew-tap`, a repository of its own, which may come to hold other formulae.
 - **The formula** takes the source of a release from its tag and follows Homebrew's recipe for a Swift package:
 
   | In the formula                                        | What it does                                                                   |
@@ -37,8 +38,12 @@ The tap, its formula, the release workflow and the README are for [#19](https://
   | `deny_network_access!`                                | keeps the build itself off the network                                         |
   | `swift build --product keystow` with `std_swift_args` | builds the one executable in the release configuration, which goes into `bin`  |
 
+- **The formula is written from this repository.** Its template is `homebrew/keystow.rb`, with a mark for the URL of a source archive and one for the archive's SHA-256, so a change to how keystow is built is reviewed with the source that it builds. The formula's test holds the version that the installed keystow prints to the formula's.
+- **CI installs through it.** For the source of each commit that could change what is installed, a job writes the formula and has Homebrew install keystow through it by its full name, on a runner that never had keystow, with Homebrew's style check, the formula's test and Homebrew's audit. It then runs the README's walkthrough against what was installed, in the runner's own home, where keystow makes its store as it does for whoever follows the README.
+- **A release brings its formula to the tap.** Once a release is published, a job of the same workflow writes the formula for the tag, with the URL of the tag's source archive and its SHA-256, and has Homebrew install keystow through it from the tap on a runner, with the checks above and the README's walkthrough. Only then is the formula pushed to the tap, so the tap never holds one that did not install. A release whose tag does not carry its version is refused.
+- **The push is made with a deploy key of the tap**, which may write to the tap and to nothing else. Its private half is a secret of an environment of this repository that only `main` may use.
 - **Before keystow installs**, a Mac needs macOS 26 or later, Homebrew, and the Command Line Tools for Xcode or Xcode itself. The formula depends on no other formula, so nothing else is installed with keystow.
-- **Installing** is `brew install <user>/<tap>/keystow`. The full name adds the tap and trusts that one formula.
+- **Installing** is `brew install craftsamo/tap/keystow`. The full name adds the tap and trusts that one formula.
 - **An upgrade** is another build, from the source of the new tag.
 
 ### The signature
@@ -56,12 +61,14 @@ The tap, its formula, the release workflow and the README are for [#19](https://
   | `feature`                      | minor       | minor         |
   | any other                      | patch       | patch         |
 
-- **The first release is 0.1.0**, published when the repository becomes public (#19).
+- **The first release is 0.1.0**, published when the repository becomes public (#19). The pull requests merged before it carry the labels of their kinds, of which `feature` makes its draft 0.1.0.
 - **What is stored stays readable.** From 0.1.0 on, a later version reads whatever an earlier one stored: a store and its items, a backup, and a sealed value. A format that changes gets a new number or a new name, and the code that reads the old one stays.
 - **What the earlier records call a contract holds from the first release**, as they say: an exit code keeps its meaning, JSON format 1 only gains keys ([decision 0003](0003-commands.md)), and so do a backup's document ([decision 0005](0005-import-and-backups.md)) and the keys of the configuration and of declarations ([decision 0004](0004-injection.md)).
 - **Until 1.0.0 the rest of the command line may change** in a minor version: a command's name, its options and arguments, what it prints for a person to read, and a default. A pull request that does so carries the `breaking` label, and the release notes list it under Breaking Changes.
 - **1.0.0 comes** once three months have passed since the last release that held a breaking change, or since 0.1.0 when none did, and no such change is planned. From then on a breaking change raises the major version.
 - **`keystow --version`** prints the version of the release that the executable was built from.
+- **Where the version is kept.** It is the `version` of `Sources/KeystowCore/version.json`, a file of one key. SwiftPM makes a constant of the file's bytes with its `.embedInCode` rule, so the executable holds the version and needs no file beside it. `package.json` has the same version for the release tooling, and a test holds the two together.
+- **How a release sets it.** A release is published from the Actions tab. The tooling sets the draft's version in both files with one commit and publishes the draft on that commit, so the source of a tag carries the tag's version. A draft that is published on the Releases page is tagged before its version is set, and is not how keystow is released.
 
 ## Context
 
@@ -104,6 +111,14 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - **The full name trusts the least.** Since Homebrew 6.0.0 a tap that is not Homebrew's own needs explicit trust: "Trusting a tap means accepting that its code may run with your user's privileges whenever Homebrew loads it." An install by the full name "trusts only the formula being installed", and after a bare `brew tap` an install by the short name fails until `brew trust` is run ([Tap Trust](https://docs.brew.sh/Tap-Trust), [How to Create and Maintain a Tap](https://docs.brew.sh/How-to-Create-and-Maintain-a-Tap)).
 - **An upgrade's new code hash costs nothing.** Decision 0002 laid the store out so that a keystow built again reads every item, and the keys of decision 0006 work for another build.
 
+## Why a release pushes its formula, and with a key
+
+- **A release takes one step.** Whoever publishes it has nothing to do in a second repository, and the formula of a release cannot be forgotten.
+- **The key adds no trust of a new kind.** The release workflow already holds a key that may push to `main` here, past its protection. Whoever could misuse that workflow to change the tap could change the source that the tap's formula builds.
+- **The key reaches little.** It is a deploy key, which is good for the tap alone, and an environment that only `main` may use holds it, so a workflow on another branch does not get it.
+- **Nothing is pushed that did not install.** The tap has no checks of its own, as the tap that this follows has none: [anomalyco/homebrew-tap](https://github.com/anomalyco/homebrew-tap/tree/ff1d89b5ef828ac8ed6b1be733a8b66922879bff) gets its formulae from the release workflows of the tools that it holds, with a deploy key ([publish-homebrew.sh](https://github.com/anomalyco/opencode/blob/5f8ee0f5074f99a8b5d5cafb94126f879a274b50/.github/release/publish-homebrew.sh)). Here the job that pushes installs first.
+- **The formula is written here**, so the recipe changes in the same pull request as the source that needs the change, and CI tries it before any release does.
+
 ## Why the linker's signature
 
 - **Nothing reads keystow's signature.** Every item of the store lets any program decrypt it (decision 0002), and the keys of the Secure Enclave work for any process that holds what restores them (decision 0006). A signature would give keystow no right that another program lacks.
@@ -130,6 +145,13 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - The release tooling raises the major version for a `breaking` label whatever the version is, so 0.3.0 would become 1.0.0 by a label. A category of the release notes can name an increment of its own, so until 1.0.0 `.github/release-notes.json` has that label raise the minor version.
 - Three months without a breaking change is a rule that a calendar can check, and by then the commands have been used. The pull request that declares 1.0.0 puts `breaking` back among the labels that raise the major version and carries the label itself, so that the tooling makes the release that follows 1.0.0.
 
+## Why the version is a file that the build embeds
+
+- **The release tooling sets a version in JSON and YAML files, and in no other.** It does so in the commit that it then tags, and a constant of a Swift source is out of its reach.
+- **SwiftPM turns a file into a constant.** Its `.embedInCode` rule, there since Swift 5.9, generates an array of the file's bytes for the module ([release notes](https://github.com/swiftlang/swift-package-manager/blob/main/Sources/PackageManagerDocs/Documentation.docc/ReleaseNotes/5.9.md)). So a JSON file among the sources is both what the tooling can set and what the executable is compiled with, and nothing is read from a file when keystow runs.
+- **A tag's source says which release it is.** Whoever builds a tag, Homebrew or a person with a clone, gets an executable that prints the tag's version, and a release takes no step by hand.
+- **A launch pays nothing.** The constant is read when the command-line interface is set up, which a launch of a wrapped command never does ([decision 0004](0004-injection.md)).
+
 ## Alternatives turned down
 
 - **MIT**: the license of most tools around keystow, and a tenth of the text. It says nothing of patents.
@@ -142,6 +164,10 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - **homebrew-core**: closed to keystow until its repository has the stars and the age. Its formulae get bottles from Homebrew's own CI, so the day it opens is a day to decide the channel again.
 - **A Developer ID signature and notarization**: for binaries that are handed out, which keystow has none of.
 - **The hardened runtime, with or without its entitlement**: as above.
+- **A pull request in the tap for each release**: no key in this repository, and an approval and a merge every time.
+- **A workflow of the tap that looks for a new release once a day**, which `brew tap-new` writes: no key either, and a pull request whose checks a person has to start, since a workflow opened it ([Triggering a workflow](https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/triggering-a-workflow)).
+- **A formula that writes the version into the source before it builds**: the source of a tag would say `0.0.0`, and so would every build that is not Homebrew's.
+- **A pull request for each release that changes a constant**: a step by hand, and a tag with another release's version when it is forgotten.
 - **1.0.0 as the first release**: it would freeze commands that nobody has used.
 - **No promise at all before 1.0.0**: a tool that keeps secrets would then be free to stop reading them.
 
@@ -150,8 +176,10 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - `Package.swift` names macOS 26 and the tools version 6.2. Decision 0006 no longer has the tier differ from the rest of keystow, and its exit code 7 no longer covers an earlier macOS, on which keystow is not installed at all.
 - A Mac on macOS 15 cannot install keystow.
 - Every upgrade is a build, of about 18 seconds on the Mac of the measurements, and needs the developer tools.
-- The formula builds with whichever developer tools a Mac has, from the Command Line Tools 26.0 on, whose Swift is 6.2 ([xcode.rb](https://github.com/Homebrew/brew/blob/7.0.20/Library/Homebrew/os/mac/xcode.rb#L330-L343), [Xcode support](https://developer.apple.com/support/xcode/)). CI builds with one Xcode, whose Swift is 6.3, and the measurements of these records ran on 6.4. No build was run with Swift 6.2: which toolchains CI builds with is for #19.
-- #19 names the tap, and writes the formula and the README's list of what a Mac needs. It decides how a release sets the version that `keystow --version` prints, a constant of a Swift source that the release tooling does not reach. And it sees to it that the first draft is 0.1.0: no pull request merged so far has a label.
+- The formula builds with whichever developer tools a Mac has, from the Command Line Tools 26.0 on, whose Swift is 6.2 ([xcode.rb](https://github.com/Homebrew/brew/blob/7.0.20/Library/Homebrew/os/mac/xcode.rb#L330-L343), [Xcode support](https://developer.apple.com/support/xcode/)). CI builds with that Swift, with 6.3 and with 6.4, and the measurements of these records ran on 6.4. Swift 6.2 built keystow as it was when CI first ran with it, and every test passed.
+- The README has what a Mac needs and the one line that installs keystow, and its walkthrough is held to the keystow that the formula installs.
+- A release is published from the Actions tab and nowhere else, and `CONTRIBUTING.md` says so.
+- Every pull request is labelled before it merges, since the labels make the version and sort the notes of a release. The 28 that were merged without one got theirs in #19: 18 `feature`, 7 `documentation` and 3 `maintenance`.
 - A pull request that makes a caller change something carries the `breaking` label, and `CONTRIBUTING.md` says what each label does to the version.
 - Fixes go into the latest release alone, as `SECURITY.md` says.
 - Decision 0002 names a Developer ID signature as one way on, should keychains outside `~/Library/Keychains` come to record partitions. Such a signature is only on a binary that its holder built, so that day would reopen this record's channel.
@@ -162,6 +190,7 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 [`research/distribution`](../../research/distribution) holds the programs and `run.zsh`, which runs both measurements. They touch no keychain and raise no dialog. Run on 2026-12-11 on an Apple M4 Max with macOS 27.2.1, Swift 6.4.2 and the SDK of macOS 27.2.
 
 - **A build from source**, as the formula has it: `swift package resolve`, then `swift build --configuration release --product keystow`, with caches of their own that started empty. Over four runs, fetching the dependency took 4.7 to 5.0 s and the build 12.9 to 13.7 s.
-- **What it built**: an executable of 2,828,760 bytes, for macOS 26.0 or later, that links 20 libraries, all of them the system's, and carries `flags=0x20002(adhoc,linker-signed)`. It was not run.
+- **What it built**: an executable of 2,828,760 bytes, for macOS 26.0 or later, that links 20 libraries, all of them the system's, and carries `flags=0x20002(adhoc,linker-signed)`. It was not run. With the Touch ID tier and the embedded version in it, measured again on the same day, the executable has 3,200,616 bytes and links 21 libraries, with the same signature, after 4.9 s of fetching and 12.8 s of building.
+- **An install through the formula**, in CI on runners of GitHub's with macOS 26.7.2 and 26.7.3, Homebrew 7.0.17 and 7.0.19, and Xcode 26.6. Homebrew trusted the one formula that the full name named, fetched the dependency, built keystow under the formula's `deny_network_access!` and installed it, in 31 to 40 s over five runs. The formula passed Homebrew's style check and its audit, and the installed keystow printed the formula's version. Each of the 23 commands of the README's walkthrough then did what the README shows, with a store that keystow made in the runner's own home.
 - **The hardened runtime.** Three small C programs stand for a launcher that starts a command in its own place, as a shim does, for that command, and for a library that `DYLD_INSERT_LIBRARIES` asks dyld to load. The launcher was signed ad hoc in three ways, and the table [above](#why-the-linkers-signature) has what came out. A variable of another name reached the started command every time. With the entitlement, the inserted library still stayed out of the launcher and ran in the command it started, since the variable now reached it.
 - **Not measured**: whether a debugger attaches to a process under the hardened runtime. On a Mac that is not set up for development, the attempt raises a dialog that asks for an administrator's password.

@@ -31,6 +31,10 @@ swift format lint --strict --recursive Sources Tests Package.swift
 swift test
 ```
 
+`research/walkthrough/run.zsh` runs the walkthrough of the README as it is written, in a throwaway directory, and holds what each command prints to what the README shows. Run it after a change to what a command prints there, or to the walkthrough itself. CI also installs keystow through its [formula](homebrew) on a runner, and runs the walkthrough against what was installed.
+
+CI builds keystow and runs the tests with Swift 6.2, 6.3 and 6.4, since Homebrew builds it with whichever developer tools a Mac has. Code that needs a later Swift than 6.2 does not pass. The formatting check runs with Swift 6.3 alone, since the versions of swift-format do not format alike.
+
 `pnpm run format` and `swift format --in-place --recursive Sources Tests Package.swift` fix what the formatting checks report. The tests create throwaway keychains in the temporary directory and delete them, and never read or write a keychain of yours. Some of them start the built `keystow`, always with an environment of its own that lies in a throwaway directory, so it reads no configuration, store or keychain of yours either.
 
 ## Commits
@@ -67,6 +71,14 @@ A maintainer labels the pull request. The label decides how far the next version
 | `skip-changelog` | left out of the release notes |
 
 [Decision 0007](docs/decisions/0007-license-and-distribution.md) says what a version promises, and when 1.0.0 comes.
+
+## Releases
+
+The merged pull requests collect in a draft of the next release, whose version follows from their labels. A maintainer publishes it from the Actions tab, with the workflow "Publish release". The workflow sets the draft's version in `package.json` and in `Sources/KeystowCore/version.json`, which the build makes a constant of the executable, and publishes the draft on that commit. So the tag of a release names a commit that carries the release's version, and `keystow --version` prints it for whoever builds that tag.
+
+Once the release is published, the workflow writes the formula for its tag, has Homebrew install keystow through it on a runner, runs the walkthrough of the README against what was installed, and only then pushes the formula to the tap, with a deploy key of the tap. When that job fails, the release is out and the tap still has the formula of the release before: the workflow "Update the tap", started by hand with the release's tag, does the job again. Started as a rehearsal, it does all of it for the commit it runs on and leaves the tap as it is, which shows before a release that the formula would reach the tap.
+
+A draft that is published on the Releases page is tagged before its version is set, and nothing takes it to the tap, so do not publish one there.
 
 ## License
 
