@@ -1,6 +1,6 @@
 # License, distribution and versioning
 
-Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14). The toolchains that CI builds with, how a release sets the version, the tap's name, how its formula is written and checked and how a release brings it to the tap were added on 2026-12-11 in [#19](https://github.com/craftsamo/keystow/issues/19).
+Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14). The toolchains that CI builds with, how a release sets the version, the tap's name, how its formula is written and checked and how a release brings it to the tap were added on 2026-12-11 and 2026-12-12 in [#19](https://github.com/craftsamo/keystow/issues/19).
 
 ## Decision
 
@@ -42,6 +42,7 @@ The tap, its formula, the release workflow and the README are for [#19](https://
 - **CI installs through it.** For the source of each commit that could change what is installed, a job writes the formula and has Homebrew install keystow through it by its full name, on a runner that never had keystow, with Homebrew's style check, the formula's test and Homebrew's audit. It then runs the README's walkthrough against what was installed, in the runner's own home, where keystow makes its store as it does for whoever follows the README.
 - **A release brings its formula to the tap.** Once a release is published, a job of the same workflow writes the formula for the tag, with the URL of the tag's source archive and its SHA-256, and has Homebrew install keystow through it from the tap on a runner, with the checks above and the README's walkthrough. Only then is the formula pushed to the tap, so the tap never holds one that did not install. A release whose tag does not carry its version is refused.
 - **The push is made with a deploy key of the tap**, which may write to the tap and to nothing else. Its private half is a secret of an environment of this repository that only `main` may use.
+- **The job is called, and its callers pass the key by name.** The release's workflow calls it, and so does a workflow that a person starts: for a release whose formula did not reach the tap, or as a rehearsal, which does all of it for the commit it runs on and leaves the tap as it is.
 - **Before keystow installs**, a Mac needs macOS 26 or later, Homebrew, and the Command Line Tools for Xcode or Xcode itself. The formula depends on no other formula, so nothing else is installed with keystow.
 - **Installing** is `brew install craftsamo/tap/keystow`. The full name adds the tap and trusts that one formula.
 - **An upgrade** is another build, from the source of the new tag.
@@ -118,6 +119,7 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - **The key reaches little.** It is a deploy key, which is good for the tap alone, and an environment that only `main` may use holds it, so a workflow on another branch does not get it.
 - **Nothing is pushed that did not install.** The tap has no checks of its own, as the tap that this follows has none: [anomalyco/homebrew-tap](https://github.com/anomalyco/homebrew-tap/tree/ff1d89b5ef828ac8ed6b1be733a8b66922879bff) gets its formulae from the release workflows of the tools that it holds, with a deploy key ([publish-homebrew.sh](https://github.com/anomalyco/opencode/blob/5f8ee0f5074f99a8b5d5cafb94126f879a274b50/.github/release/publish-homebrew.sh)). Here the job that pushes installs first.
 - **The formula is written here**, so the recipe changes in the same pull request as the source that needs the change, and CI tries it before any release does.
+- **A rehearsal takes the path of a release.** A secret of an environment reaches a job that another workflow calls only when the caller passes it: "If the caller workflow doesn't pass an environment secret, the secret resolves to an empty string in the reusable workflow. The workflow run doesn't show an error" ([Reuse workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)). A release publishes before it calls the job, so a key that did not arrive would show only then. The workflow that a person starts therefore calls the job as the release does, and a rehearsal shows that the key arrives.
 
 ## Why the linker's signature
 
