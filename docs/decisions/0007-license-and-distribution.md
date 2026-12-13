@@ -1,6 +1,6 @@
 # License, distribution and versioning
 
-Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14). The toolchains that CI builds with, how a release sets the version, the tap's name, how its formula is written and checked and how a release brings it to the tap were added on 2026-12-11 and 2026-12-12 in [#19](https://github.com/craftsamo/keystow/issues/19).
+Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14). The toolchains that CI builds with, how a release sets the version, the tap's name, how its formula is written and checked, how a release brings it to the tap and what the first release showed were added on 2026-12-11 and 2026-12-12 in [#19](https://github.com/craftsamo/keystow/issues/19).
 
 ## Decision
 
@@ -10,7 +10,7 @@ Settled on 2026-12-11 in [#14](https://github.com/craftsamo/keystow/issues/14). 
 - **It runs with the signature that the linker gives it**: ad hoc, with no Developer ID, no notarization and no hardened runtime.
 - **Its versions follow Semantic Versioning and start at 0.1.0.** From that release on, a later version reads whatever an earlier one stored. The command line may still change until 1.0.0.
 
-The tap, its formula, the release workflow and the README are for [#19](https://github.com/craftsamo/keystow/issues/19). This record settles what they rest on.
+The tap, its formula, the release workflow and the README came with [#19](https://github.com/craftsamo/keystow/issues/19), and this record has what was settled of them there.
 
 ### The license
 
@@ -62,7 +62,7 @@ The tap, its formula, the release workflow and the README are for [#19](https://
   | `feature`                      | minor       | minor         |
   | any other                      | patch       | patch         |
 
-- **The first release is 0.1.0**, published when the repository becomes public (#19). The pull requests merged before it carry the labels of their kinds, of which `feature` makes its draft 0.1.0.
+- **The first release is 0.1.0**, published on 2026-12-12, the day the repository became public (#19). The pull requests merged before it carry the labels of their kinds, of which `feature` makes its draft 0.1.0.
 - **What is stored stays readable.** From 0.1.0 on, a later version reads whatever an earlier one stored: a store and its items, a backup, and a sealed value. A format that changes gets a new number or a new name, and the code that reads the old one stays.
 - **What the earlier records call a contract holds from the first release**, as they say: an exit code keeps its meaning, JSON format 1 only gains keys ([decision 0003](0003-commands.md)), and so do a backup's document ([decision 0005](0005-import-and-backups.md)) and the keys of the configuration and of declarations ([decision 0004](0004-injection.md)).
 - **Until 1.0.0 the rest of the command line may change** in a minor version: a command's name, its options and arguments, what it prints for a person to read, and a default. A pull request that does so carries the `breaking` label, and the release notes list it under Breaking Changes.
@@ -184,6 +184,7 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - Every pull request is labelled before it merges, since the labels make the version and sort the notes of a release. The 28 that were merged without one got theirs in #19: 18 `feature`, 7 `documentation` and 3 `maintenance`.
 - A pull request that makes a caller change something carries the `breaking` label, and `CONTRIBUTING.md` says what each label does to the version.
 - Fixes go into the latest release alone, as `SECURITY.md` says.
+- The repository is public since 2026-12-12. `main` takes a change through a pull request that passes the check `Required checks`. A deploy key and an administrator of the repository may go past that, and the release's key does, with the commit that sets a version. GitHub's secret scanning with push protection is on, and so is private vulnerability reporting, which `SECURITY.md` sends a report to.
 - Decision 0002 names a Developer ID signature as one way on, should keychains outside `~/Library/Keychains` come to record partitions. Such a signature is only on a binary that its holder built, so that day would reopen this record's channel.
 - keystow hands out no built executable, and so no copy of its dependency's code. Should it ever do so, the dependency's license carries the Swift project's exception for code that ends up in a product: "you may redistribute such product without providing attribution as would otherwise be required by Sections 4(a), 4(b) and 4(d) of the License."
 
@@ -194,5 +195,8 @@ keystow keeps secrets, so the people who install it ask what it is that they run
 - **A build from source**, as the formula has it: `swift package resolve`, then `swift build --configuration release --product keystow`, with caches of their own that started empty. Over four runs, fetching the dependency took 4.7 to 5.0 s and the build 12.9 to 13.7 s.
 - **What it built**: an executable of 2,828,760 bytes, for macOS 26.0 or later, that links 20 libraries, all of them the system's, and carries `flags=0x20002(adhoc,linker-signed)`. It was not run. With the Touch ID tier and the embedded version in it, measured again on the same day, the executable has 3,200,616 bytes and links 21 libraries, with the same signature, after 4.9 s of fetching and 12.8 s of building.
 - **An install through the formula**, in CI on runners of GitHub's with macOS 26.7.2 and 26.7.3, Homebrew 7.0.17 and 7.0.19, and Xcode 26.6. Homebrew trusted the one formula that the full name named, fetched the dependency, built keystow under the formula's `deny_network_access!` and installed it, in 31 to 40 s over five runs. The formula passed Homebrew's style check and its audit, and the installed keystow printed the formula's version. Each of the 23 commands of the README's walkthrough then did what the README shows, with a store that keystow made in the runner's own home.
+- **A rehearsal before the first release**, on 2026-12-12, on the commit that the release was then made from, on a runner with macOS 26.7.3 and Homebrew 7.0.19. The key reached the job through the call. Homebrew added the tap, which held no formula yet, and installed keystow through the formula for that commit in 38 s. Asked whether it would take the commit with the formula, the tap answered that it would, and it stayed as it was.
+- **The first release**, 0.1.0, on the same day, from the Actions tab. The release set the version in both files with one commit, which its deploy key pushed past the protection of `main`, tagged that commit and published the draft. Its job then wrote the formula for the tag's source archive, and Homebrew installed keystow 0.1.0 through it from the tap in 43 s, on a runner with macOS 26.7.3, Homebrew 7.0.19 and Xcode 26.6. The installed keystow printed `0.1.0`, each of the walkthrough's 23 commands did what the README shows, and the job pushed the formula to the tap. From the start of the release to the formula in the tap, about two minutes passed.
+- **An install from the tap as it was published.** Started by hand for the tag of that release, the job ran again on another runner, with macOS 26.7.2 and Homebrew 7.0.17. Homebrew added the tap with its one formula, and the formula that the job wrote was that one, byte for byte. Homebrew installed keystow 0.1.0 through it in 51 s, the walkthrough passed again, and the job pushed nothing, since the tap had the formula already.
 - **The hardened runtime.** Three small C programs stand for a launcher that starts a command in its own place, as a shim does, for that command, and for a library that `DYLD_INSERT_LIBRARIES` asks dyld to load. The launcher was signed ad hoc in three ways, and the table [above](#why-the-linkers-signature) has what came out. A variable of another name reached the started command every time. With the entitlement, the inserted library still stayed out of the launcher and ran in the command it started, since the variable now reached it.
 - **Not measured**: whether a debugger attaches to a process under the hardened runtime. On a Mac that is not set up for development, the attempt raises a dialog that asks for an administrator's password.
