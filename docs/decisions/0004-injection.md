@@ -1,6 +1,6 @@
 # Injection into launched commands
 
-Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12). How the home directory and the XDG variables are read, the part of TOML in full, the names in a declaration, how allowed declarations are recorded, what `keystow link` does with the files it finds, how a launch reads `.env` names, searches `PATH` and treats a declaration it cannot open, when a variant that no declaration has is refused, what `keystow export` reads first, and the measurement of the implementation were added on 2026-12-10 in [#16](https://github.com/craftsamo/keystow/issues/16). How `keystow run` differs from a launch, and the launch measured again with the Touch ID tier in the executable, were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18). What a launch does inside a command that takes no repository's declaration, and the launch measured again with it, were added on 2026-12-14 in [#60](https://github.com/craftsamo/keystow/issues/60). How an approval of a declaration reaches the worktrees of its repository was added on 2026-12-14 in [#67](https://github.com/craftsamo/keystow/issues/67).
+Settled on 2026-12-10 in [#12](https://github.com/craftsamo/keystow/issues/12). How the home directory and the XDG variables are read, the part of TOML in full, the names in a declaration, how allowed declarations are recorded, what `keystow link` does with the files it finds, how a launch reads `.env` names, searches `PATH` and treats a declaration it cannot open, when a variant that no declaration has is refused, what `keystow export` reads first, and the measurement of the implementation were added on 2026-12-10 in [#16](https://github.com/craftsamo/keystow/issues/16). How `keystow run` differs from a launch, and the launch measured again with the Touch ID tier in the executable, were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18). What a launch does inside a command that takes no repository's declaration, and the launch measured again with it, were added on 2026-12-14 in [#60](https://github.com/craftsamo/keystow/issues/60). How an approval of a declaration reaches the worktrees of its repository, and a launch measured in a linked worktree, were added on 2026-12-14 in [#67](https://github.com/craftsamo/keystow/issues/67).
 
 ## Decision
 
@@ -255,7 +255,7 @@ A script that loads secrets itself evaluates them in its shell or reads them as 
 - For a command with `repository = false`, the launches inside it are no longer inside a launch, as they were in 0.1.0. One that takes a repository's declaration replaces what the command passed, and one that is asked for a variant that no declaration in play has is refused, where 0.1.0 applied the base mappings. No key of the configuration or of a declaration changed.
 - Inside such a command, a variable that it passed and that is then set by hand cannot be told from the one that was passed, so a repository's declaration that maps it replaces it. An item passed with `keystow run` stays, and so does a variable whose name is taken out of `KEYSTOW_PASSED`.
 - `KEYSTOW_PASSED` is no guard. A process may name any variable of its own environment in it, and an allowed declaration that maps that variable then replaces it.
-- The implementation in [#16](https://github.com/craftsamo/keystow/issues/16) keeps within both budgets, measured as below, and so do the executable that holds the Touch ID tier as well and the one that launches commands outside repositories.
+- The implementation in [#16](https://github.com/craftsamo/keystow/issues/16) keeps within both budgets, measured as below, and so do the executable that holds the Touch ID tier as well, the one that launches commands outside repositories, and a launch in a linked worktree.
 
 ## Measurements
 
@@ -318,3 +318,27 @@ The executable of [#60](https://github.com/craftsamo/keystow/issues/60) reads `K
 | One item set in place of what that command passed     |      9.62 |              10.78 |
 
 Both budgets hold as before. A launch that injects nothing takes 6.68 ms at the 90th percentile, against 10 ms, and one that reads twenty items takes 21.78 ms when they are named one by one and 24.91 ms when they come from a folder, against 50 ms. In a second run no 90th percentile moved by more than 0.8 ms. No figure lies above that of #18 by more than two runs of #16 differed. Setting a variable in place of an entry took 0.17 ms more at the 90th percentile than adding one, and 0.04 ms more in the second run, less than two runs differ by, so what a launch does for commands outside repositories costs nothing that shows.
+
+### In a linked worktree
+
+The executable of [#67](https://github.com/craftsamo/keystow/issues/67) tells a linked worktree that its repository lists by three files. It reads them in a launch that finds a declaration where `.git` is a file, and in a main worktree it adds one `lstat` to such a launch. `measure.zsh` was run again on it on 2026-12-14, on the same machine, with the same store, configuration, repositories and cases as for #60, and with five cases more, taken in turn with each other after the others. Three of them are a launch in a linked worktree, made of the three files as git writes them, whose declaration has no record of its own. Two stand beside the same launch in the main worktree: with one item, and with a declaration that is not allowed, which is the most that a launch that injects nothing does in a linked worktree. The third reads twenty items.
+
+| Case                                                          | Median ms | 90th percentile ms |
+| ------------------------------------------------------------- | --------: | -----------------: |
+| A program that does nothing                                   |      1.15 |               1.27 |
+| The same, wrapped, with nothing to inject                     |      5.91 |               6.51 |
+| The same, with a declaration that is not allowed              |      6.34 |               6.82 |
+| One item to inject                                            |     10.77 |              11.67 |
+| Twenty items, named one by one                                |     21.13 |              22.41 |
+| A folder of twenty items, found among the 321                 |     24.16 |              25.50 |
+| One item added, inside a command outside repositories         |     11.02 |              11.63 |
+| One item set in place of what that command passed             |     11.00 |              11.60 |
+| One item, in the main worktree again                          |     11.11 |              11.75 |
+| One item, in a linked worktree                                |     10.95 |              11.61 |
+| A declaration that is not allowed, in the main worktree again |      6.02 |               6.49 |
+| A declaration that is not allowed, in a linked worktree       |      5.93 |               6.44 |
+| Twenty items, named one by one, in a linked worktree          |     21.51 |              22.40 |
+
+Both budgets hold in a linked worktree as in a main one. A launch that injects nothing takes at most 6.44 ms there at the 90th percentile, with a declaration that is not allowed, against 10 ms, and one that reads twenty items takes 22.40 ms, against 50 ms. In a second run no 90th percentile moved by more than 0.6 ms. A launch in a linked worktree took 0.14 ms less at the 90th percentile than the same launch in the main worktree, and 0.12 ms more in the second run, so reading the three files costs nothing that shows.
+
+The cases that read items lie up to 1.05 ms above those of #60, while those that read none lie below them. That difference is the machine's and not the code's: an earlier run of the same executable on that day gave 10.42 ms for one item, and in a main worktree this executable does one `lstat` more than that of #60.
