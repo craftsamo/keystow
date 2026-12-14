@@ -141,16 +141,85 @@ import Testing
     }
   }
 
-  @Test func theNextAllowPrunesGoneDeclarations() throws {
+  @Test func theNextAllowPrunesTheRecordsOfRepositoriesThatAreGone() throws {
     try withTemporaryDirectory { home throws in
       let first = try makeRepository(home, "first", declaration: example)
       let second = try makeRepository(home, "second", declaration: example)
       #expect(allow(home, from: first).code == 0)
       let gone = Paths.resolved(first + "/keystow.toml")!
-      try FileManager.default.removeItem(atPath: first + "/keystow.toml")
+      try FileManager.default.removeItem(atPath: first)
       #expect(allow(home, from: second).code == 0)
       #expect(!records(home).isAllowed(path: gone, content: Array(example.utf8)))
       #expect(isAllowed(records(home), second, example))
+    }
+  }
+
+  @Test func theNextAllowKeepsTheRecordOfADeclarationThatWasDeleted() throws {
+    try withTemporaryDirectory { home throws in
+      let first = try makeRepository(home, "first", declaration: example)
+      let second = try makeRepository(home, "second", declaration: example)
+      #expect(allow(home, from: first).code == 0)
+      let deleted = Paths.resolved(first + "/keystow.toml")!
+      try FileManager.default.removeItem(atPath: deleted)
+      #expect(allow(home, from: second).code == 0)
+      #expect(records(home).isAllowed(path: deleted, content: Array(example.utf8)))
+    }
+  }
+
+  @Test func inALinkedWorktreeRecordsUnderTheRepositorysPathAndSaysWhere() throws {
+    try withTemporaryDirectory { home throws in
+      let worktree = try HandMadeWorktree.make(in: home.path)
+      let file = worktree.root + "/keystow.toml"
+      try Data(example.utf8).write(to: URL(fileURLWithPath: file))
+      let result = allow(home, from: worktree.root)
+      let declaration = try Declaration.parse(Array(example.utf8), file: file)
+      let lines =
+        AllowCommand.describe(declaration, file: file) + [
+          "keystow: allowed \(file) in every worktree of \(worktree.repository)"
+        ]
+      #expect(result.code == 0)
+      #expect(result.output.isEmpty)
+      #expect(result.error == lines.map { $0 + "\n" }.joined())
+      #expect(records(home).isAllowed(path: worktree.repository + "/keystow.toml", content: Array(example.utf8)))
+      #expect(!isAllowed(records(home), worktree.root, example))
+    }
+  }
+
+  @Test func inALinkedWorktreeNeverShowsADirectorysNameAsItIsWritten() throws {
+    try withTemporaryDirectory { home throws in
+      let base = home.path + "/ba\u{1B}[2Kse"
+      try FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: true)
+      let worktree = try HandMadeWorktree.make(in: base)
+      try Data(example.utf8).write(to: URL(fileURLWithPath: worktree.root + "/keystow.toml"))
+      let result = allow(home, from: worktree.root)
+      #expect(result.code == 0)
+      #expect(result.error.hasSuffix(" in every worktree of \(DisplayText.escaped(worktree.repository))\n"))
+      #expect(result.error.contains("ba\\u{1B}[2Kse/repo\n"))
+      #expect(!result.error.unicodeScalars.contains("\u{1B}"))
+    }
+  }
+
+  @Test func inTheMainWorktreeSaysWhatItSaidBefore() throws {
+    try withTemporaryDirectory { home throws in
+      let worktree = try HandMadeWorktree.make(in: home.path)
+      let file = worktree.repository + "/keystow.toml"
+      try Data(example.utf8).write(to: URL(fileURLWithPath: file))
+      let result = allow(home, from: worktree.repository)
+      #expect(result.code == 0)
+      #expect(result.error.hasSuffix("keystow: allowed \(file)\n"))
+      #expect(isAllowed(records(home), worktree.repository, example))
+    }
+  }
+
+  @Test func aDeclarationAllowedInALinkedWorktreeStaysAllowedAfterALaterAllowElsewherePrunes() throws {
+    try withTemporaryDirectory { home throws in
+      let worktree = try HandMadeWorktree.make(in: home.path)
+      try Data(example.utf8).write(to: URL(fileURLWithPath: worktree.root + "/keystow.toml"))
+      #expect(allow(home, from: worktree.root).code == 0)
+      let other = try makeRepository(home, "other", declaration: example)
+      #expect(allow(home, from: other).code == 0)
+      #expect(!FileManager.default.fileExists(atPath: worktree.repository + "/keystow.toml"))
+      #expect(records(home).isAllowed(path: worktree.repository + "/keystow.toml", content: Array(example.utf8)))
     }
   }
 

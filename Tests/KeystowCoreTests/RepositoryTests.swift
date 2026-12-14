@@ -70,6 +70,70 @@ import Testing
     #expect(Repository(root: "/").declarationFile == "/keystow.toml")
   }
 
+  @Test func aPlainRootRecordsUnderItsOwnResolvedPath() throws {
+    try withTemporaryDirectory { directory in
+      try make(directory, ".git")
+      try Data("x".utf8).write(to: directory.appendingPathComponent("keystow.toml"))
+      let own = try #require(Paths.resolved(directory.path + "/keystow.toml"))
+      let paths = Repository(root: directory.path).approvalPaths()
+      #expect(paths == ApprovalPaths(declaration: own, repository: nil))
+      #expect(paths?.repository == nil)
+      #expect(paths?.recorded == own)
+      #expect(paths?.taken == [own])
+    }
+  }
+
+  @Test func aLinkedWorktreeRecordsUnderTheRepositorysPathAndAlsoTakesItsOwn() throws {
+    try withTemporaryDirectory { directory in
+      let worktree = try HandMadeWorktree.make(in: directory.path)
+      try Data("x".utf8).write(to: URL(fileURLWithPath: worktree.root + "/keystow.toml"))
+      let paths = try #require(Repository(root: worktree.root).approvalPaths())
+      #expect(paths.declaration == worktree.root + "/keystow.toml")
+      #expect(paths.repository == worktree.repository)
+      #expect(paths.recorded == worktree.repository + "/keystow.toml")
+      #expect(paths.taken == [worktree.repository + "/keystow.toml", worktree.root + "/keystow.toml"])
+    }
+  }
+
+  @Test func theWorktreeOfABareRepositoryRecordsUnderItsOwnPathAlone() throws {
+    try withTemporaryDirectory { directory in
+      let worktree = try HandMadeWorktree.make(in: directory.path, bare: true)
+      try Data("x".utf8).write(to: URL(fileURLWithPath: worktree.root + "/keystow.toml"))
+      let paths = try #require(Repository(root: worktree.root).approvalPaths())
+      #expect(paths.repository == nil)
+      #expect(paths.recorded == worktree.root + "/keystow.toml")
+      #expect(paths.taken == [worktree.root + "/keystow.toml"])
+    }
+  }
+
+  @Test func aDirectoryThatOnlyNamesAnEntryRecordsUnderItsOwnPath() throws {
+    try withTemporaryDirectory { directory in
+      let worktree = try HandMadeWorktree.make(in: directory.path)
+      let forged = worktree.repository + "-forged"
+      try FileManager.default.createDirectory(atPath: forged, withIntermediateDirectories: true)
+      try worktree.claim(at: forged)
+      try Data("x".utf8).write(to: URL(fileURLWithPath: forged + "/keystow.toml"))
+      let paths = try #require(Repository(root: forged).approvalPaths())
+      #expect(paths.repository == nil)
+      #expect(paths.taken == [paths.declaration])
+    }
+  }
+
+  @Test func aRepositoryAtTheTopOfTheFileSystemRecordsUnderOneSlash() {
+    let paths = ApprovalPaths(declaration: "/wt/keystow.toml", repository: "/")
+    #expect(paths.recorded == "/keystow.toml")
+    #expect(paths.taken == ["/keystow.toml", "/wt/keystow.toml"])
+  }
+
+  @Test func aDeclarationThatIsGoneHasNoPaths() throws {
+    try withTemporaryDirectory { directory in
+      try make(directory, ".git")
+      #expect(Repository(root: directory.path).approvalPaths() == nil)
+      let worktree = try HandMadeWorktree.make(in: directory.path)
+      #expect(Repository(root: worktree.root).approvalPaths() == nil)
+    }
+  }
+
   @Test func resolvedFollowsALink() throws {
     try withTemporaryDirectory { directory in
       try make(directory, "target")

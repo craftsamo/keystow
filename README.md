@@ -229,13 +229,13 @@ What a launch does:
 - **It starts the command with what it can supply**, and names the rest on standard error. Only a `required` variable that is missing keeps the command from starting, with exit code 125.
 - **It then replaces itself with the real command**, whose signals and exit status are its own.
 
-[Decision 0004](docs/decisions/0004-injection.md) has all of it, with what a launch costs: about 7 ms when it has nothing to pass, and 22 to 25 ms for twenty items.
+[Decision 0004](docs/decisions/0004-injection.md) has all of it, with what a launch costs: about 7 ms when it has nothing to pass, and 22 to 26 ms for twenty items.
 
 ## Declarations and variants
 
 A repository's `keystow.toml` has the same keys as a command's entry: `folders`, `required`, `[secrets]` and `[settings]`. Where both give one variable, the repository's wins.
 
-- **`keystow allow`** shows what the declaration maps and records it as allowed. The record lies outside the repository and names the file's content, so a checkout or a pull that changes the declaration allows nothing.
+- **`keystow allow`** shows what the declaration maps and records it as allowed. The record lies outside the repository and names the file's content, so a checkout or a pull that changes the declaration allows nothing. An approval is of what the declaration maps, and not of the code beside it, so it holds in every worktree of the repository: once a content is allowed, it is allowed in the main worktree and in each linked one, those made later included.
 - **`[variants.<name>]`** holds the same keys, laid over the rest when `KEYSTOW_VARIANT` names it. A launch says on standard error which variant it applied, and a launch inside it keeps to that variant. A command with `repository = false` holds nothing to a variant: a launch inside it takes the one that is asked for.
 - **`keystow export`** prints what a launch in the directory would receive from the repository, as `export NAME='value'` lines or with `--json`.
 

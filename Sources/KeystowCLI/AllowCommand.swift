@@ -23,11 +23,13 @@ struct AllowCommand: ParsableCommand {
     let declaration = try Declaration.parse(bytes, file: file)
     for line in Self.describe(declaration, file: file) { context.streams.error(line + "\n") }
 
-    guard let resolved = Paths.resolved(file) else { throw noDeclaration }
+    guard let paths = repository.approvalPaths() else { throw noDeclaration }
     let allowed = AllowedDeclarations(directory: context.directories.allowed)
-    try allowed.allow(path: resolved, content: bytes)
+    try allowed.allow(path: paths.recorded, content: bytes)
     allowed.prune()
-    context.streams.error("keystow: allowed \(DisplayText.escaped(resolved))\n")
+    var line = "keystow: allowed \(DisplayText.escaped(paths.declaration))"
+    if let worktrees = paths.repository { line += " in every worktree of \(DisplayText.escaped(worktrees))" }
+    context.streams.error(line + "\n")
   }
 
   /// What `declaration`, read from `file`, maps, as the lines `allow` shows before it records the approval.

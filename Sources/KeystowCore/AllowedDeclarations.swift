@@ -5,7 +5,7 @@ import Foundation
 ///
 /// A record is a file named by the SHA-256 of the declaration's path, a NUL byte and its content, so any change to
 /// the file, or a move of the repository, needs another record. The record holds the path, so that the records of
-/// declarations that are gone can be removed.
+/// repositories whose directory is gone can be removed.
 public struct AllowedDeclarations: Equatable, Sendable {
   /// The mode of a record.
   private static let recordMode: mode_t = 0o600
@@ -34,8 +34,9 @@ public struct AllowedDeclarations: Equatable, Sendable {
     self.directory = directory
   }
 
-  /// The name of the record for the declaration at `path`, a path with every link resolved, that holds `content`:
-  /// the SHA-256 of the path's UTF-8 bytes, one NUL byte and the content, as 64 lowercase hex digits.
+  /// The name of the record for the declaration at `path`, which is its path with every link resolved, or in a linked
+  /// worktree the path it has in the main worktree, where the file need not exist, that holds `content`: the SHA-256
+  /// of the path's UTF-8 bytes, one NUL byte and the content, as 64 lowercase hex digits.
   public static func recordName(path: String, content: [UInt8]) -> String {
     var hash = SHA256()
     hash.update(data: Array(path.utf8))
@@ -69,7 +70,8 @@ public struct AllowedDeclarations: Equatable, Sendable {
     }
   }
 
-  /// Removes the records whose declaration is gone, and returns the paths they held.
+  /// Removes the records whose directory is gone or is no directory any more, and returns the paths they held. A
+  /// record outlives a declaration that is deleted for as long as its directory stays.
   @discardableResult
   public func prune() -> [String] {
     guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return [] }
@@ -78,11 +80,19 @@ public struct AllowedDeclarations: Equatable, Sendable {
       let record = "\(directory)/\(name)"
       guard let bytes = (try? FileContents.read(record)) ?? nil else { continue }
       let text = String(decoding: bytes.last == Self.newline ? bytes.dropLast() : bytes[...], as: UTF8.self)
-      var status = stat()
-      guard lstat(text, &status) != 0, errno == ENOENT || errno == ENOTDIR else { continue }
+      guard Self.isNoDirectory((text as NSString).deletingLastPathComponent) else { continue }
       if unlink(record) == 0 { removed.append(text) }
     }
     return removed.sorted()
+  }
+
+  /// Whether nothing that is a directory, or leads to one, stands at `path`. A trailing `/` makes `lstat` follow a
+  /// final link and fail for a file (`ENOTDIR`) and for a link to nothing (`ENOENT`). Any other failure leaves the
+  /// answer unknown, which is no.
+  private static func isNoDirectory(_ path: String) -> Bool {
+    var status = stat()
+    let asDirectory = path.isEmpty || path.hasSuffix("/") ? path : path + "/"
+    return lstat(asDirectory, &status) != 0 && (errno == ENOENT || errno == ENOTDIR)
   }
 
   private func recordPath(path: String, content: [UInt8]) -> String {

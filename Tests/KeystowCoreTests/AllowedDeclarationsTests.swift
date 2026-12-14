@@ -69,7 +69,7 @@ import Testing
     }
   }
 
-  @Test func pruneRemovesTheRecordOfAGoneDeclaration() throws {
+  @Test func pruneRemovesTheRecordWhoseDirectoryIsGone() throws {
     try withTemporaryDirectory { directory in
       let records = AllowedDeclarations(directory: directory.path + "/allowed")
       let gone = directory.path + "/gone/keystow.toml"
@@ -84,6 +84,87 @@ import Testing
       #expect(!records.isAllowed(path: gone, content: content))
       #expect(records.isAllowed(path: kept, content: content))
       #expect(FileManager.default.fileExists(atPath: other))
+    }
+  }
+
+  @Test func pruneKeepsTheRecordOfADeclarationThatIsGoneWhileItsDirectoryStays() throws {
+    try withTemporaryDirectory { directory in
+      let records = AllowedDeclarations(directory: directory.path + "/allowed")
+      let deleted = directory.path + "/repo/keystow.toml"
+      try records.allow(path: deleted, content: content)
+      try FileManager.default.createDirectory(atPath: directory.path + "/repo", withIntermediateDirectories: true)
+
+      #expect(records.prune() == [])
+      #expect(records.isAllowed(path: deleted, content: content))
+    }
+  }
+
+  @Test func pruneRemovesTheRecordWhenAFileStandsWhereAParentOfItsDirectoryWas() throws {
+    try withTemporaryDirectory { directory in
+      let records = AllowedDeclarations(directory: directory.path + "/allowed")
+      let below = directory.path + "/parent/repo/keystow.toml"
+      try records.allow(path: below, content: content)
+      try Data("x".utf8).write(to: URL(fileURLWithPath: directory.path + "/parent"))
+
+      #expect(records.prune() == [below])
+    }
+  }
+
+  @Test func pruneRemovesTheRecordWhenAFileStandsWhereItsDirectoryWas() throws {
+    try withTemporaryDirectory { directory in
+      let records = AllowedDeclarations(directory: directory.path + "/allowed")
+      let below = directory.path + "/repo/keystow.toml"
+      try records.allow(path: below, content: content)
+      try Data("x".utf8).write(to: URL(fileURLWithPath: directory.path + "/repo"))
+
+      #expect(records.prune() == [below])
+    }
+  }
+
+  @Test func pruneRemovesTheRecordWhenALinkToNothingStandsWhereItsDirectoryWas() throws {
+    try withTemporaryDirectory { directory in
+      let records = AllowedDeclarations(directory: directory.path + "/allowed")
+      let below = directory.path + "/repo/keystow.toml"
+      try records.allow(path: below, content: content)
+      try FileManager.default.createSymbolicLink(
+        atPath: directory.path + "/repo", withDestinationPath: directory.path + "/nothing")
+
+      #expect(records.prune() == [below])
+    }
+  }
+
+  @Test func pruneKeepsTheRecordWhenALinkToADirectoryStandsWhereItsDirectoryWas() throws {
+    try withTemporaryDirectory { directory in
+      let records = AllowedDeclarations(directory: directory.path + "/allowed")
+      let below = directory.path + "/repo/keystow.toml"
+      try records.allow(path: below, content: content)
+      try FileManager.default.createDirectory(atPath: directory.path + "/moved", withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(
+        atPath: directory.path + "/repo", withDestinationPath: directory.path + "/moved")
+
+      #expect(records.prune() == [])
+      #expect(records.isAllowed(path: below, content: content))
+    }
+  }
+
+  @Test func pruneKeepsTheRecordOfADeclarationAtTheTopOfTheFileSystem() throws {
+    try withTemporaryDirectory { directory in
+      let records = AllowedDeclarations(directory: directory.path + "/allowed")
+      try records.allow(path: "/keystow.toml", content: content)
+
+      #expect(records.prune() == [])
+    }
+  }
+
+  @Test func pruneKeepsARecordUnderADirectoryThatHoldsNoDeclaration() throws {
+    try withTemporaryDirectory { directory in
+      let records = AllowedDeclarations(directory: directory.path + "/allowed")
+      let main = directory.path + "/main/keystow.toml"
+      try FileManager.default.createDirectory(atPath: directory.path + "/main", withIntermediateDirectories: true)
+      try records.allow(path: main, content: content)
+
+      #expect(records.prune() == [])
+      #expect(records.isAllowed(path: main, content: content))
     }
   }
 

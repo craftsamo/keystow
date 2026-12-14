@@ -87,6 +87,21 @@ import Testing
     }
   }
 
+  @Test func appliesInALinkedWorktreeADeclarationThatIsAllowedInTheMainWorktree() throws {
+    try launched { sandbox, store in
+      let text = "[settings]\nFROM_REPO = \"yes\"\n"
+      let worktree = try sandbox.makeLinkedWorktree()
+      try sandbox.declare(text)
+      try sandbox.declare(text, in: worktree.root, allowed: false)
+      try sandbox.configure("[commands.gh]\n", store: store)
+      try sandbox.installBuilt("gh", script: "printf '%s' \"$FROM_REPO\"")
+      let outcome = try sandbox.start(sandbox.shims + "/gh", workingDirectory: worktree.root)
+      #expect(outcome.output == "yes")
+      #expect(outcome.status == 0)
+      #expect(outcome.error.isEmpty)
+    }
+  }
+
   @Test func refusesWithNotFoundWhenNoRealCommandIsBehindTheLink() throws {
     try launched { sandbox, store in
       try sandbox.configure("[commands.gh]\n", store: store)

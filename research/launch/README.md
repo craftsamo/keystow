@@ -37,6 +37,16 @@ It times two cases more, which the prototype has no part of: a launch inside a c
 | `added`    | In a repository whose declaration maps another variable: it adds that item, and leaves what was passed |
 | `replaced` | In the repository of `one`, which maps the passed variable: it sets the item in place of the entry     |
 
+A last group times a launch in a linked worktree, and beside it the same launch in the main worktree. A linked worktree is made of the three files that git writes for one, as [`research/worktrees`](../worktrees) shows them, and its declaration has no record of its own, so it is allowed where its repository's is. The five are taken in turn with each other, with the five variables.
+
+| Case       | What the launch does                                                                                      |
+| ---------- | --------------------------------------------------------------------------------------------------------- |
+| `main`     | `one` again, in the main worktree                                                                         |
+| `linked`   | In a linked worktree of that repository: it reads the three files, finds the repository's record, injects |
+| `mainno`   | `unallowed` again, in the main worktree                                                                   |
+| `linkedno` | In a linked worktree of that repository: it reads the three files, finds no record and injects nothing    |
+| `linked20` | In a linked worktree of the repository of `twenty`: it injects twenty items                               |
+
 On a Mac with Xcode, whose Swift builds the package:
 
 ```sh
