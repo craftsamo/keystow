@@ -141,16 +141,28 @@ import Testing
     }
   }
 
-  @Test func theNextAllowPrunesGoneDeclarations() throws {
+  @Test func theNextAllowPrunesTheRecordsOfRepositoriesThatAreGone() throws {
     try withTemporaryDirectory { home throws in
       let first = try makeRepository(home, "first", declaration: example)
       let second = try makeRepository(home, "second", declaration: example)
       #expect(allow(home, from: first).code == 0)
       let gone = Paths.resolved(first + "/keystow.toml")!
-      try FileManager.default.removeItem(atPath: first + "/keystow.toml")
+      try FileManager.default.removeItem(atPath: first)
       #expect(allow(home, from: second).code == 0)
       #expect(!records(home).isAllowed(path: gone, content: Array(example.utf8)))
       #expect(isAllowed(records(home), second, example))
+    }
+  }
+
+  @Test func theNextAllowKeepsTheRecordOfADeclarationThatWasDeleted() throws {
+    try withTemporaryDirectory { home throws in
+      let first = try makeRepository(home, "first", declaration: example)
+      let second = try makeRepository(home, "second", declaration: example)
+      #expect(allow(home, from: first).code == 0)
+      let deleted = Paths.resolved(first + "/keystow.toml")!
+      try FileManager.default.removeItem(atPath: deleted)
+      #expect(allow(home, from: second).code == 0)
+      #expect(records(home).isAllowed(path: deleted, content: Array(example.utf8)))
     }
   }
 
