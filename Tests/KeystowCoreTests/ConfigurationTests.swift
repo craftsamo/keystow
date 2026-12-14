@@ -168,6 +168,34 @@ import Testing
     }
   }
 
+  @Test func readsThroughALinkByDefault() throws {
+    try withTemporaryDirectory { directory in
+      let file = directory.appendingPathComponent("file")
+      let link = directory.appendingPathComponent("link").path
+      try Data("a = 1\n".utf8).write(to: file)
+      try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: file.path)
+      #expect(try FileContents.read(link) == Array("a = 1\n".utf8))
+      #expect(try FileContents.read(link, followsLinks: true) == Array("a = 1\n".utf8))
+    }
+  }
+
+  @Test func refusesALinkWhenAskedNotToFollowIt() throws {
+    try withTemporaryDirectory { directory throws in
+      let file = directory.appendingPathComponent("file")
+      try Data("a = 1\n".utf8).write(to: file)
+      let expected = { (path: String) in
+        KeystowError.unreadableFile(path: path, line: nil, reason: "the file cannot be opened")
+      }
+      for target in [file.path, directory.path + "/missing"] {
+        let link = directory.path + "/link"
+        try? FileManager.default.removeItem(atPath: link)
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: target)
+        #expect(throws: expected(link)) { try FileContents.read(link, followsLinks: false) }
+      }
+      #expect(try FileContents.read(file.path, followsLinks: false) == Array("a = 1\n".utf8))
+    }
+  }
+
   @Test func refusesAFIFOWithoutWaitingForAWriter() throws {
     try withTemporaryDirectory { directory throws in
       let path = directory.appendingPathComponent("pipe").path

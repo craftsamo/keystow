@@ -16,11 +16,14 @@ public enum FileContents {
 
   /// The bytes of the file at `path`, or nil when there is no file there. Throws ``KeystowError/unreadableFile``
   /// when something is there that cannot be read, or that is larger than `maximumSize`, which is ``maximumSize`` unless
-  /// a caller that reads larger files, such as `restore`, gives its own limit.
-  public static func read(_ path: String, maximumSize: Int = FileContents.maximumSize) throws -> [UInt8]? {
+  /// a caller that reads larger files, such as `restore`, gives its own limit. A link at `path` is followed unless
+  /// `followsLinks` is false, when it is a file that cannot be opened.
+  public static func read(
+    _ path: String, maximumSize: Int = FileContents.maximumSize, followsLinks: Bool = true
+  ) throws -> [UInt8]? {
     // `O_NONBLOCK` keeps `open` from waiting on a FIFO that stands where a file belongs, as a repository that other
     // people wrote may hold one. It changes nothing for a regular file, the only kind that is read.
-    let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
+    let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | (followsLinks ? 0 : O_NOFOLLOW))
     guard descriptor >= 0 else {
       if errno == ENOENT || errno == ENOTDIR { return nil }
       throw refusal(path, notOpened)
