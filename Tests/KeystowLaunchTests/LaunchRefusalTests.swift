@@ -31,6 +31,20 @@ import Testing
     #expect(!decision.messages.contains { $0.contains(fakeValue) })
   }
 
+  /// Checks that the launch of `gh`, which has no entry, runs it with nothing added and says nothing.
+  private func expectSilentRun(
+    _ sandbox: LaunchSandbox, _ store: TestStore, environment: [String: String]
+  ) {
+    #expect(
+      decide(sandbox, store, environment: environment)
+        == .run(command: sandbox.bin + "/gh", additions: [], messages: []))
+  }
+
+  /// The environment of a launch that a link in `directory` started: its directory comes first in the path.
+  private func startedThrough(_ directory: String, _ sandbox: LaunchSandbox) -> [String: String] {
+    ["PATH": "\(directory):\(sandbox.bin)"]
+  }
+
   @Test func refusesWithNotFoundWhenNoRealCommandIsInPath() throws {
     try launch { sandbox, store in
       try sandbox.configure("[commands.gh]\n", store: store)
@@ -78,6 +92,61 @@ import Testing
           == .run(
             command: sandbox.bin + "/gh", additions: [],
             messages: ["keystow: gh \(notInConfiguration)"]))
+    }
+  }
+
+  @Test(arguments: [false, true])
+  func namesTheLinkThatIsLeftWhenNoConfigurationIsFound(inAnotherDirectory: Bool) throws {
+    try launch { sandbox, store in
+      // The sandbox has no configuration file until a test writes one. With `XDG_CONFIG_HOME` alone pointed
+      // elsewhere, the directory of links is still the sandbox's own.
+      let other = sandbox.directory + "/other"
+      try FileManager.default.createDirectory(atPath: other, withIntermediateDirectories: true)
+      let environment = inAnotherDirectory ? ["XDG_CONFIG_HOME": other] : [:]
+      #expect(
+        decide(sandbox, store, environment: environment)
+          == .run(command: sandbox.bin + "/gh", additions: [], messages: ["keystow: gh \(notInConfiguration)"]))
+    }
+  }
+
+  @Test func saysNothingForANameWithNoEntryWhoseLinkLiesInAnotherDirectory() throws {
+    try launch { sandbox, store in
+      try sandbox.configure("[commands.other]\n", store: store)
+      try FileManager.default.removeItem(atPath: sandbox.shims + "/gh")
+      let elsewhere = sandbox.directory + "/elsewhere"
+      try sandbox.link("gh", in: elsewhere)
+      expectSilentRun(sandbox, store, environment: startedThrough(elsewhere, sandbox))
+    }
+  }
+
+  @Test func saysNothingForANameWithNoEntryWhenItsOwnDirectoryOfLinksIsGone() throws {
+    try launch { sandbox, store in
+      try sandbox.configure("[commands.other]\n", store: store)
+      try FileManager.default.removeItem(atPath: sandbox.shims)
+      let elsewhere = sandbox.directory + "/elsewhere"
+      try sandbox.link("gh", in: elsewhere)
+      expectSilentRun(sandbox, store, environment: startedThrough(elsewhere, sandbox))
+    }
+  }
+
+  @Test func saysNothingForANameWithNoEntryWhenWhatHasItsNameThereIsNoLink() throws {
+    try launch { sandbox, store in
+      try sandbox.configure("[commands.other]\n", store: store)
+      try FileManager.default.removeItem(atPath: sandbox.shims + "/gh")
+      try sandbox.write("", to: sandbox.shims + "/gh")
+      let elsewhere = sandbox.directory + "/elsewhere"
+      try sandbox.link("gh", in: elsewhere)
+      expectSilentRun(sandbox, store, environment: startedThrough(elsewhere, sandbox))
+    }
+  }
+
+  @Test(arguments: ["HOME", "XDG_DATA_HOME"])
+  func saysNothingForANameWithNoEntryUnderAnotherHomeOrDataDirectory(variable: String) throws {
+    try launch { sandbox, store in
+      try sandbox.configure("[commands.other]\n", store: store)
+      let other = sandbox.directory + "/other"
+      try FileManager.default.createDirectory(atPath: other, withIntermediateDirectories: true)
+      expectSilentRun(sandbox, store, environment: [variable: other])
     }
   }
 

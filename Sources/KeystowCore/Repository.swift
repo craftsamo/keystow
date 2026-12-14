@@ -78,6 +78,13 @@ public enum Paths {
     return String(cString: result)
   }
 
+  /// Whether a link stands at `path`, as `lstat` finds it: the link itself, wherever it leads and whether or not
+  /// anything is there.
+  public static func isLink(_ path: String) -> Bool {
+    var status = stat()
+    return lstat(path, &status) == 0 && status.st_mode & S_IFMT == S_IFLNK
+  }
+
   /// Creates `directory` and the parents that are missing, each with ``ownDirectoryMode``. It is false when one
   /// cannot be created, or when something that is no directory stands where `directory` belongs.
   public static func createDirectories(_ directory: String) -> Bool {

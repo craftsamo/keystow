@@ -16,8 +16,9 @@ final class LaunchSandbox {
   var home: String { directory + "/home" }
   /// The directory of keystow's own executable, an empty file that is never run.
   var prefix: String { directory + "/prefix" }
-  /// The directory of the links, one for each wrapped name, that point at keystow's own executable.
-  var shims: String { directory + "/shims" }
+  /// The directory of the links, one for each wrapped name, that point at keystow's own executable: the `shims`
+  /// directory of the home's own data directory, where `keystow link` makes them.
+  var shims: String { home + "/.local/share/keystow/shims" }
   /// The directory of the real commands, empty executable files that are never run.
   var bin: String { directory + "/bin" }
   /// The repository, a directory with a `.git`.
@@ -45,6 +46,13 @@ final class LaunchSandbox {
       manager.createFile(atPath: bin + "/" + name, contents: Data(), attributes: [.posixPermissions: 0o755])
       try manager.createSymbolicLink(atPath: shims + "/" + name, withDestinationPath: prefix + "/keystow")
     }
+  }
+
+  /// Makes a link named `name` in `directory`, which is made when it is missing, that points at keystow's own
+  /// executable: a link of another configuration than the home's. The real command in ``bin`` is left as it is.
+  func link(_ name: String, in directory: String) throws {
+    try manager.createDirectory(atPath: directory, withIntermediateDirectories: true)
+    try manager.createSymbolicLink(atPath: directory + "/" + name, withDestinationPath: prefix + "/keystow")
   }
 
   /// Writes the configuration: `commands` is the text of its `[commands…]` tables, and `store` names the store.

@@ -105,7 +105,11 @@ public enum Launch {
       return refusal(error, name)
     }
     guard let entry = configuration.commands[name] else {
-      return .run(command: command, additions: [], messages: [notConfigured(name)])
+      // The line is for a link that outlived its entry. `keystow link` removes links only from the directory of
+      // links of its own environment, so the launch says the line where that directory holds a link of this name,
+      // and otherwise takes the link that started it for another configuration's and says nothing.
+      let outlived = Paths.isLink(directories.shims + "/" + name)
+      return .run(command: command, additions: [], messages: outlived ? [notConfigured(name)] : [])
     }
 
     var repositoryDeclaration: Declaration?
