@@ -30,6 +30,13 @@ research/launch/run.zsh 200    # or as many as given
 
 `keystow` is started with five variables and nothing else: `PATH`, `HOME`, `CFFIXED_USER_HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME`, each inside the throwaway directory. It finds its configuration and its data through `HOME` and the XDG variables, and the login keychain through `CFFIXED_USER_HOME`, so it reads no configuration, store or keychain of the person who runs it.
 
+It times two cases more, which the prototype has no part of: a launch inside a command that stands outside repositories. Both are started with a variable that such a command passed, whose value is the word `passed`, and with `KEYSTOW_PASSED`, which names it, beside the five variables. They are taken in turn with each other, after the six.
+
+| Case       | What the launch does                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------ |
+| `added`    | In a repository whose declaration maps another variable: it adds that item, and leaves what was passed |
+| `replaced` | In the repository of `one`, which maps the passed variable: it sets the item in place of the entry     |
+
 On a Mac with Xcode, whose Swift builds the package:
 
 ```sh
