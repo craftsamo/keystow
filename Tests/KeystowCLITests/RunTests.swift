@@ -53,6 +53,50 @@ import Testing
     }
   }
 
+  @Test func handsOnKeystowPassedWithoutTheNamesItSets() throws {
+    try sandbox { store, keys, environment, _ in
+      set("acme/TOKEN", in: store)
+      set("acme/KEY", in: store)
+      let replacements = Replacements()
+      let passed = environment.merging([KeystowVariable.passed: "KEY:OTHER:TOKEN"]) { $1 }
+      let result = run(
+        ["run", "TOKEN=acme/TOKEN", "KEY=acme/KEY", "--", "tool"], store: store, environment: passed, keys: keys,
+        replacements: replacements)
+      #expect(result.code == 0)
+      #expect(
+        replacements.value.first?.variables == [
+          variable("TOKEN", token), variable("KEY", token), variable(KeystowVariable.passed, "OTHER"),
+        ])
+    }
+  }
+
+  @Test func setsKeystowPassedToNothingWhenNoNameIsLeft() throws {
+    try sandbox { store, keys, environment, _ in
+      set("acme/TOKEN", in: store)
+      let replacements = Replacements()
+      let passed = environment.merging([KeystowVariable.passed: "TOKEN"]) { $1 }
+      let result = run(
+        ["run", "TOKEN=acme/TOKEN", "--", "tool"], store: store, environment: passed, keys: keys,
+        replacements: replacements)
+      #expect(result.code == 0)
+      #expect(replacements.value.first?.variables == [variable("TOKEN", token), variable(KeystowVariable.passed, "")])
+    }
+  }
+
+  @Test(arguments: [nil, "", "OTHER:ELSE", "1ST:KEYSTOW_X"])
+  func addsNoKeystowPassedWhenTheEnvironmentHasNoneOrItNamesNoneOfTheVariables(held: String?) throws {
+    try sandbox { store, keys, environment, _ in
+      set("acme/TOKEN", in: store)
+      let replacements = Replacements()
+      let held = held.map { environment.merging([KeystowVariable.passed: $0]) { $1 } } ?? environment
+      let result = run(
+        ["run", "TOKEN=acme/TOKEN", "--", "tool"], store: store, environment: held, keys: keys,
+        replacements: replacements)
+      #expect(result.code == 0)
+      #expect(replacements.value.first?.variables == [variable("TOKEN", token)])
+    }
+  }
+
   @Test func asksOnceHoweverManyProtectedItemsItNames() throws {
     try sandbox { store, keys, environment, _ in
       protect("keys/PHRASE", in: store, keys: keys)
