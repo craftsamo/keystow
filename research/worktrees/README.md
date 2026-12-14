@@ -7,7 +7,7 @@ It works in a throwaway directory that it removes afterwards. git reads no confi
 | What it shows                                                               | What the decision takes from it                                            |
 | --------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | The three files of a linked worktree, with absolute and with relative paths | keystow reads each of them both ways                                       |
-| The same for the worktree of a bare repository                              | Its git directory is not named `.git`, and holds none                      |
+| The same for the worktree of a bare repository                              | Its git directory is not named `.git`, so it stays a root of its own       |
 | A submodule's `.git` file                                                   | It leads to no entry of a worktree, so a submodule stays a root of its own |
 | A directory whose `.git` file only names the entry of another worktree      | git works in it, so git's answer does not show that a repository lists it  |
 | `git worktree repair`, run in that directory                                | It makes the entry name the directory: a limit of what the files can show  |
