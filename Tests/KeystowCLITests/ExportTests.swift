@@ -121,6 +121,16 @@ import Testing
     }
   }
 
+  @Test func printsAVariableThoughAnEntryOnlyLooksLikeItsName() throws {
+    try exporting { setup in
+      try setup.declare("[settings]\nTOKEN = \"x\"\n")
+      let result = setup.export([], [lookalike(of: "TOKEN"): ""])
+      #expect(result.code == 0)
+      #expect(result.output == "export TOKEN='x'\n")
+      #expect(result.error.isEmpty)
+    }
+  }
+
   @Test func printsAFoldersItemsAndNamesWhatCannotBeSupplied() throws {
     try exporting { setup in
       try setup.add("acme/web/B", fake)

@@ -151,6 +151,13 @@ import Testing
     }
   }
 
+  @Test func revealsUnderANameThatOnlyLooksLikeKeystowNoReveal() throws {
+    try withTestStore { store in
+      #expect(run(["set", "a"], store: store, input: piped(token)).code == 0)
+      #expect(run(["get", "a"], store: store, environment: [lookalike(of: KeystowVariable.noReveal): "1"]).code == 0)
+    }
+  }
+
   @Test func findsNoItemToGetUnderANameThatNoItemHas() throws {
     try withTestStore { store in
       #expect(run(["set", "a"], store: store, input: piped(token)).code == 0)

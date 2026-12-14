@@ -8,22 +8,6 @@ import Testing
 @Suite struct LaunchProcessTests {
   private func entry(_ text: String) -> [UInt8] { Array(text.utf8) }
 
-  @Test func readsTheEnvironmentAsGetenvDoes() {
-    let environment = Launch.environment(
-      fromEntries: ["A=1", "NOEQUALS", "C=x=y", "A=2", "D=", "=odd"].map(entry))
-    #expect(environment == ["A": "1", "C": "x=y", "D": "", "": "odd"])
-  }
-
-  @Test func countsAVariableWhoseValueIsNotUTF8AsSet() {
-    let environment = Launch.environment(fromEntries: [entry("E=") + [0xFF, 0xFE], entry("F=ok")])
-    #expect(Set(environment.keys) == ["E", "F"])
-    #expect(environment["F"] == "ok")
-  }
-
-  @Test func readsNothingFromNoEntries() {
-    #expect(Launch.environment(fromEntries: []).isEmpty)
-  }
-
   @Test func countsAnEntryWithAnEqualsSignAndTheNameBeforeItAsTheEntryOfThatName() {
     let names: Set<[UInt8]> = [entry("A"), entry("C")]
     #expect(Launch.isEntry(entry("A=1"), ofOneOf: names))

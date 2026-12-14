@@ -9,7 +9,7 @@ public struct Directories: Equatable, Sendable {
 
   /// Finds the directories through `environment`. `accountHome` gives the account's home directory, and is asked
   /// only when `HOME` holds no absolute path.
-  public init(environment: [String: String], accountHome: () -> String) {
+  public init(environment: Environment, accountHome: () -> String) {
     home = Self.absolutePath(environment["HOME"]) ?? Self.withoutFinalSlashes(accountHome())
     let configurationBase = Self.absolutePath(environment["XDG_CONFIG_HOME"]) ?? Self.join(home, ".config")
     let dataBase = Self.absolutePath(environment["XDG_DATA_HOME"]) ?? Self.join(home, ".local/share")

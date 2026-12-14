@@ -8,7 +8,7 @@ extension Launch {
   public static func run(name: String) -> Never {
     let entries = environmentPointers()
     let context = LaunchContext(
-      name: name, environment: environment(fromEntries: entries.map(bytes)),
+      name: name, environment: Environment(entries: entries.map(bytes)),
       workingDirectory: FileManager.default.currentDirectoryPath, ownExecutable: ownExecutablePath(),
       accountHome: { FileManager.default.homeDirectoryForCurrentUser.path },
       makeKeeper: { try SecurityToolPasswordKeeper.login() })
@@ -62,22 +62,15 @@ extension Launch {
     return names.contains(Array(entry[..<separator]))
   }
 
-  /// The environment that `entries` give, each one the bytes of `NAME=value`: the bytes before the first `=` are the
-  /// name and those after it the value, decoded so that a value that is not UTF-8 still counts as set. An entry with
-  /// no `=` is passed over, and when a name comes twice the first stands, as `getenv` reads it.
-  static func environment(fromEntries entries: [[UInt8]]) -> [String: String] {
-    var environment: [String: String] = [:]
-    for entry in entries {
-      guard let separator = entry.firstIndex(of: UInt8(ascii: "=")) else { continue }
-      let name = String(decoding: entry[..<separator], as: UTF8.self)
-      if environment[name] == nil { environment[name] = String(decoding: entry[(separator + 1)...], as: UTF8.self) }
-    }
-    return environment
-  }
-
   /// The bytes of `variable` as an entry of the environment: its name, `=`, its value and a NUL.
   static func entry(of variable: Injection.Variable) -> [UInt8] {
     Array(variable.name.utf8) + [UInt8(ascii: "=")] + variable.value + [0]
+  }
+
+  /// This process's environment, read from the entries that `environ` holds, as a launch reads it, so that a
+  /// variable is found by the bytes of its name.
+  public static func processEnvironment() -> Environment {
+    Environment(entries: environmentPointers().map(bytes))
   }
 
   /// The entries of this process's environment, as `environ` holds them.

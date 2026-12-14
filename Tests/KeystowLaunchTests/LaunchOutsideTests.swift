@@ -142,6 +142,17 @@ import Testing
     }
   }
 
+  @Test func letsNothingGiveWayUnderANameThatOnlyLooksLikeKeystowPassed() throws {
+    try outside { sandbox, store in
+      try inside(sandbox, store)
+      var environment = passedEnvironment
+      let record = environment.removeValue(forKey: passed)
+      environment[lookalike(of: passed)] = record
+      let decision = decide("tool", sandbox, store, environment)
+      #expect(decision.allAdditionNames.isEmpty && decision.messages.isEmpty)
+    }
+  }
+
   @Test func leavesWhatOnlyTheCommandsOwnDeclarationMaps() throws {
     try outside { sandbox, store in
       try inside(sandbox, store)

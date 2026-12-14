@@ -97,7 +97,7 @@ final class LaunchSandbox {
     knowsItself: Bool = true, keeper: (any StorePasswordKeeper)? = nil
   ) -> LaunchContext {
     LaunchContext(
-      name: name, environment: ["HOME": home, "PATH": "\(shims):\(bin)"].merging(environment) { $1 },
+      name: name, environment: Environment(["HOME": home, "PATH": "\(shims):\(bin)"].merging(environment) { $1 }),
       workingDirectory: workingDirectory ?? repo,
       ownExecutable: knowsItself ? Paths.resolved(prefix + "/keystow") : nil,
       accountHome: { self.home },

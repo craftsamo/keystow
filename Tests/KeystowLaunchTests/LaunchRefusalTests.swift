@@ -42,7 +42,7 @@ import Testing
   @Test func searchesTheDefaultPathWhenTheEnvironmentHasNone() throws {
     try launch { sandbox, store in
       var context = sandbox.context("keystow-no-such-command", keeper: store.keeper)
-      context.environment["PATH"] = nil
+      context.environment = Environment(["HOME": sandbox.home])
       #expect(
         Launch.decide(context)
           == .refuse(code: 127, messages: ["keystow: keystow-no-such-command: command not found"]))
@@ -227,6 +227,16 @@ import Testing
       try store.addItem("acme/token")
       try sandbox.configure("[commands.gh.secrets]\nTOKEN = \"acme/token\"\n", store: store)
       #expect(decide(sandbox, store, environment: [KeystowVariable.noReveal: ""]).additions == ["TOKEN": fakeValue])
+    }
+  }
+
+  @Test func readsSecretsUnderANameThatOnlyLooksLikeKeystowNoReveal() throws {
+    try launch { sandbox, store in
+      try store.addItem("acme/token")
+      try sandbox.configure("[commands.gh.secrets]\nTOKEN = \"acme/token\"\n", store: store)
+      let decision = decide(sandbox, store, environment: [lookalike(of: KeystowVariable.noReveal): "1"])
+      #expect(decision.additions == ["TOKEN": fakeValue])
+      #expect(decision.messages.isEmpty)
     }
   }
 
