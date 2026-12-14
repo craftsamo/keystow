@@ -94,6 +94,7 @@ import Testing
       try sandbox.write("OWN=1\n", to: sandbox.repo + "/.env")
       let decision = decide(sandbox, store)
       #expect(decision.additions == ["OWN": "own"])
+      #expect(decision.allAdditionNames == ["KEYSTOW_PASSED", "OWN"])
       #expect(decision.messages.isEmpty)
     }
   }

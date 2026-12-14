@@ -24,6 +24,33 @@ import Testing
     #expect(Launch.environment(fromEntries: []).isEmpty)
   }
 
+  @Test func countsAnEntryWithAnEqualsSignAndTheNameBeforeItAsTheEntryOfThatName() {
+    let names: Set<[UInt8]> = [entry("A"), entry("C")]
+    #expect(Launch.isEntry(entry("A=1"), ofOneOf: names))
+    #expect(Launch.isEntry(entry("A="), ofOneOf: names))
+    #expect(Launch.isEntry(entry("C=x=y"), ofOneOf: names))
+  }
+
+  @Test func countsAnEntryWithNoEqualsSignAsNoVariablesEntry() {
+    #expect(!Launch.isEntry(entry("A"), ofOneOf: [entry("A")]))
+  }
+
+  @Test func countsAnEntryOfAnotherNameAsNotTheEntryOfTheName() {
+    let names: Set<[UInt8]> = [entry("A")]
+    #expect(!Launch.isEntry(entry("AB=1"), ofOneOf: names))
+    #expect(!Launch.isEntry(entry("=odd"), ofOneOf: names))
+    #expect(!Launch.isEntry(entry("B=A"), ofOneOf: names))
+  }
+
+  @Test func countsAnEntryWhoseNameIsNotUTF8AsTheEntryOfNoAsciiName() {
+    #expect(!Launch.isEntry(entry("A") + [0xFF] + entry("=1"), ofOneOf: [entry("A")]))
+    #expect(!Launch.isEntry([0xFF, UInt8(ascii: "=")] + entry("1"), ofOneOf: [entry("A")]))
+  }
+
+  @Test func countsNoEntryAsTheEntryOfNoNames() {
+    #expect(!Launch.isEntry(entry("A=1"), ofOneOf: []))
+  }
+
   @Test func writesAnAdditionAsNameEqualsValueAndANul() {
     let variable = Injection.Variable(name: "A_B", value: [0x62, 0xFF, 0x20])
     #expect(Launch.entry(of: variable) == entry("A_B=") + [0x62, 0xFF, 0x20, 0])

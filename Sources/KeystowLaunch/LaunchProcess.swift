@@ -18,9 +18,12 @@ extension Launch {
       exit(code)
     case .run(let command, let additions, let messages):
       write(messages)
-      // The process's own entries go on as they are, pointer for pointer, and each addition follows them.
-      let added = additions.map { entry(of: $0) }.map(duplicated)
-      var environment: [UnsafeMutablePointer<CChar>?] = entries + added
+      // The process's own entries go on as they are, pointer for pointer, and each addition follows them. Only an
+      // addition whose name the environment holds takes the place of entries, and then they are looked through.
+      var environment =
+        additions.contains { context.environment[$0.name] != nil }
+        ? environmentEntries(entries, setting: additions)
+        : entries + additions.map { entry(of: $0) }.map(duplicated)
       environment.append(nil)
       _ = execve(command, CommandLine.unsafeArgv, environment)
       write([cannotBeRun(command)])
@@ -35,18 +38,28 @@ extension Launch {
   public static func replaceProcess(
     with command: String, arguments: [String], setting variables: [Injection.Variable]
   ) {
-    let names = Set(variables.map { Array($0.name.utf8) })
-    let kept = environmentPointers().filter { !names.contains(name(of: bytes($0))) }
-    var environment = kept + variables.map { entry(of: $0) }.map(duplicated)
+    var environment = environmentEntries(environmentPointers(), setting: variables)
     environment.append(nil)
     var argumentVector: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) }
     argumentVector.append(nil)
     _ = execve(command, argumentVector, environment)
   }
 
-  /// The name of `entry`, an entry of the environment: its bytes before the first `=`, or all of them.
-  private static func name(of entry: [UInt8]) -> [UInt8] {
-    Array(entry.prefix { $0 != UInt8(ascii: "=") })
+  /// `entries`, an environment, but that each of `variables` stands in place of every entry of its name: the other
+  /// entries, as they are, then the variables.
+  private static func environmentEntries(
+    _ entries: [UnsafeMutablePointer<CChar>?], setting variables: [Injection.Variable]
+  ) -> [UnsafeMutablePointer<CChar>?] {
+    let names = Set(variables.map { Array($0.name.utf8) })
+    let kept = entries.filter { !isEntry(bytes($0), ofOneOf: names) }
+    return kept + variables.map { entry(of: $0) }.map(duplicated)
+  }
+
+  /// Whether `entry`, an entry of the environment, is the entry of one of `names`: it has an `=`, and the bytes before
+  /// the first are one of them. An entry with no `=` is no variable's entry, as `getenv` reads it, and goes on as it is.
+  static func isEntry(_ entry: [UInt8], ofOneOf names: Set<[UInt8]>) -> Bool {
+    guard let separator = entry.firstIndex(of: UInt8(ascii: "=")) else { return false }
+    return names.contains(Array(entry[..<separator]))
   }
 
   /// The environment that `entries` give, each one the bytes of `NAME=value`: the bytes before the first `=` are the

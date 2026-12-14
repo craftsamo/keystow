@@ -135,26 +135,29 @@ extension LaunchDecision {
     if case .refuse(let code, _) = self { code } else { nil }
   }
 
-  /// The variables added, in order, `KEYSTOW_LAUNCH` included.
+  /// The variables added, in order, `KEYSTOW_LAUNCH` and `KEYSTOW_PASSED` included.
   private var addedVariables: [Injection.Variable] {
     guard case .run(_, let additions, _) = self else { return [] }
     return additions
   }
 
-  /// Every variable added, by name, with its value as text, `KEYSTOW_LAUNCH` included.
+  /// The marks that a launch leaves, which no declaration passes.
+  private static let marks = [KeystowVariable.launch, KeystowVariable.passed]
+
+  /// Every variable added, by name, with its value as text, `KEYSTOW_LAUNCH` and `KEYSTOW_PASSED` included.
   var allAdditions: [String: String] {
     Dictionary(uniqueKeysWithValues: addedVariables.map { ($0.name, String(decoding: $0.value, as: UTF8.self)) })
   }
 
-  /// The names of every variable added, in order, `KEYSTOW_LAUNCH` included.
+  /// The names of every variable added, in order, `KEYSTOW_LAUNCH` and `KEYSTOW_PASSED` included.
   var allAdditionNames: [String] { addedVariables.map(\.name) }
 
-  /// The variables the declarations pass, by name, with their values as text: ``allAdditions`` without the mark that
-  /// a launch leaves.
-  var additions: [String: String] { allAdditions.filter { $0.key != KeystowVariable.launch } }
+  /// The variables the declarations pass, by name, with their values as text: ``allAdditions`` without the marks
+  /// that a launch leaves.
+  var additions: [String: String] { allAdditions.filter { !Self.marks.contains($0.key) } }
 
   /// The names of the variables the declarations pass, in order.
-  var additionNames: [String] { allAdditionNames.filter { $0 != KeystowVariable.launch } }
+  var additionNames: [String] { allAdditionNames.filter { !Self.marks.contains($0) } }
 
   /// The lines to write.
   var messages: [String] {
