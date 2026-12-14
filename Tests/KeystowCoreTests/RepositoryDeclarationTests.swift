@@ -78,6 +78,126 @@ import Testing
     }
   }
 
+  /// The main worktree of a repository and two linked ones made by hand, each with the declaration `text` as it has it
+  /// after a checkout, and the records of what is allowed. Nothing is allowed yet.
+  private struct Worktrees {
+    let main: Repository
+    let first: Repository
+    let second: Repository
+    let allowed: AllowedDeclarations
+    let firstEntry: HandMadeWorktree
+  }
+
+  private func inWorktrees(_ body: (Worktrees) throws -> Void) throws {
+    try withTemporaryDirectory { directory throws in
+      let first = try HandMadeWorktree.make(in: directory.path, name: "first")
+      let second = try HandMadeWorktree.make(in: directory.path, name: "second")
+      for root in [first.repository, first.root, second.root] {
+        try Data(text.utf8).write(to: URL(fileURLWithPath: root + "/keystow.toml"))
+      }
+      try body(
+        Worktrees(
+          main: Repository(root: first.repository), first: Repository(root: first.root),
+          second: Repository(root: second.root),
+          allowed: AllowedDeclarations(directory: directory.path + "/allowed"), firstEntry: first))
+    }
+  }
+
+  private func isDeclared(_ repository: Repository, _ allowed: AllowedDeclarations) throws -> Bool {
+    try RepositoryDeclaration.find(in: repository, allowed: allowed).declaration != nil
+  }
+
+  @Test func takesADeclarationOfEachWorktreeThatIsAllowedInTheMainWorktree() throws {
+    try inWorktrees { worktrees in
+      try worktrees.allowed.allow(path: worktrees.main.declarationFile, content: Array(text.utf8))
+      #expect(try isDeclared(worktrees.main, worktrees.allowed))
+      #expect(try isDeclared(worktrees.first, worktrees.allowed))
+      #expect(try isDeclared(worktrees.second, worktrees.allowed))
+    }
+  }
+
+  @Test func takesADeclarationOfTheMainAndOfEveryOtherWorktreeThatIsAllowedInALinkedOne() throws {
+    try inWorktrees { worktrees in
+      let recorded = try #require(worktrees.first.approvalPaths()).recorded
+      #expect(recorded == worktrees.main.declarationFile)
+      try worktrees.allowed.allow(path: recorded, content: Array(text.utf8))
+      #expect(try isDeclared(worktrees.first, worktrees.allowed))
+      #expect(try isDeclared(worktrees.main, worktrees.allowed))
+      #expect(try isDeclared(worktrees.second, worktrees.allowed))
+    }
+  }
+
+  @Test func leavesOutAChangedDeclarationInEachWorktree() throws {
+    try inWorktrees { worktrees in
+      try worktrees.allowed.allow(path: worktrees.main.declarationFile, content: Array(text.utf8))
+      for repository in [worktrees.main, worktrees.first, worktrees.second] {
+        try Data((text + "B = \"b\"\n").utf8).write(to: URL(fileURLWithPath: repository.declarationFile))
+        let found = try RepositoryDeclaration.find(in: repository, allowed: worktrees.allowed)
+        #expect(found == .notAllowed(file: repository.declarationFile))
+      }
+    }
+  }
+
+  @Test func stillTakesARecordUnderALinkedWorktreesOwnPath() throws {
+    try inWorktrees { worktrees in
+      let own = try #require(worktrees.first.approvalPaths()).declaration
+      try worktrees.allowed.allow(path: own, content: Array(text.utf8))
+      #expect(try isDeclared(worktrees.first, worktrees.allowed))
+      #expect(try !isDeclared(worktrees.second, worktrees.allowed))
+      #expect(try !isDeclared(worktrees.main, worktrees.allowed))
+    }
+  }
+
+  @Test func takesNoRecordForADirectoryThatOnlyNamesAWorktreesEntry() throws {
+    try inWorktrees { worktrees in
+      try worktrees.allowed.allow(path: worktrees.main.declarationFile, content: Array(text.utf8))
+      let forged = worktrees.main.root + "-forged"
+      try FileManager.default.createDirectory(atPath: forged, withIntermediateDirectories: true)
+      try worktrees.firstEntry.claim(at: forged)
+      let repository = Repository(root: forged)
+      try Data(text.utf8).write(to: URL(fileURLWithPath: repository.declarationFile))
+      let found = try RepositoryDeclaration.find(in: repository, allowed: worktrees.allowed)
+      #expect(found == .notAllowed(file: repository.declarationFile))
+    }
+  }
+
+  @Test func takesNoRecordUnderTheMainWorktreeForARootThatTheEntryNoLongerNames() throws {
+    try inWorktrees { worktrees in
+      try worktrees.allowed.allow(path: worktrees.main.declarationFile, content: Array(text.utf8))
+      try FileManager.default.removeItem(atPath: worktrees.firstEntry.gitdirFile)
+      #expect(try !isDeclared(worktrees.first, worktrees.allowed))
+      #expect(try isDeclared(worktrees.second, worktrees.allowed))
+    }
+  }
+
+  @Test func borrowsNoApprovalOfADeclarationThatIsALinkThroughEntriesAmongTheFilesOfItsTarget() throws {
+    try withTemporaryDirectory { directory throws in
+      let base = try #require(Paths.resolved(directory.path))
+      let (root, worktree) = (base + "/P", base + "/W")
+      for path in [root + "/.git", root + "/config/worktrees/x", worktree] {
+        try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+      }
+      try Data(text.utf8).write(to: URL(fileURLWithPath: root + "/config/keystow.toml"))
+      try FileManager.default.createSymbolicLink(
+        atPath: root + "/keystow.toml", withDestinationPath: "config/keystow.toml")
+      let allowed = AllowedDeclarations(directory: base + "/allowed")
+      let recorded = try #require(Repository(root: root).approvalPaths()).recorded
+      #expect(recorded == root + "/config/keystow.toml")
+      try allowed.allow(path: recorded, content: Array(text.utf8))
+      #expect(try isDeclared(Repository(root: root), allowed))
+
+      try Data("\(worktree)/.git\n".utf8).write(to: URL(fileURLWithPath: root + "/config/worktrees/x/gitdir"))
+      try Data("../..\n".utf8).write(to: URL(fileURLWithPath: root + "/config/worktrees/x/commondir"))
+      try Data("gitdir: \(root)/config/worktrees/x\n".utf8).write(to: URL(fileURLWithPath: worktree + "/.git"))
+      try Data(text.utf8).write(to: URL(fileURLWithPath: worktree + "/keystow.toml"))
+
+      let borrowing = Repository(root: worktree)
+      #expect(LinkedWorktree.find(at: worktree) == nil)
+      #expect(
+        try RepositoryDeclaration.find(in: borrowing, allowed: allowed) == .notAllowed(file: borrowing.declarationFile))
+    }
+  }
+
   @Test func writesTheFileInTheNoticesEscaped() {
     let file = "/a\u{1B}b/keystow.toml"
     #expect(RepositoryDeclaration.unreadable(file: file).notice?.hasPrefix("/a\\u{1B}b/keystow.toml cannot") == true)

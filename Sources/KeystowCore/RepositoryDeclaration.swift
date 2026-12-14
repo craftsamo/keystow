@@ -21,7 +21,9 @@ public enum RepositoryDeclaration: Equatable, Sendable {
     } catch {
       return .unreadable(file: file)
     }
-    guard let resolved = Paths.resolved(file), allowed.isAllowed(path: resolved, content: bytes) else {
+    guard let paths = repository.approvalPaths(),
+      paths.taken.contains(where: { allowed.isAllowed(path: $0, content: bytes) })
+    else {
       return .notAllowed(file: file)
     }
     return .declared(try Declaration.parse(bytes, file: file))

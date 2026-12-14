@@ -33,6 +33,12 @@ final class LaunchSandbox {
     manager.createFile(atPath: prefix + "/keystow", contents: Data(), attributes: [.posixPermissions: 0o755])
   }
 
+  /// Makes a linked worktree `name` of ``repo`` by hand, as git writes one, and returns it. Its root lies in the
+  /// sandbox's directory, and it holds no declaration.
+  func makeLinkedWorktree(named name: String = "wt") throws -> HandMadeWorktree {
+    try HandMadeWorktree.make(in: directory, name: name)
+  }
+
   /// Makes the real command `name` in ``bin``, and the link for it in ``shims``.
   func install(_ names: String...) throws {
     for name in names {
@@ -60,6 +66,15 @@ final class LaunchSandbox {
   func allow(_ file: String) throws {
     guard let bytes = try FileContents.read(file), let resolved = Paths.resolved(file) else { throw NoSuchFile() }
     try AllowedDeclarations(directory: home + "/.local/share/keystow/allowed").allow(path: resolved, content: bytes)
+  }
+
+  /// Allows the declaration at `file` as it is, under the path that `keystow allow` records under in the repository
+  /// that `file` lies in: the repository's own path in a linked worktree.
+  func allowInEveryWorktree(_ file: String) throws {
+    let root = (file as NSString).deletingLastPathComponent
+    guard let bytes = try FileContents.read(file), let recorded = Repository.find(from: root)?.approvalPaths()?.recorded
+    else { throw NoSuchFile() }
+    try AllowedDeclarations(directory: home + "/.local/share/keystow/allowed").allow(path: recorded, content: bytes)
   }
 
   /// Writes `text` to `path`, creating its directory.

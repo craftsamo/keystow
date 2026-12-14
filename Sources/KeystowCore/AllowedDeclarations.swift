@@ -34,8 +34,9 @@ public struct AllowedDeclarations: Equatable, Sendable {
     self.directory = directory
   }
 
-  /// The name of the record for the declaration at `path`, a path with every link resolved, that holds `content`:
-  /// the SHA-256 of the path's UTF-8 bytes, one NUL byte and the content, as 64 lowercase hex digits.
+  /// The name of the record for the declaration at `path`, which is its path with every link resolved, or in a linked
+  /// worktree the path it has in the main worktree, where the file need not exist, that holds `content`: the SHA-256
+  /// of the path's UTF-8 bytes, one NUL byte and the content, as 64 lowercase hex digits.
   public static func recordName(path: String, content: [UInt8]) -> String {
     var hash = SHA256()
     hash.update(data: Array(path.utf8))

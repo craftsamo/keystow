@@ -33,6 +33,39 @@ public struct Repository: Equatable, Sendable {
   }
 }
 
+/// Where the approvals of a repository's declaration are recorded (decision 0004).
+public struct ApprovalPaths: Equatable, Sendable {
+  /// The declaration's own path with every link resolved.
+  public let declaration: String
+
+  /// The main worktree of the repository that lists the root as a linked worktree; nil when none does.
+  public let repository: String?
+
+  /// The path that `keystow allow` records under: the declaration's path in the main worktree when the root is a
+  /// linked worktree that its repository lists, and otherwise the declaration's own path.
+  public let recorded: String
+
+  /// The paths under which a record is taken, in the order they are looked up. A linked worktree also takes the
+  /// declaration's own path, which keystow 0.1.0 recorded under.
+  public let taken: [String]
+
+  init(declaration: String, repository: String?) {
+    self.declaration = declaration
+    self.repository = repository
+    recorded = repository.map { Repository(root: $0).declarationFile } ?? declaration
+    taken = recorded == declaration ? [recorded] : [recorded, declaration]
+  }
+}
+
+extension Repository {
+  /// The paths for this root's declaration; nil when the declaration's path cannot be resolved, as when the file is
+  /// gone.
+  public func approvalPaths() -> ApprovalPaths? {
+    guard let declaration = Paths.resolved(declarationFile) else { return nil }
+    return ApprovalPaths(declaration: declaration, repository: LinkedWorktree.find(at: root)?.repository)
+  }
+}
+
 /// Paths as the file system resolves them, and the directories keystow makes for its own data.
 public enum Paths {
   /// The mode of a directory that keystow creates for its own data: for its user alone.
