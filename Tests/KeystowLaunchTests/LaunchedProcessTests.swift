@@ -149,6 +149,30 @@ import Testing
     }
   }
 
+  @Test func runsACommandUnderAnotherHomeWithNothingSaid() throws {
+    try launched { sandbox, store in
+      try sandbox.configure("[commands.gh.settings]\nS = \"setting\"\n", store: store)
+      try sandbox.installBuilt(
+        "gh", script: "printf '%s|' \"${S-unset}\"; for a in \"$@\"; do printf '[%s]' \"$a\"; done; exit 7")
+      let other = sandbox.directory + "/other-home"
+      try FileManager.default.createDirectory(atPath: other, withIntermediateDirectories: true)
+      // The script starts `gh` under the home that is its first argument, with `PATH` as it is. Both homes here lie
+      // inside the sandbox, so the process still finds no configuration, store or keychain of the user.
+      let script =
+        "#!/bin/sh\nhome=$1\nshift\nHOME=\"$home\" CFFIXED_USER_HOME=\"$home\" XDG_CONFIG_HOME=\"$home/.config\" "
+        + "XDG_DATA_HOME=\"$home/.local/share\" exec gh \"$@\"\n"
+      try sandbox.writeExecutable(script, to: sandbox.bin + "/asks")
+      let wrapped = try sandbox.start(sandbox.bin + "/asks", [sandbox.home, "a b", ""])
+      #expect(wrapped.output == "setting|[a b][]")
+      #expect(wrapped.status == 7)
+      #expect(wrapped.error.isEmpty)
+      let outcome = try sandbox.start(sandbox.bin + "/asks", [other, "a b", ""])
+      #expect(outcome.output == "unset|[a b][]")
+      #expect(outcome.status == 7)
+      #expect(outcome.error.isEmpty)
+    }
+  }
+
   @Test func refusesWhenARequiredVariableCannotBeSupplied() throws {
     try launched { sandbox, store in
       let commands = "[commands.gh]\nrequired = [\"NEEDED\"]\n[commands.gh.secrets]\nNEEDED = \"acme/missing\"\n"

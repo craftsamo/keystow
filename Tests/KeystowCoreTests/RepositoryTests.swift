@@ -151,6 +151,28 @@ import Testing
     }
   }
 
+  @Test func aLinkIsALinkWhereverItLeads() throws {
+    try withTemporaryDirectory { directory in
+      try make(directory, "target", file: true)
+      let manager = FileManager.default
+      try manager.createSymbolicLink(atPath: directory.path + "/link", withDestinationPath: directory.path + "/target")
+      try manager.createSymbolicLink(
+        atPath: directory.path + "/dangling", withDestinationPath: directory.path + "/none")
+      #expect(Paths.isLink(directory.path + "/link"))
+      #expect(Paths.isLink(directory.path + "/dangling"))
+    }
+  }
+
+  @Test func nothingButALinkIsALink() throws {
+    try withTemporaryDirectory { directory in
+      try make(directory, "file", file: true)
+      try make(directory, "folder")
+      #expect(!Paths.isLink(directory.path + "/file"))
+      #expect(!Paths.isLink(directory.path + "/folder"))
+      #expect(!Paths.isLink(directory.path + "/missing"))
+    }
+  }
+
   @Test func createsADirectoryAndItsParentsForItsUserAlone() throws {
     try withTemporaryDirectory { directory throws in
       let made = directory.path + "/a/b/c"
