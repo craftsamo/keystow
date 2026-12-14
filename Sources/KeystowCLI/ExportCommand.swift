@@ -36,10 +36,14 @@ struct ExportCommand: ParsableCommand {
 
     let environment = context.environment
     let namesInEnvFiles = DotenvNames.names(for: repository, workingDirectory: context.workingDirectory)
+    // Inside a command that stands outside repositories export follows a launch, which that command's passing does
+    // not hold off. Inside a launch it has been applied already.
+    let givingWay = selection.isInsideLaunch ? [] : PassedNames.parse(environment[KeystowVariable.passed])
     let injection = Injection.resolve(
       InjectionRequest(
-        declarations: [declaration], variant: selection.variant,
-        isSet: { environment[$0] != nil || namesInEnvFiles.contains($0) }, openStore: context.makeStore))
+        declarations: [], repository: declaration, variant: selection.variant,
+        isSet: { environment[$0] != nil || namesInEnvFiles.contains($0) },
+        givesWay: { givingWay.contains($0) && !namesInEnvFiles.contains($0) }, openStore: context.makeStore))
     for notice in injection.notices(withheld: false) { say(notice, context) }
     guard injection.missingRequired.isEmpty else {
       throw KeystowError.requiredMissing(injection.missingRequired)

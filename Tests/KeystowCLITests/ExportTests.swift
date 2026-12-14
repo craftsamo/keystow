@@ -264,6 +264,58 @@ import Testing
     }
   }
 
+  @Test func printsWhatTheRepositoryMapsForAVariableThatACommandOutsideRepositoriesPassed() throws {
+    try exporting { setup in
+      try setup.add("acme/token", fake)
+      try setup.declare("[secrets]\nTOKEN = \"acme/token\"\n[settings]\nWHERE = \"repository\"\n")
+      let passed = [KeystowVariable.passed: "OWN:TOKEN:WHERE", "TOKEN": "outer", "WHERE": "outer", "OWN": "outer"]
+      let result = setup.export([], passed)
+      #expect(result.code == 0)
+      #expect(result.output == "export TOKEN='\(fake)'\nexport WHERE='repository'\n")
+      #expect(result.error.isEmpty)
+      let held = setup.export([], ["TOKEN": "mine", "WHERE": "mine", KeystowVariable.passed: "OWN"])
+      #expect(held.code == 0 && held.output.isEmpty)
+    }
+  }
+
+  @Test func leavesOutAPassedVariableThatADotenvFileNames() throws {
+    try exporting { setup in
+      try setup.add("acme/token", fake)
+      try setup.declare("[secrets]\nTOKEN = \"acme/token\"\n[settings]\nWHERE = \"repository\"\n")
+      try setup.write("TOKEN=1\n", to: setup.repo + "/.env")
+      let passed = [KeystowVariable.passed: "TOKEN:WHERE", "TOKEN": "outer", "WHERE": "outer"]
+      let result = setup.export([], passed)
+      #expect(result.output == "export WHERE='repository'\n")
+    }
+  }
+
+  @Test func takesAndAnnouncesTheVariantInsideACommandOutsideRepositories() throws {
+    try exporting { setup in
+      try setup.add("acme/base", fake)
+      try setup.add("acme/production", "not-a-real-value-2")
+      try setup.declare(variantDeclaration)
+      let passed = [
+        KeystowVariable.passed: "TOKEN:WHERE", "TOKEN": "outer", "WHERE": "outer",
+        KeystowVariable.variant: "production",
+      ]
+      let result = setup.export([], passed)
+      #expect(result.output == "export TOKEN='not-a-real-value-2'\nexport WHERE='production'\n")
+      #expect(result.error == "keystow: variant production\n")
+    }
+  }
+
+  @Test func replacesNothingInsideALaunchWhateverKeystowPassedNames() throws {
+    try exporting { setup in
+      try setup.add("acme/token", fake)
+      try setup.declare("[secrets]\nTOKEN = \"acme/token\"\n[settings]\nWHERE = \"repository\"\n")
+      let inside = [
+        KeystowVariable.passed: "TOKEN:WHERE", KeystowVariable.launch: "", "TOKEN": "outer", "WHERE": "outer",
+      ]
+      let result = setup.export([], inside)
+      #expect(result.code == 0 && result.output.isEmpty && result.error.isEmpty)
+    }
+  }
+
   @Test func printsNothingWhenARequiredVariableCannotBeSupplied() throws {
     try exporting { setup in
       try setup.add("acme/explicit", fake, exposure: .explicit)
