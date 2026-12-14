@@ -99,7 +99,7 @@ extension LaunchSandbox {
   /// the temporary directory, or the default one under the sandbox's home. A configuration that cannot be read opens
   /// no store at all.
   private var namesNoStoreOfTheUser: Bool {
-    let directories = Directories(environment: processEnvironment, accountHome: { self.home })
+    let directories = Directories(environment: Environment(processEnvironment), accountHome: { self.home })
     guard let store = (try? Configuration.read(directories))?.store else { return true }
     let temporary = FileManager.default.temporaryDirectory.path
     return store.hasPrefix(temporary) && store.contains(Self.throwawayMark)

@@ -18,7 +18,7 @@ public enum KeystowVariable {
   public static let passed = "KEYSTOW_PASSED"
 
   /// Whether `name` is set and not empty in `environment`, whatever its value, as `NO_COLOR` is read.
-  public static func isSet(_ name: String, in environment: [String: String]) -> Bool {
+  public static func isSet(_ name: String, in environment: Environment) -> Bool {
     environment[name].map { !$0.isEmpty } ?? false
   }
 }

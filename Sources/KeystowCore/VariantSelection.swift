@@ -28,7 +28,7 @@ public struct VariantSelection: Equatable, Sendable {
   /// variant that no declaration has is refused unless nothing is declared, since falling back to the other mappings
   /// would run with the wrong secrets unseen.
   public static func select(
-    environment: [String: String], declarations: [Declaration]
+    environment: Environment, declarations: [Declaration]
   ) throws(Refusal) -> VariantSelection {
     let asked = environment[KeystowVariable.variant].flatMap { $0.isEmpty ? nil : $0 }
     if let launch = environment[KeystowVariable.launch] {

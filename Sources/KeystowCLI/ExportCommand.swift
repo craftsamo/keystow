@@ -52,7 +52,7 @@ struct ExportCommand: ParsableCommand {
   }
 
   /// Selects the variant, and turns what cannot be selected into the errors of `export`.
-  private static func select(_ environment: [String: String], _ declarations: [Declaration]) throws
+  private static func select(_ environment: Environment, _ declarations: [Declaration]) throws
     -> VariantSelection
   {
     do {

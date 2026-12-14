@@ -7,7 +7,7 @@ import Synchronization
 /// the command it runs, so tests can give a command a store and streams of their own.
 public struct Context: Sendable {
   public var streams: any Streams
-  public var environment: [String: String]
+  public var environment: Environment
   public var input: any InputSource
 
   /// Whether standard output is a terminal.
@@ -45,7 +45,7 @@ public struct Context: Sendable {
   public var backupWorkFactor: Int
 
   public init(
-    streams: any Streams, environment: [String: String], input: any InputSource, outputIsTerminal: Bool,
+    streams: any Streams, environment: Environment, input: any InputSource, outputIsTerminal: Bool,
     workingDirectory: String, directories: Directories, configuration: @escaping @Sendable () throws -> Configuration,
     storePath: @escaping @Sendable () throws -> String, makeStore: @escaping @Sendable () throws -> Store,
     openURL: @escaping @Sendable (String) throws -> Void, macKeys: @escaping @Sendable () -> any MacKeys,
@@ -97,7 +97,7 @@ public struct Context: Sendable {
   /// `accountHome` gives the account's home directory, `keeper` the keeper of the store's password, `macKeys` the
   /// Mac's keys of the Touch ID tier, and `replaceProcess` starts the command of `run`.
   public static func finding(
-    environment: [String: String], accountHome: @escaping @Sendable () -> String, workingDirectory: String,
+    environment: Environment, accountHome: @escaping @Sendable () -> String, workingDirectory: String,
     streams: any Streams,
     input: any InputSource, outputIsTerminal: Bool,
     keeper: @escaping @Sendable () throws -> any StorePasswordKeeper,
@@ -121,7 +121,7 @@ public struct Context: Sendable {
   /// for its password, as in a launch, so a store that is unlocked already needs none.
   public static func standard() -> Context {
     finding(
-      environment: ProcessInfo.processInfo.environment,
+      environment: Launch.processEnvironment(),
       accountHome: { FileManager.default.homeDirectoryForCurrentUser.path },
       workingDirectory: FileManager.default.currentDirectoryPath, streams: StandardStreams(),
       input: StandardInput(), outputIsTerminal: isatty(STDOUT_FILENO) == 1,

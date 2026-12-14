@@ -6,7 +6,8 @@ import Testing
 
 @Suite struct ConfigurationTests {
   private let path = "/config/config.toml"
-  private let directories = Directories(environment: ["HOME": "/Users/me"], accountHome: { "/Users/account" })
+  private let directories = Directories(
+    environment: Environment(["HOME": "/Users/me"]), accountHome: { "/Users/account" })
 
   private func parse(_ text: String) throws -> Configuration {
     try Configuration.parse(Array(text.utf8), file: path, directories: directories)
@@ -28,7 +29,8 @@ import Testing
 
   /// A configuration directory under `directory`, and the directories that find it there.
   private func directories(in directory: URL) -> Directories {
-    Directories(environment: ["HOME": directory.path, "XDG_CONFIG_HOME": directory.path], accountHome: { "/" })
+    Directories(
+      environment: Environment(["HOME": directory.path, "XDG_CONFIG_HOME": directory.path]), accountHome: { "/" })
   }
 
   @Test func readsAnExample() throws {

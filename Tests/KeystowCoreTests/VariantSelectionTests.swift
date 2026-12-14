@@ -1,3 +1,4 @@
+import KeystowTestSupport
 import Testing
 
 @testable import KeystowCore
@@ -15,7 +16,7 @@ import Testing
   private func select(_ environment: [String: String], _ declarations: [Declaration]) throws(VariantSelection.Refusal)
     -> VariantSelection
   {
-    try VariantSelection.select(environment: environment, declarations: declarations)
+    try VariantSelection.select(environment: Environment(environment), declarations: declarations)
   }
 
   @Test func appliesNoVariantWhenNoneIsAsked() throws {
@@ -82,6 +83,16 @@ import Testing
     #expect(try select([launch: "production", variant: "production"], []).notice == nil)
     #expect(try select([:], [withVariants("production")]).notice == nil)
     #expect(try select([launch: ""], []).notice == nil)
+  }
+
+  @Test func takesNoVariantFromANameThatOnlyLooksLikeKeystowVariant() throws {
+    let selection = try select([lookalike(of: variant): "production"], [withVariants("production")])
+    #expect(selection == VariantSelection(variant: nil, isInsideLaunch: false))
+  }
+
+  @Test func isOutsideALaunchUnderANameThatOnlyLooksLikeKeystowLaunch() throws {
+    let selection = try select([lookalike(of: launch): "production"], [withVariants("production")])
+    #expect(selection == VariantSelection(variant: nil, isInsideLaunch: false))
   }
 
   @Test func isEmptyWhenNothingIsMapped() {

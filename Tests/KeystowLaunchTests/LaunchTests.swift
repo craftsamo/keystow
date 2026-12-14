@@ -77,6 +77,15 @@ import Testing
     }
   }
 
+  @Test func passesAVariableThoughAnEntryOnlyLooksLikeItsName() throws {
+    try launch { sandbox, store in
+      try store.addItem("acme/token")
+      try sandbox.configure("[commands.gh.secrets]\nTOKEN = \"acme/token\"\n", store: store)
+      let decision = decide(sandbox, store, environment: [lookalike(of: "TOKEN"): "x"])
+      #expect(decision.additions == ["TOKEN": fakeValue])
+    }
+  }
+
   @Test func leavesTheNamesOfDotenvFilesAlone() throws {
     try launch { sandbox, store in
       try sandbox.configure("[commands.gh.settings]\nROOT = \"a\"\nLOCAL = \"b\"\nFREE = \"c\"\n", store: store)

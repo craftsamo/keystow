@@ -21,6 +21,22 @@ import Testing
     return try sandbox.start(sandbox.shims + "/gh", arguments, input: input)
   }
 
+  /// Starts the file at `path` with `arguments`, and with the variable `name` set to `value` in its environment,
+  /// through a script that sets it with `env`: a shell cannot assign a name that is not ASCII, and a started process
+  /// gets no variable but the sandbox's own. `name` is none of the sandbox's own variables, and no word holds a `'`,
+  /// which the script could not quote.
+  private func start(
+    _ sandbox: LaunchSandbox, _ path: String, _ arguments: [String] = [], setting name: String, to value: String
+  ) throws -> ProcessOutcome {
+    let words = ["/usr/bin/env", "\(name)=\(value)", path] + arguments
+    precondition(words.allSatisfy { !$0.utf8.contains(UInt8(ascii: "'")) }, "a word holds a quote")
+    precondition(!name.utf8.contains(UInt8(ascii: "=")), "a name holds no =")
+    precondition(!sandbox.processEnvironment.keys.contains(name), "\(name) is one of the sandbox's own variables")
+    let script = "#!/bin/sh\nexec " + words.map { "'\($0)'" }.joined(separator: " ") + "\n"
+    try sandbox.writeExecutable(script, to: sandbox.bin + "/asks")
+    return try sandbox.start(sandbox.bin + "/asks")
+  }
+
   @Test func theBuiltExecutableIsWhereTheTestsLookForIt() {
     #expect(
       FileManager.default.isExecutableFile(atPath: BuiltKeystow.path), "\(BuiltKeystow.path) is not an executable")
@@ -206,6 +222,52 @@ import Testing
       #expect(outcome.output == "production|production")
       #expect(outcome.error == "keystow: variant production\n")
       #expect(outcome.status == 0)
+    }
+  }
+
+  @Test func takesNoVariantFromAnEntryWhoseNameOnlyLooksLikeKeystowVariant() throws {
+    try launched { sandbox, store in
+      let commands =
+        "[commands.gh.settings]\nWHERE = \"base\"\n[commands.gh.variants.production.settings]\nWHERE = \"production\"\n"
+      try sandbox.configure(commands, store: store)
+      let script =
+        "printf '%s|%s|' \"$WHERE\" \"${KEYSTOW_LAUNCH-unset}\"; /usr/bin/env | /usr/bin/grep -c 'EYSTOW_VARIANT=production'"
+      try sandbox.installBuilt("gh", script: script)
+      let outcome = try start(
+        sandbox, sandbox.shims + "/gh", setting: lookalike(of: KeystowVariable.variant), to: "production")
+      #expect(outcome.output == "base||1\n")
+      #expect(outcome.error.isEmpty)
+      #expect(outcome.status == 0)
+    }
+  }
+
+  @Test func theCommandLineInterfaceReadsNoNameThatOnlyLooksLikeKeystowNoReveal() throws {
+    try launched { sandbox, store in
+      try sandbox.configure("", store: store)
+      try sandbox.declare("[settings]\nA = \"x\"\n", allowed: false)
+      try sandbox.linkBuilt("keystow")
+      let control = try start(
+        sandbox, sandbox.shims + "/keystow", ["allow"], setting: KeystowVariable.noReveal, to: "1")
+      #expect(control.status == 8)
+      #expect(control.error == "keystow: a declaration is not allowed while KEYSTOW_NO_REVEAL is set\n")
+      let outcome = try start(
+        sandbox, sandbox.shims + "/keystow", ["allow"], setting: lookalike(of: KeystowVariable.noReveal), to: "1")
+      let file = try #require(Paths.resolved(sandbox.repo)) + "/keystow.toml"
+      #expect(outcome.status == 0)
+      #expect(outcome.error.hasSuffix("keystow: allowed \(file)\n"))
+    }
+  }
+
+  @Test func theCommandLineInterfaceCountsAValueThatBeginsWithACombiningMarkAsSet() throws {
+    try launched { sandbox, store in
+      try sandbox.configure("", store: store)
+      try sandbox.declare("[settings]\nA = \"x\"\n", allowed: false)
+      try sandbox.linkBuilt("keystow")
+      // U+0301 makes one character of text with the `=` before it, and the entry is still that of the variable.
+      let outcome = try start(
+        sandbox, sandbox.shims + "/keystow", ["allow"], setting: KeystowVariable.noReveal, to: "\u{301}")
+      #expect(outcome.status == 8)
+      #expect(outcome.error == "keystow: a declaration is not allowed while KEYSTOW_NO_REVEAL is set\n")
     }
   }
 

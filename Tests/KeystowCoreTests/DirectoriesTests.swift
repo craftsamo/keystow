@@ -1,3 +1,4 @@
+import KeystowTestSupport
 import Testing
 
 @testable import KeystowCore
@@ -6,7 +7,7 @@ import Testing
   /// Directories found through `environment`, with the account's home directory as given and a count of the asks.
   private func directories(_ environment: [String: String], account: String = "/Users/account") -> (Directories, Int) {
     var asked = 0
-    let found = Directories(environment: environment) {
+    let found = Directories(environment: Environment(environment)) {
       asked += 1
       return account
     }

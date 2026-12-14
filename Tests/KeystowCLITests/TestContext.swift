@@ -175,9 +175,10 @@ func testContext(
   let path = testStore?.path
   let keeper = otherKeeper ?? testStore?.keeper
   return Context(
-    streams: streams, environment: environment, input: input, outputIsTerminal: outputIsTerminal,
+    streams: streams, environment: Environment(environment), input: input, outputIsTerminal: outputIsTerminal,
     workingDirectory: workingDirectory,
-    directories: Directories(environment: ["HOME": "/nonexistent/home"], accountHome: { "/nonexistent/home" }),
+    directories: Directories(
+      environment: Environment(["HOME": "/nonexistent/home"]), accountHome: { "/nonexistent/home" }),
     configuration: { Configuration() }, storePath: { path ?? "/nonexistent/keystow.keychain-db" },
     makeStore: {
       openings.record()
@@ -206,7 +207,8 @@ func runFinding(
   let streams = CapturedStreams()
   let storeKeeper = testStore?.keeper
   let context = Context.finding(
-    environment: environment, accountHome: { home }, workingDirectory: workingDirectory, streams: streams, input: input,
+    environment: Environment(environment), accountHome: { home }, workingDirectory: workingDirectory, streams: streams,
+    input: input,
     outputIsTerminal: false,
     keeper: {
       guard let storeKeeper else { throw KeystowError.storeUnavailable(reason: "the test gave no store") }

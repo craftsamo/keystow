@@ -5,7 +5,7 @@ public struct LaunchContext {
   /// The name the executable was started under: the link's name, and the command to run.
   public var name: String
   /// The process's environment.
-  public var environment: [String: String]
+  public var environment: Environment
   /// The working directory, as an absolute path.
   public var workingDirectory: String
   /// keystow's own executable with every link resolved, which the search for the real command passes over.
@@ -16,7 +16,7 @@ public struct LaunchContext {
   public var makeKeeper: () throws -> any StorePasswordKeeper
 
   public init(
-    name: String, environment: [String: String], workingDirectory: String, ownExecutable: String?,
+    name: String, environment: Environment, workingDirectory: String, ownExecutable: String?,
     accountHome: @escaping () -> String, makeKeeper: @escaping () throws -> any StorePasswordKeeper
   ) {
     self.name = name
