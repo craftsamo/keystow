@@ -1,6 +1,6 @@
 /// What the declarations in play come to, for one launch or one `export` (decision 0004).
 public struct Injection: Equatable, Sendable {
-  /// A variable to add to the environment. Its value never shows itself when printed, dumped or reflected.
+  /// A variable to set in the environment. Its value never shows itself when printed, dumped or reflected.
   public struct Variable: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable
   {
     private static let hiddenValue = "<value>"
@@ -20,7 +20,7 @@ public struct Injection: Equatable, Sendable {
     public var customMirror: Mirror { Mirror(self, children: [:]) }
   }
 
-  /// The variables to add, sorted by name.
+  /// The variables to set, sorted by name. One that gives way stands in place of the entry the environment holds.
   public var variables: [Variable]
   /// The variables that could not be supplied, sorted by name.
   public var unsupplied: [String]
@@ -28,7 +28,8 @@ public struct Injection: Equatable, Sendable {
   public var unlistedFolders: [Folder]
   /// The items of folders that were left out because the last part of their name cannot be a variable, sorted.
   public var unusableItems: [ItemName]
-  /// The `required` variables that are neither supplied nor set already, sorted by name.
+  /// The `required` variables that are neither supplied nor set already, sorted by name. A set variable that gives way
+  /// is missing when the repository's declaration cannot supply it.
   public var missingRequired: [String]
 }
 
@@ -36,22 +37,32 @@ public struct Injection: Equatable, Sendable {
 public struct InjectionRequest {
   /// The declarations in play, each laid over those before it.
   public var declarations: [Declaration]
+  /// The repository's declaration, laid over `declarations`; nil when none is in play. Where it maps a variable, a
+  /// set variable may give way to it.
+  public var repository: Declaration?
   /// The variant to lay over each declaration that has it.
   public var variant: String?
-  /// Whether a variable is set already. Such a variable is never read, and counts as supplied.
+  /// Whether a variable is set already. Such a variable is never read, and counts as supplied, unless it gives way.
   public var isSet: (String) -> Bool
+  /// Whether a variable that is set was passed by a command outside repositories, so that the repository's
+  /// declaration may replace it. It is asked only of a variable that is set and that the repository's declaration
+  /// maps.
+  public var givesWay: (String) -> Bool
   /// Whether to read no secret, as under `KEYSTOW_NO_REVEAL`: settings alone are passed.
   public var withholdsSecrets: Bool
   /// Opens the store. It is called at most once, and only when a secret or a folder needs it.
   public var openStore: () throws -> Store
 
   public init(
-    declarations: [Declaration], variant: String? = nil, isSet: @escaping (String) -> Bool,
+    declarations: [Declaration], repository: Declaration? = nil, variant: String? = nil,
+    isSet: @escaping (String) -> Bool, givesWay: @escaping (String) -> Bool = { _ in false },
     withholdsSecrets: Bool = false, openStore: @escaping () throws -> Store
   ) {
     self.declarations = declarations
+    self.repository = repository
     self.variant = variant
     self.isSet = isSet
+    self.givesWay = givesWay
     self.withholdsSecrets = withholdsSecrets
     self.openStore = openStore
   }
@@ -103,6 +114,10 @@ private struct Resolver {
 
   let request: InjectionRequest
   var sources: [String: Source] = [:]
+  /// The variables whose source the repository's declaration gave, which a variable that gives way does not hold off.
+  var repositorySourced: Set<String> = []
+  /// Whether the declaration being laid is the repository's.
+  var isLayingRepository = false
   var required: Set<String> = []
   var unlistedFolders: [Folder] = []
   var unusableItems: Set<ItemName> = []
@@ -117,13 +132,14 @@ private struct Resolver {
   }
 
   mutating func resolve() -> Injection {
-    for declaration in request.declarations {
-      lay(declaration.base)
-      if let variant = request.variant, let mappings = declaration.variants[variant] { lay(mappings) }
+    for declaration in request.declarations { lay(declaration) }
+    if let repository = request.repository {
+      isLayingRepository = true
+      lay(repository)
     }
     var variables: [Injection.Variable] = []
     var unsupplied: [String] = []
-    for name in sources.keys.sorted() where !request.isSet(name) {
+    for name in sources.keys.sorted() where !isHeld(name) {
       if let value = value(of: sources[name]!) {
         variables.append(Injection.Variable(name: name, value: value))
       } else {
@@ -134,15 +150,33 @@ private struct Resolver {
     return Injection(
       variables: variables, unsupplied: unsupplied, unlistedFolders: unlistedFolders,
       unusableItems: unusableItems.sorted(),
-      missingRequired: required.filter { !supplied.contains($0) && !request.isSet($0) }.sorted())
+      missingRequired: required.filter { !supplied.contains($0) && !isHeld($0) }.sorted())
+  }
+
+  /// Whether the environment holds `name`, so that it is neither read nor passed: it is set, unless the repository's
+  /// declaration maps it and what holds it was passed by a command outside repositories, which gives way.
+  private func isHeld(_ name: String) -> Bool {
+    request.isSet(name) && !(repositorySourced.contains(name) && request.givesWay(name))
+  }
+
+  /// Lays `declaration`'s base over the sources, then its variant where it has the one that is asked for.
+  private mutating func lay(_ declaration: Declaration) {
+    lay(declaration.base)
+    if let variant = request.variant, let mappings = declaration.variants[variant] { lay(mappings) }
   }
 
   /// Lays `mappings` over the sources: its folders in order, then its secrets, then its settings.
   private mutating func lay(_ mappings: Mappings) {
     for folder in mappings.folders { lay(folder) }
-    for (name, item) in mappings.secrets { sources[name] = .item(item) }
-    for (name, text) in mappings.settings { sources[name] = .setting(text) }
+    for (name, item) in mappings.secrets { set(name, .item(item)) }
+    for (name, text) in mappings.settings { set(name, .setting(text)) }
     required.formUnion(mappings.required)
+  }
+
+  /// Makes `source` the source of the variable `name`, and notes whether the repository's declaration gave it.
+  private mutating func set(_ name: String, _ source: Source) {
+    sources[name] = source
+    if isLayingRepository { repositorySourced.insert(name) }
   }
 
   /// Maps the variable of each item that lies directly in `folder` and that a launch may receive.
@@ -152,7 +186,7 @@ private struct Resolver {
       if let document = item.document, document.exposure != .inject { continue }
       let name = item.name.rawValue.split(separator: "/").last.map(String.init) ?? ""
       if VariableName.mayBeDeclared(name) {
-        sources[name] = .item(item.name)
+        set(name, .item(item.name))
       } else {
         unusableItems.insert(item.name)
       }

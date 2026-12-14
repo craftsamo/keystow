@@ -219,24 +219,24 @@ GH_TOKEN = "github/TOKEN"
 ```
 
 - **`folders`** gives a command every item directly inside a folder, each under the last part of its name, so `acme/aws/AWS_ACCESS_KEY_ID` becomes `AWS_ACCESS_KEY_ID`. **`[secrets]`** maps one variable to one item, **`[settings]`** a variable to a value that is no secret, and **`required`** lists the variables without which the command is not started.
-- **`repository = false`** keeps the declarations of repositories from a command.
+- **`repository = false`** keeps the declarations of repositories from a command. It suits a command that works on no project itself and starts others in many: a coding agent, an editor, a terminal multiplexer. A wrapped command that is started inside it is launched as from a shell.
 - **After a change**, `keystow link` makes the links that are missing and removes those that no entry names.
 
 What a launch does:
 
-- **It only adds variables.** A variable that the environment already holds is left as it is, and so is one that `.env` or `.env.local` names in the repository, and its item is not read.
+- **It adds variables, and leaves what is set.** A variable that the environment already holds is left as it is, and so is one that `.env` or `.env.local` names in the repository, and its item is not read. The one exception is what a command with `repository = false` passed: where a repository declares that variable, a launch inside the command sets the repository's value in its place.
 - **It receives only items whose exposure is `inject`**, and only those that a declaration names.
 - **It starts the command with what it can supply**, and names the rest on standard error. Only a `required` variable that is missing keeps the command from starting, with exit code 125.
 - **It then replaces itself with the real command**, whose signals and exit status are its own.
 
-[Decision 0004](docs/decisions/0004-injection.md) has all of it, with what a launch costs: about 6 ms when it has nothing to pass, and 21 to 25 ms for twenty items.
+[Decision 0004](docs/decisions/0004-injection.md) has all of it, with what a launch costs: about 7 ms when it has nothing to pass, and 22 to 25 ms for twenty items.
 
 ## Declarations and variants
 
 A repository's `keystow.toml` has the same keys as a command's entry: `folders`, `required`, `[secrets]` and `[settings]`. Where both give one variable, the repository's wins.
 
 - **`keystow allow`** shows what the declaration maps and records it as allowed. The record lies outside the repository and names the file's content, so a checkout or a pull that changes the declaration allows nothing.
-- **`[variants.<name>]`** holds the same keys, laid over the rest when `KEYSTOW_VARIANT` names it. A launch says on standard error which variant it applied, and a launch inside it keeps to that variant.
+- **`[variants.<name>]`** holds the same keys, laid over the rest when `KEYSTOW_VARIANT` names it. A launch says on standard error which variant it applied, and a launch inside it keeps to that variant. A command with `repository = false` holds nothing to a variant: a launch inside it takes the one that is asked for.
 - **`keystow export`** prints what a launch in the directory would receive from the repository, as `export NAME='value'` lines or with `--json`.
 
 ## Secrets behind Touch ID

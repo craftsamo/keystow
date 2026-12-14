@@ -22,16 +22,17 @@ enum InjectionFixture {
     try store.add(name(raw), value: SecretValue(Array(text.utf8)), document: ItemDocument(exposure: exposure))
   }
 
-  /// The injection that `declarations` come to on `testStore`, counting the openings of its store.
+  /// The injection that `declarations` and the `repository`'s come to on `testStore`, counting the openings of its
+  /// store. Of the variables in `alreadySet`, those in `givingWay` were passed by a command outside repositories.
   static func inject(
-    _ declarations: [Declaration], variant: String? = nil, alreadySet: Set<String> = [],
-    withholdsSecrets: Bool = false, on testStore: TestStore, keeper: (any StorePasswordKeeper)? = nil,
-    openings: Openings = Openings()
+    _ declarations: [Declaration], repository: Declaration? = nil, variant: String? = nil,
+    alreadySet: Set<String> = [], givingWay: Set<String> = [], withholdsSecrets: Bool = false,
+    on testStore: TestStore, keeper: (any StorePasswordKeeper)? = nil, openings: Openings = Openings()
   ) -> Injection {
     Injection.resolve(
       InjectionRequest(
-        declarations: declarations, variant: variant, isSet: { alreadySet.contains($0) },
-        withholdsSecrets: withholdsSecrets,
+        declarations: declarations, repository: repository, variant: variant, isSet: { alreadySet.contains($0) },
+        givesWay: { givingWay.contains($0) }, withholdsSecrets: withholdsSecrets,
         openStore: {
           openings.count += 1
           return try testStore.open(keeper: keeper)

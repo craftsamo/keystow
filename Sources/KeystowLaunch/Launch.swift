@@ -30,7 +30,9 @@ public struct LaunchContext {
 
 /// What a launch comes to.
 public enum LaunchDecision: Equatable {
-  /// Write `messages`, then replace the process with `command`, with `additions` added to its environment.
+  /// Write `messages`, then replace the process with `command`, with `additions` set in its environment: each stands
+  /// in place of the entries of its name, which only a variable that `KEYSTOW_PASSED` names, or that variable itself,
+  /// has there.
   case run(command: String, additions: [Injection.Variable], messages: [String])
   /// Write `messages`, then exit with `code`. Nothing is run.
   case refuse(code: Int32, messages: [String])
@@ -106,7 +108,7 @@ public enum Launch {
       return .run(command: command, additions: [], messages: [notConfigured(name)])
     }
 
-    var declarations = [entry.declaration]
+    var repositoryDeclaration: Declaration?
     var messages: [String] = []
     var namesAlreadySet = Set<String>()
     if entry.takesRepository, let repository = Repository.find(from: context.workingDirectory) {
@@ -115,7 +117,7 @@ public enum Launch {
         let found = try RepositoryDeclaration.find(
           in: repository, allowed: AllowedDeclarations(directory: directories.allowed))
         if let notice = found.notice { messages.append(prefix + notice) }
-        if let declaration = found.declaration { declarations.append(declaration) }
+        repositoryDeclaration = found.declaration
       } catch {
         return refusal(error, name)
       }
@@ -124,18 +126,23 @@ public enum Launch {
     let environment = context.environment
     let selection: VariantSelection
     do {
-      selection = try VariantSelection.select(environment: environment, declarations: declarations)
+      selection = try VariantSelection.select(
+        environment: environment, declarations: [entry.declaration] + (repositoryDeclaration.map { [$0] } ?? []))
     } catch {
       return .refuse(code: refusedCode, messages: [notStarted(name, reason(of: error))])
     }
     if let notice = selection.notice { messages.append(prefix + notice) }
 
+    // Inside a launch the repository's declaration has been applied already, so nothing that was passed gives way.
+    let alreadyPassed = PassedNames.parse(environment[KeystowVariable.passed])
+    let givingWay = selection.isInsideLaunch ? [] : alreadyPassed
     let withholds = KeystowVariable.isSet(KeystowVariable.noReveal, in: environment)
     let storePath = configuration.store ?? directories.defaultStorePath
     let injection = Injection.resolve(
       InjectionRequest(
-        declarations: declarations, variant: selection.variant,
+        declarations: [entry.declaration], repository: repositoryDeclaration, variant: selection.variant,
         isSet: { environment[$0] != nil || namesAlreadySet.contains($0) },
+        givesWay: { givingWay.contains($0) && !namesAlreadySet.contains($0) },
         withholdsSecrets: withholds,
         openStore: { try Store(path: storePath, keeper: DeferredPasswordKeeper(context.makeKeeper)) }))
 
@@ -144,11 +151,30 @@ public enum Launch {
       return .refuse(code: refusedCode, messages: messages + [missingRequired(name, injection.missingRequired)])
     }
     var additions = injection.variables
-    if !selection.isInsideLaunch, !additions.isEmpty || selection.variant != nil {
-      let mark = Injection.Variable(name: KeystowVariable.launch, value: Array((selection.variant ?? "").utf8))
+    if !selection.isInsideLaunch,
+      let mark = outermostMark(
+        takesRepository: entry.takesRepository, variant: selection.variant, passing: additions,
+        passedBefore: alreadyPassed)
+    {
       additions = (additions + [mark]).sorted { $0.name < $1.name }
     }
     return .run(command: command, additions: additions, messages: messages)
+  }
+
+  /// The variable that marks what an outermost launch starts, or nil when it marks nothing. A command that takes the
+  /// repository's declaration is marked as a launch when it passes anything or applies a variant. One that stands
+  /// outside repositories is marked, when it passes anything, with the names of what it passed and of what
+  /// `passedBefore` names.
+  private static func outermostMark(
+    takesRepository: Bool, variant: String?, passing additions: [Injection.Variable], passedBefore: Set<String>
+  ) -> Injection.Variable? {
+    if takesRepository {
+      guard !additions.isEmpty || variant != nil else { return nil }
+      return Injection.Variable(name: KeystowVariable.launch, value: Array((variant ?? "").utf8))
+    }
+    guard !additions.isEmpty else { return nil }
+    let names = passedBefore.union(additions.map(\.name))
+    return Injection.Variable(name: KeystowVariable.passed, value: Array(PassedNames.value(for: names).utf8))
   }
 
   /// The refusal for an error that stopped the launch.

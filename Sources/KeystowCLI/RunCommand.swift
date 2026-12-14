@@ -89,13 +89,24 @@ struct RunCommand: ParsableCommand {
       context.streams.error(Launch.commandNotFound(name) + "\n")
       throw ExitCode(Launch.notFoundCode)
     }
-    let variables = try values(for: requests, onBehalfOf: name, context)
+    let variables =
+      try values(for: requests, onBehalfOf: name, context) + passed(without: requests, context)
     do {
       try context.replaceProcess(file, command, variables)
     } catch {
       context.streams.error(Launch.cannotBeRun(file) + "\n")
       throw ExitCode(Launch.cannotRunCode)
     }
+  }
+
+  /// `KEYSTOW_PASSED` without the variables that `requests` set, so that a launch inside the command leaves them as
+  /// `run` set them; none when the environment has none or it names none of them. A variable cannot be removed, so
+  /// it is empty when no name is left.
+  private func passed(without requests: [Request], _ context: Context) -> [Injection.Variable] {
+    let names = PassedNames.parse(context.environment[KeystowVariable.passed])
+    let kept = names.subtracting(requests.map(\.variable))
+    guard kept.count < names.count else { return [] }
+    return [Injection.Variable(name: KeystowVariable.passed, value: Array(PassedNames.value(for: kept).utf8))]
   }
 
   /// The variables to set, each with the value of its item. The protected items among them are opened together,

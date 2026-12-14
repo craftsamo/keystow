@@ -154,6 +154,32 @@ import Testing
     }
   }
 
+  @Test func replacesInPlaceWhatACommandOutsideRepositoriesPassedForALaunchInsideIt() throws {
+    try launched { sandbox, store in
+      try sandbox.configure(
+        "[commands.outer]\nrepository = false\n[commands.outer.settings]\nWHERE = \"outer\"\nOWN = \"own\"\n"
+          + "[commands.inner]\n", store: store)
+      try sandbox.declare("[settings]\nWHERE = \"repository\"\n")
+      try sandbox.installBuilt("outer", script: "inner")
+      // The inner real command is `env`, which prints the entries of the environment it was started with, one for
+      // each entry: a shell would join entries of one name before it printed them.
+      try FileManager.default.createSymbolicLink(atPath: sandbox.bin + "/inner", withDestinationPath: "/usr/bin/env")
+      try sandbox.linkBuilt("inner")
+      let outcome = try sandbox.start(sandbox.shims + "/outer")
+      let entries = outcome.output.split(separator: "\n").map(String.init)
+      #expect(entries.filter { $0.hasPrefix("WHERE=") } == ["WHERE=repository"])
+      #expect(entries.filter { $0.hasPrefix("OWN=") } == ["OWN=own"])
+      #expect(entries.filter { $0.hasPrefix("KEYSTOW_LAUNCH=") } == ["KEYSTOW_LAUNCH="])
+      #expect(entries.filter { $0.hasPrefix("KEYSTOW_PASSED=") } == ["KEYSTOW_PASSED=OWN:WHERE"])
+      // Every entry that the outer command was started with reaches the inner one as it was, once.
+      for (name, value) in sandbox.processEnvironment {
+        #expect(entries.filter { $0.hasPrefix(name + "=") } == ["\(name)=\(value)"])
+      }
+      #expect(outcome.status == 0)
+      #expect(outcome.error.isEmpty)
+    }
+  }
+
   @Test func appliesTheVariantThatTheEnvironmentAsksFor() throws {
     try launched { sandbox, store in
       let commands =
