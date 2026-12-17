@@ -5,7 +5,8 @@ import Synchronization
 
 /// A clipboard of a test: it writes nothing anywhere, and records what the interface did to it. Of each write it keeps
 /// only whether the bytes are exactly the made-up value that the test expects, so that a value is never kept in a form
-/// that could be printed. Its change count rises with every write, with every clear that clears and with
+/// that could be printed, and the buffer that was written, which its writer overwrites, so that a test can check that it
+/// did. Its change count rises with every write, with every clear that clears and with
 /// `copyElsewhere()`, as a pasteboard's does.
 final class RecordingClipboard: Clipboard {
   /// One call of `clear(ifChangeCount:)`: the count it was given, and whether it cleared.
@@ -23,6 +24,7 @@ final class RecordingClipboard: Clipboard {
     var counts: [Int] = []
     var clears: [Clear] = []
     var failure: KeystowError?
+    var buffer: SecretBytes?
   }
 
   private let expected: [UInt8]
@@ -48,6 +50,10 @@ final class RecordingClipboard: Clipboard {
     set { state.withLock { $0.failure = newValue } }
   }
 
+  /// Whether the buffer of the last write, which the writer overwrites once it has written, holds nothing now. `true`
+  /// when no write was made.
+  var writtenBufferIsWiped: Bool { state.withLock { $0.buffer?.isEmpty ?? true } }
+
   /// Something else is copied, as by a person: the change count rises, and the value that was written is gone.
   func copyElsewhere() {
     state.withLock { $0.changeCount += 1 }
@@ -56,6 +62,7 @@ final class RecordingClipboard: Clipboard {
   func write(_ value: SecretBytes) throws -> Int {
     let same = value.withBytes { $0.elementsEqual(expected) }
     return try state.withLock { state in
+      state.buffer = value
       if let failure = state.failure { throw failure }
       state.changeCount += 1
       state.writes.append(same)
