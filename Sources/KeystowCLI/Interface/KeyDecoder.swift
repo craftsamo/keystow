@@ -12,6 +12,13 @@ enum Key: Equatable, Sendable {
   /// What a bracketed paste brought, as bytes. Whoever receives them owns them, and they may hold a typed value: they
   /// are overwritten when done with.
   case paste([UInt8])
+  /// A paste of more than `KeyDecoder.pasteLimit` bytes. Nothing of it is kept: what came before the limit is
+  /// overwritten, and the rest is read and thrown away up to the end of the paste.
+  case pasteTooLarge
+  /// Bytes that no key can be made of, which the decoder dropped: a NUL, a control byte that names no key, a UTF-8
+  /// character that is malformed, overlong, a surrogate or a control, or one that ends before it is whole. One comes for
+  /// each run of such bytes, so that a field that cannot hold them can refuse what was typed.
+  case invalid
 }
 
 /// Turns the bytes of a terminal in raw mode into keys (decision 0008: "Keys"). The terminal is asked for bracketed
@@ -23,6 +30,12 @@ struct KeyDecoder {
   /// How long an Escape waits for the rest of a sequence before it counts as the Escape key.
   static let escapeWait: Duration = .milliseconds(50)
 
+  /// The most bytes that a paste may bring: 64 KiB.
+  static let pasteLimit = 64 * 1024
+
+  /// The most bytes that an escape sequence may have before it is dropped, as no key's sequence is anywhere near it.
+  static let sequenceLimit = 64
+
   private static let escape: UInt8 = 0x1B
   private static let pasteEnd: [UInt8] = [escape, 0x5B, 0x32, 0x30, 0x31, 0x7E]
 
@@ -32,23 +45,34 @@ struct KeyDecoder {
   private var pasting = false
   /// What the paste in progress has brought.
   private var pasted: [UInt8] = []
+  /// Whether the paste in progress went over `pasteLimit`, and is read and thrown away up to its end.
+  private var overflowing = false
+  /// Whether a sequence went over `sequenceLimit`, and what is left of it, up to its last byte, is thrown away.
+  private var skippingSequence = false
 
-  /// Whether bytes wait for what follows them: an Escape, an unfinished sequence, an unfinished UTF-8 character, or a
-  /// paste that has not ended. The loop waits at most `escapeWait` for more, then calls `flush()`, except for an
-  /// unfinished paste, which waits for its end however long it takes.
-  var isWaiting: Bool { pasting || !pending.isEmpty }
+  /// Whether bytes wait for what follows them: an Escape, an unfinished sequence, an unfinished UTF-8 character, a
+  /// sequence being thrown away, or a paste that has not ended. The loop waits at most `escapeWait` for more, then
+  /// calls `flush()`, except for an unfinished paste, which waits for its end however long it takes.
+  var isWaiting: Bool { pasting || skippingSequence || !pending.isEmpty }
 
   /// Takes bytes read from the terminal, and returns the keys that they complete.
   mutating func feed(_ bytes: [UInt8]) -> [Key] {
     pending.append(contentsOf: bytes)
     var keys: [Key] = []
+    // A run of dropped bytes is one `.invalid`.
+    let emit: (Key) -> Void = { key in
+      if key == .invalid, keys.last == .invalid { return }
+      keys.append(key)
+    }
     var index = 0
     while index < pending.count {
       let more =
         if pasting {
-          readPaste(at: &index, emit: { keys.append($0) })
+          readPaste(at: &index, emit: emit)
+        } else if skippingSequence {
+          skipSequence(at: &index)
         } else {
-          readKey(at: &index, emit: { keys.append($0) })
+          readKey(at: &index, emit: emit)
         }
       if !more { break }
     }
@@ -59,13 +83,19 @@ struct KeyDecoder {
   }
 
   /// What waiting bytes amount to when nothing more came in `escapeWait`: a lone Escape is `.escape`. An unfinished
-  /// sequence or UTF-8 character is dropped, and an unfinished paste stays.
+  /// UTF-8 character is dropped, as `.invalid`, an unfinished sequence is dropped, and an unfinished paste stays.
   mutating func flush() -> [Key] {
+    skippingSequence = false
     if pasting { return [] }
-    let lone = pending == [Self.escape]
+    let key: Key? =
+      switch pending.first {
+      case Self.escape: pending.count == 1 ? .escape : nil
+      case let lead? where lead >= 0x80: .invalid
+      default: nil
+      }
     Self.wipe(&pending)
     pending = []
-    return lone ? [.escape] : []
+    return key.map { [$0] } ?? []
   }
 
   /// Overwrites and empties everything that the decoder holds, the waiting bytes and a paste in progress, and leaves it
@@ -76,6 +106,8 @@ struct KeyDecoder {
     pending = []
     pasted = []
     pasting = false
+    overflowing = false
+    skippingSequence = false
   }
 
   /// Reads what is at `index` outside a paste, moving `index` past it. Returns false when the bytes there are not all
@@ -94,7 +126,7 @@ struct KeyDecoder {
     case 0x01...0x1A:
       emit(.control(Character(Unicode.Scalar(byte + 0x60))))
     case 0x00, 0x1C...0x1F:
-      break
+      emit(.invalid)
     case 0x20...0x7E:
       emit(.character(Character(Unicode.Scalar(byte))))
     default:
@@ -104,13 +136,27 @@ struct KeyDecoder {
     return true
   }
 
-  /// Reads a sequence that starts with Escape.
+  /// Reads a sequence that starts with Escape. An Escape that a control byte follows is the Escape key, and the control
+  /// byte is read as it would be alone, so that Escape and then Control-C still end the interface. An Escape that a
+  /// byte of 0x80 or more follows is dropped, and that byte read as it would be alone.
   private mutating func readEscape(at index: inout Int, emit: (Key) -> Void) -> Bool {
     guard index + 1 < pending.count else { return false }
     switch pending[index + 1] {
+    case 0x00..<0x20, 0x7F:
+      emit(.escape)
+      index += 1
+    case 0x80...0xFF:
+      index += 1
     case 0x5B:
       var end = index + 2
-      while end < pending.count, (0x20...0x3F).contains(pending[end]) { end += 1 }
+      while end < pending.count, (0x20...0x3F).contains(pending[end]) {
+        end += 1
+        if end - index >= Self.sequenceLimit {
+          skippingSequence = true
+          index = end
+          return true
+        }
+      }
       guard end < pending.count else { return false }
       let final = pending[end]
       guard (0x40...0x7E).contains(final) else {
@@ -127,6 +173,16 @@ struct KeyDecoder {
     default:
       index += 2
     }
+    return true
+  }
+
+  /// Throws away the rest of a sequence that went over `sequenceLimit`: its parameter bytes, and the final byte that
+  /// ends it. A byte that is neither ends the skipping and is read as a key.
+  private mutating func skipSequence(at index: inout Int) -> Bool {
+    while index < pending.count, (0x20...0x3F).contains(pending[index]) { index += 1 }
+    guard index < pending.count else { return true }
+    skippingSequence = false
+    if (0x40...0x7E).contains(pending[index]) { index += 1 }
     return true
   }
 
@@ -168,7 +224,8 @@ struct KeyDecoder {
     }
   }
 
-  /// Reads one UTF-8 character that starts with a byte of 0x80 or more. An invalid byte is dropped.
+  /// Reads one UTF-8 character that starts with a byte of 0x80 or more. What is not a character is dropped, as
+  /// `.invalid`.
   private mutating func readCharacter(at index: inout Int, emit: (Key) -> Void) -> Bool {
     let lead = pending[index]
     let length: Int
@@ -178,6 +235,7 @@ struct KeyDecoder {
     case 0xE0...0xEF: (length, minimum) = (3, 0x800)
     case 0xF0...0xF4: (length, minimum) = (4, 0x10000)
     default:
+      emit(.invalid)
       index += 1
       return true
     }
@@ -186,6 +244,7 @@ struct KeyDecoder {
       guard index + offset < pending.count else { return false }
       let next = pending[index + offset]
       guard next & 0xC0 == 0x80 else {
+        emit(.invalid)
         index += offset
         return true
       }
@@ -194,31 +253,50 @@ struct KeyDecoder {
     index += length
     if value >= minimum, let scalar = Unicode.Scalar(value), scalar.properties.generalCategory != .control {
       emit(.character(Character(scalar)))
+    } else {
+      emit(.invalid)
     }
     return true
   }
 
   /// Takes what a paste brought, up to its end marker, which ends it. Returns false when what is left is all, or the
-  /// start of the end marker.
+  /// start of the end marker. A paste that goes over `pasteLimit` is wiped as soon as it does, and the rest of it is
+  /// read and thrown away, so that it ends in `.pasteTooLarge`.
   private mutating func readPaste(at index: inout Int, emit: (Key) -> Void) -> Bool {
     let marker = Self.pasteEnd
     let count = pending.count
     var start = index
     while start + marker.count <= count, !pending[start...].starts(with: marker) { start += 1 }
     if start + marker.count <= count {
-      pasted.append(contentsOf: pending[index..<start])
+      keep(pending[index..<start])
       index = start + marker.count
-      let whole = pasted
-      pasted = []
       pasting = false
-      emit(.paste(whole))
+      if overflowing {
+        overflowing = false
+        emit(.pasteTooLarge)
+      } else {
+        let whole = pasted
+        pasted = []
+        emit(.paste(whole))
+      }
       return true
     }
-    var keep = min(marker.count - 1, count - index)
-    while keep > 0, !pending[(count - keep)...].elementsEqual(marker.prefix(keep)) { keep -= 1 }
-    pasted.append(contentsOf: pending[index..<(count - keep)])
-    index = count - keep
+    var partial = min(marker.count - 1, count - index)
+    while partial > 0, !pending[(count - partial)...].elementsEqual(marker.prefix(partial)) { partial -= 1 }
+    keep(pending[index..<(count - partial)])
+    index = count - partial
     return false
+  }
+
+  /// Adds what a paste brought to `pasted`, unless the paste is over the limit, in which case it is overwritten and
+  /// emptied, and nothing more is kept.
+  private mutating func keep(_ bytes: ArraySlice<UInt8>) {
+    guard !overflowing else { return }
+    pasted.append(contentsOf: bytes)
+    guard pasted.count > Self.pasteLimit else { return }
+    Self.wipe(&pasted)
+    pasted = []
+    overflowing = true
   }
 
   /// Overwrites `bytes` with zeros, in a way the compiler may not drop.
