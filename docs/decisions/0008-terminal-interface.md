@@ -209,7 +209,7 @@ A value that a person takes out of keystow most often goes into another program:
 
 - Decision 0003 lists `keystow` with no command among the reveal commands, and says that a harness allows `keystow help` rather than `keystow` alone. Decision 0006 counts the copy among what opens a protected value.
 - The work of `ls`, `show`, `check`, `open`, `set`, `edit`, `mv` and `rm` lies in operations that the commands and the interface share. What a command prints and the codes it exits with do not change.
-- The launch of a wrapped command does not change, and loads no framework more than before.
+- The launch of a wrapped command does not change, and loads no framework more than before. [Decision 0004](0004-injection.md#with-the-interface) has its figures, measured beside those of 0.2.0.
 - A copy costs a touch. A Mac without Touch ID copies no value from the interface.
 - The interface is tested without a terminal, by its state and by the text of the screens it draws, and on a pseudo-terminal, by the modes it sets and puts back. Touch ID and the pasteboard have stand-ins in tests, which approve, refuse and record.
 
