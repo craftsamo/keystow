@@ -17,17 +17,14 @@ struct ShowCommand: ParsableCommand {
   func run() throws {
     let context = Context.running
     let name = try ItemName(self.name)
-    let items = try context.makeStore().items()
-    guard let item = items.first(where: { $0.name == name }) else { throw KeystowError.notFound(name) }
-    let referredBy = items.filter { other in
-      other.document?.references.contains { $0.target == name } ?? false
-    }.map(\.name)
+    let details = try ItemDetails.of(name, among: try context.makeStore().items())
     if json {
-      var object = JSONOutput.item(item)
-      object["referred_by"] = referredBy.map(\.rawValue)
+      var object = JSONOutput.item(details.item)
+      object["referred_by"] = details.referredBy.map(\.rawValue)
       context.streams.output(JSONOutput.encode(["format": JSONOutput.format, "item": object]))
     } else {
-      context.streams.output(Self.describe(item, referredBy: referredBy, existing: Set(items.map(\.name))))
+      context.streams.output(
+        Self.describe(details.item, referredBy: details.referredBy, existing: details.existing))
     }
   }
 
@@ -72,9 +69,6 @@ struct OpenCommand: ParsableCommand {
   func run() throws {
     let context = Context.running
     let name = try ItemName(self.name)
-    guard let document = try context.makeStore().item(name).document else { throw KeystowError.unreadable(name) }
-    // The url field holds only an https: or http: URL, so only the browser starts.
-    guard case .text(let url)? = document.fields[FieldKey(.url)] else { throw KeystowError.noURL(name) }
-    try context.openURL(url)
+    try context.openURL(try urlToOpen(name, in: try context.makeStore()))
   }
 }
