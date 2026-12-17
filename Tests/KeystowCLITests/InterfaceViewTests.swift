@@ -71,7 +71,7 @@ import Testing
         "│                                      ││                                                          │",
         "│                                      ││                                                          │",
         "╰──────────────────────────────────────╯╰──────────────────────────────────────────────────────────╯",
-        " / filter  o open  c check  r reload  ? keys  q quit",
+        " / filter  n new  v value  o open  c check  r reload  ? keys  q quit",
       ])
   }
 
@@ -187,7 +187,7 @@ import Testing
     press(&state, [.enter])
     let kept = InterfaceView.draw(state, size: wide, home: nil)
     #expect(kept.cursor == nil && kept.screen.text.contains("items (filter: tok)"))
-    #expect(kept.screen.text.hasSuffix(" / filter  o open  c check  r reload  ? keys  q quit"))
+    #expect(kept.screen.text.hasSuffix(" / filter  n new  v value  o open  c check  r reload  ? keys  q quit"))
     press(&state, [.character("/"), .character("z")])
     #expect(lines(state, wide)[2].hasPrefix("│ no item matches"))
     #expect(InterfaceView.draw(state, size: wide, home: nil).screen.cell(x: 2, y: 2).style.dim)

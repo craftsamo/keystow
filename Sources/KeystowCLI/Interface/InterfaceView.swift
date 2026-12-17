@@ -3,14 +3,14 @@ import KeystowCore
 /// Draws the interface's state on a screen of cells (decision 0008). It writes nothing to the terminal; the loop hands
 /// the screen to the renderer.
 enum InterfaceView {
-  /// The cells of the key column of the item's pane, which the value column follows.
-  private static let keyColumnWidth = 13
+  /// The cells of the key column of the item's pane, which the value column follows, and of the labels of a form's rows.
+  static let keyColumnWidth = 13
 
   /// The cells that a row of the tree keeps at its right end for the item's type.
   private static let typeColumnWidth = 12
 
   /// The bottom line while no message and no filter takes its place.
-  private static let keysLine = " / filter  o open  c check  r reload  ? keys  q quit"
+  private static let keysLine = " / filter  n new  v value  o open  c check  r reload  ? keys  q quit"
 
   /// The bottom line until the first read of the store arrives.
   private static let readingText = " reading the store…"
@@ -27,8 +27,8 @@ enum InterfaceView {
   /// What a row of the tree shows in place of the type of an item that is not readable.
   private static let unreadableType = "unreadable"
 
-  /// What marks, at the left edge of the tree, a row whose item has a problem.
-  private static let problemMark = "!"
+  /// What marks, at the left edge of the tree, a row whose item has a problem, and a row of a form that has one.
+  static let problemMark = "!"
 
   /// The cells that a row's folder marker or its blank takes, with the space after it.
   private static let markerWidth = 2
@@ -58,9 +58,9 @@ enum InterfaceView {
     }
   }
 
-  /// The screen for `state` at `size`, and where the cursor goes: only while the filter is typed, at the end of its
-  /// text in the bottom line; `nil` otherwise. `home` is the home directory, written `~` at the start of the store's
-  /// path.
+  /// The screen for `state` at `size`, and where the cursor goes: while the filter is typed, at the end of its text in
+  /// the bottom line, and while a form is open, in the text of the row that has the focus; `nil` otherwise. `home` is
+  /// the home directory, written `~` at the start of the store's path.
   static func draw(_ state: InterfaceState, size: TerminalSession.Size, home: String?) -> (
     screen: Screen, cursor: (x: Int, y: Int)?
   ) {
@@ -71,6 +71,10 @@ enum InterfaceView {
       return (screen, nil)
     }
     drawTopLine(state, home: home, on: &screen)
+    if let form = state.form {
+      let cursor = drawForm(form, of: state, on: &screen, layout: layout)
+      return (screen, cursor)
+    }
     if state.overlay != nil {
       drawOverlay(state, on: &screen, layout: layout)
       return (screen, nil)
