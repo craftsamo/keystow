@@ -13,6 +13,8 @@ enum InterfaceEffect: Equatable, Sendable {
   case edit(name: ItemName, changes: FieldChanges)
   /// Rename an item, or a folder and every item in it, and rewrite the references to them, as `mv` does.
   case move(MoveTarget)
+  /// Remove the item `name`, as `rm` does.
+  case remove(ItemName)
 }
 
 /// What a change said, until the next key: one line for the bottom of the screen, or several, which show in a box over
@@ -74,6 +76,12 @@ struct InterfaceState {
   /// What a form says of a change that failed with something that is not a `KeystowError`.
   private static let unchangedItem = "the item could not be changed"
 
+  /// What the bottom line says when `d` finds nothing selected.
+  private static let selectToRemove = "select an item to remove it"
+
+  /// What the bottom line says when `d` finds a folder selected.
+  private static let selectToRemoveNotAFolder = "select an item to remove it; rm takes no folder"
+
   /// What the bottom line says when `m` finds nothing selected.
   private static let selectToMove = "select an item or a folder to move it"
 
@@ -129,8 +137,12 @@ struct InterfaceState {
   /// The form that covers the tree and the item, and takes the keys until it is closed; `nil` when none is open.
   private(set) var form: ItemForm?
 
-  /// Whether the form's change is being made. The form then takes no key but the ones that leave or stop.
+  /// Whether the change of the form, or of the removal, is being made. Neither takes a key but the ones that leave or
+  /// stop.
   private(set) var isSaving = false
+
+  /// The item that the box of a removal asks about, until `y` confirms it or a key cancels it.
+  private(set) var removal: ItemName?
 
   /// Whether the change that is being made waits for a Touch ID dialog, as `edit` does when it takes an item out of
   /// `protected`.
@@ -191,6 +203,8 @@ struct InterfaceState {
     default:
       if form != nil {
         effect = handleForm(key)
+      } else if let removal {
+        effect = handleRemoval(key, of: removal)
       } else if let overlay {
         effect = handleOverlay(key, overlay, layout: layout)
       } else if isFiltering {
@@ -273,6 +287,7 @@ struct InterfaceState {
   /// the warnings that the command would write, a line for each, or else what was done.
   mutating func finishChange(_ outcome: ChangeOutcome) {
     closeForm()
+    removal = nil
     message = InterfaceMessage(
       lines: outcome.notices.isEmpty ? [outcome.done] : outcome.notices.map(\.message), isError: false)
   }
@@ -283,8 +298,13 @@ struct InterfaceState {
   mutating func failChange(_ error: any Error) {
     if let failure = error as? PartialFailure {
       closeForm()
+      removal = nil
       let lines = partialFailureLines(failure.cause, changes: failure.changes.map(\.description))
       message = InterfaceMessage(lines: lines, isError: true)
+    } else if removal != nil {
+      removal = nil
+      isSaving = false
+      message = InterfaceMessage(text: (error as? KeystowError)?.message ?? Self.unchangedItem, isError: true)
     } else {
       failStoring((error as? KeystowError)?.message ?? Self.unchangedItem)
     }
@@ -313,7 +333,7 @@ struct InterfaceState {
     switch key {
     case .control("c"): .quit
     case .control("z"): .suspend
-    case .character("q"): isFiltering || form != nil ? nil : .quit
+    case .character("q"): isFiltering || form != nil || removal != nil ? nil : .quit
     default: nil
     }
   }
@@ -444,6 +464,29 @@ struct InterfaceState {
     form = ItemForm(.edit(name, current: document))
   }
 
+  /// A key while the box of a removal asks: `y` removes the item, Escape and `n` cancel, and no other key does anything.
+  /// Once the item is being removed, no key does.
+  private mutating func handleRemoval(_ key: Key, of name: ItemName) -> InterfaceEffect? {
+    guard !isSaving else { return nil }
+    switch key {
+    case .character("y"):
+      isSaving = true
+      return .remove(name)
+    case .character("n"), .escape: removal = nil
+    default: break
+    }
+    return nil
+  }
+
+  /// `d`: opens the box that asks whether to remove the selected item, or says why it cannot.
+  private mutating func openRemoval() {
+    switch selected {
+    case .item(let name)?: removal = name
+    case .folder?: message = InterfaceMessage(text: Self.selectToRemoveNotAFolder, isError: true)
+    case nil: message = InterfaceMessage(text: Self.selectToRemove, isError: true)
+    }
+  }
+
   /// `m`: opens the form of a new name for the selected item, or a new path for the selected folder, or says that there
   /// is none.
   private mutating func openMoveForm() {
@@ -550,6 +593,7 @@ struct InterfaceState {
     case .character("v"): openNewValueForm()
     case .character("e"): openEditForm()
     case .character("m"): openMoveForm()
+    case .character("d"): openRemoval()
     case .character("o"):
       if case .item(let name)? = selected { return .openURL(name) }
       message = InterfaceMessage(text: "select an item to open its url", isError: true)

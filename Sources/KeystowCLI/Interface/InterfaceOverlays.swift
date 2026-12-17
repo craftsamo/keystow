@@ -1,3 +1,5 @@
+import KeystowCore
+
 /// The parts of the interface that cover the tree and the item, or the whole screen (decision 0008): the list of keys,
 /// the list of problems, a message of several lines, and the message that the terminal is too small.
 extension InterfaceView {
@@ -13,6 +15,18 @@ extension InterfaceView {
   /// What a problem's line starts with, which the list of problems leaves out.
   private static let problemPrefix = "problem: "
 
+  /// What the box of a removal says when no item refers to the item.
+  private static let noReferrersText = "no item refers to it"
+
+  /// What the box of a removal says before the items that refer to the item.
+  private static let referrersText = "referred to by:"
+
+  /// What the box of a removal and the bottom line offer.
+  private static let removalKeysText = "y remove  n cancel"
+
+  /// What the bottom line says while the item is being removed.
+  private static let removingText = " removing…"
+
   /// The title of the box that a message of several lines shows in.
   private static let messageBoxTitle = "messages"
 
@@ -24,6 +38,9 @@ extension InterfaceView {
 
   /// The least width of a box, so that its title shows.
   private static let minimumOverlayWidth = 20
+
+  /// The cells that the frame of a box takes in its top line besides the title: its corners, and the marks next to it.
+  private static let titleFrameCells = 6
 
   /// The lines of a box's frame, its top and its bottom.
   private static let boxFrameLines = 2
@@ -46,6 +63,7 @@ extension InterfaceView {
     ("v", "gives the item a new value"),
     ("e", "changes the item's fields, references and exposure"),
     ("m", "renames the item, or the folder with every item under it"),
+    ("d", "removes the item, once you confirm it"),
     ("o", "opens the item's url in the browser"),
     ("r", "reads the store again"),
     ("?", "lists every key"),
@@ -85,6 +103,29 @@ extension InterfaceView {
     }
   }
 
+  /// The box that asks whether to remove the item `name`, over the panes: the items that refer to it, which `rm` leaves
+  /// pointing at nothing, and the keys. Names that do not fit are left out, with how many.
+  static func drawRemoval(
+    of name: ItemName, in state: InterfaceState, on screen: inout Screen, layout: InterfaceLayout
+  ) {
+    let referrers = (try? ItemDetails.of(name, among: state.snapshot.items))?.referredBy ?? []
+    // The room that is left for the items once the first line, the blank line and the keys have theirs.
+    let room = max(1, layout.visibleRows - 3)
+    var rows = [(referrers.isEmpty ? noReferrersText : referrersText, "")]
+    let shown = referrers.count > room ? room - 1 : referrers.count
+    rows += referrers.prefix(shown).map { ($0.rawValue, "") }
+    if shown < referrers.count { rows.append(("and \(referrers.count - shown) more", "")) }
+    rows += [("", ""), (removalKeysText, "")]
+    let bottom = screen.lines - 1
+    screen.fill(x: 0, y: bottom, width: screen.columns, height: 1, style: .plain)
+    drawBox(title: "remove \(name)?", rows: rows, selected: nil, offset: 0, on: &screen, layout: layout)
+    if state.isSaving {
+      screen.put(removingText, x: 0, y: bottom, style: TextStyle(dim: true))
+    } else {
+      screen.put(" " + removalKeysText, x: 0, y: bottom)
+    }
+  }
+
   /// The box over the panes that says what a change said in several lines, one on each line: the lines that fit, cut to
   /// the width of the box. It stays until the next key.
   static func drawMessageBox(_ message: InterfaceMessage, on screen: inout Screen, layout: InterfaceLayout) {
@@ -104,7 +145,9 @@ extension InterfaceView {
     let hasSecond = rows.contains { !$0.1.isEmpty }
     let secondWidth = rows.map { CellWidth.of($0.1) }.max() ?? 0
     let contentWidth = firstWidth + (hasSecond ? columnGap + secondWidth : 0)
-    let width = min(screen.columns, max(minimumOverlayWidth, contentWidth + 2 * (margin + 1)))
+    // The title shows whole where it can: the frame takes 6 cells besides it.
+    let width = min(
+      screen.columns, max(minimumOverlayWidth, contentWidth + 2 * (margin + 1), CellWidth.of(title) + titleFrameCells))
     let visible = max(0, min(rows.count, layout.visibleRows))
     let height = visible + boxFrameLines
     let x = (screen.columns - width) / 2

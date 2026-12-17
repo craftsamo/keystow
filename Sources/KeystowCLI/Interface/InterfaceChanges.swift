@@ -25,6 +25,12 @@ struct ChangeOutcome: Sendable {
     return ChangeOutcome(select: .folder(folder.to), notices: notices, done: "moved \(folder.from) to \(folder.to)")
   }
 
+  /// An item that was removed. The selection goes to the nearest row, and the warnings are about the references that
+  /// it left pointing at nothing.
+  static func removed(_ name: ItemName, notices: [Notice]) -> ChangeOutcome {
+    ChangeOutcome(select: nil, notices: notices, done: "removed \(name)")
+  }
+
   /// An item whose fields or exposure were changed.
   static func edited(_ name: ItemName, notices: [Notice]) -> ChangeOutcome {
     ChangeOutcome(select: .item(name), notices: notices, done: "edited \(name)")
@@ -52,6 +58,8 @@ extension InterfaceEffect {
       return ({ .edited(name, notices: try KeystowCLI.edit(name, changes: changes, in: $0)) }, nil)
     case .move(let target):
       return ({ .moved(target, notices: try KeystowCLI.move(target, in: $0)) }, nil)
+    case .remove(let name):
+      return ({ .removed(name, notices: try KeystowCLI.remove([name], in: $0)) }, nil)
     case .quit, .suspend, .reload, .openURL:
       return nil
     }

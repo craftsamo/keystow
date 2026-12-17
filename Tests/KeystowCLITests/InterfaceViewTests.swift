@@ -71,7 +71,7 @@ import Testing
         "│                                      ││                                                          │",
         "│                                      ││                                                          │",
         "╰──────────────────────────────────────╯╰──────────────────────────────────────────────────────────╯",
-        " / filter  n new  v value  e edit  m move  o open  c check  r reload  ? keys  q quit",
+        " / filter  n new  v value  e edit  m move  d remove  o open  c check  r reload  ? keys  q quit",
       ])
   }
 
@@ -189,7 +189,7 @@ import Testing
     #expect(kept.cursor == nil && kept.screen.text.contains("items (filter: tok)"))
     #expect(
       kept.screen.text.hasSuffix(
-        " / filter  n new  v value  e edit  m move  o open  c check  r reload  ? keys  q quit"))
+        " / filter  n new  v value  e edit  m move  d remove  o open  c check  r reload  ? keys  q quit"))
     press(&state, [.character("/"), .character("z")])
     #expect(lines(state, wide)[2].hasPrefix("│ no item matches"))
     #expect(InterfaceView.draw(state, size: wide, home: nil).screen.cell(x: 2, y: 2).style.dim)
@@ -234,7 +234,7 @@ import Testing
     state.message = InterfaceMessage(lines: notices.map(\.message), isError: false)
     let rows = lines(state, wide)
     #expect(
-      rows[15] == " / filter  n new  v value  e edit  m move  o open  c check  r reload  ? keys  q quit")
+      rows[15] == " / filter  n new  v value  e edit  m move  d remove  o open  c check  r reload  ? keys  q quit")
     let box = rows.firstIndex { $0.contains("╭─ messages ") }!
     #expect(rows[box + 1].contains("│ " + notices[0].message))
     #expect(rows[box + 2].contains("│ " + notices[1].message) && rows[box + 3].contains("╰"))
@@ -243,6 +243,39 @@ import Testing
     state.message = InterfaceMessage(lines: [notices[0].message], isError: false)
     let single = lines(state, wide)
     #expect(single[15] == " " + notices[0].message && !single.joined().contains("messages"))
+  }
+
+  @Test func asksInABoxWhetherToRemoveAnItemAndListsWhatReferToIt() {
+    var state = state(selecting: token)
+    press(&state, [.character("d")])
+    let drawn = InterfaceView.draw(state, size: wide, home: nil)
+    let rows = drawn.screen.text.components(separatedBy: "\n")
+    let box = rows.firstIndex { $0.contains("╭─ remove acme/web/TOKEN? ") }!
+    #expect(drawn.cursor == nil)
+    #expect(rows[box + 1].contains("│ referred to by:") && rows[box + 2].contains("│ acme/web/DEPLOY"))
+    #expect(rows[box + 4].contains("│ y remove  n cancel") && rows[box + 5].contains("╰"))
+    #expect(rows[15] == " y remove  n cancel")
+    // An item that nothing refers to says so, and the box says that it is being removed once `y` was pressed.
+    press(&state, [.escape])
+    state.select(Fixtures.name("acme/web/DEPLOY"))
+    press(&state, [.character("d"), .character("y")])
+    let lonely = lines(state, wide)
+    #expect(lonely.contains { $0.contains("│ no item refers to it") } && !lonely.joined().contains("referred to by"))
+    #expect(lonely[15] == " removing…")
+  }
+
+  @Test func cutsTheItemsThatReferToTheItemToWhatFitsAndSaysHowManyMore() {
+    let referrers = (0..<9).map { index -> StoredItem in
+      let document = ItemDocument(exposure: .inject, fields: [try! FieldKey("source"): .reference(token)])
+      return StoredItem(name: Fixtures.name("x/R\(index)"), document: document, created: nil, modified: nil)
+    }
+    var state = state(selecting: token, items: items() + referrers)
+    let small = TerminalSession.Size(columns: 80, lines: 10)
+    press(&state, [.character("d")], size: small)
+    let rows = lines(state, small)
+    // Six rows fit: the first line, two items, the one that counts the rest, a blank line and the keys.
+    #expect(rows.contains { $0.contains("│ and 8 more") } && rows.contains { $0.contains("│ y remove  n cancel") })
+    #expect(rows.filter { $0.contains("│ acme/web/DEPLOY") || $0.contains("│ x/R") }.count == 2)
   }
 
   @Test func skipsTheLinesTheItemIsScrolledByAndCountsThem() {
