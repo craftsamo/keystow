@@ -96,8 +96,6 @@ private struct Prompted {
   let echoesAfterwards: Bool
 }
 
-struct NoPseudoTerminal: Error {}
-
 /// The prompt gave no answer in the time that a test waits for one.
 private struct NoAnswer: Error {}
 
@@ -146,34 +144,4 @@ private func prompt(typing chunks: [[UInt8]], showing text: String? = nil) throw
   return Prompted(
     answer: try answer.get(), shown: shown, leftover: unreadBytes(secondary),
     echoesAfterwards: settings.c_lflag & tcflag_t(ECHO) != 0)
-}
-
-/// What the primary side shows, read until `marker` appears or the terminal stays quiet for a while.
-func shownText(_ primary: Int32, until marker: String?) -> String {
-  var shown: [UInt8] = []
-  var buffer = [UInt8](repeating: 0, count: 1024)
-  var waiting = pollfd(fd: primary, events: Int16(POLLIN), revents: 0)
-  while poll(&waiting, 1, marker == nil ? 100 : 5_000) > 0 {
-    let count = read(primary, &buffer, buffer.count)
-    guard count > 0 else { break }
-    shown += buffer[0..<count]
-    if let marker, String(decoding: shown, as: UTF8.self).contains(marker) { break }
-  }
-  return String(decoding: shown, as: UTF8.self)
-}
-
-/// How many bytes wait unread on the secondary side, partial lines included.
-func unreadBytes(_ secondary: Int32) -> Int {
-  var settings = termios()
-  tcgetattr(secondary, &settings)
-  var raw = settings
-  raw.c_lflag &= ~tcflag_t(ICANON)
-  withUnsafeMutableBytes(of: &raw.c_cc) { characters in
-    characters[Int(VMIN)] = 0
-    characters[Int(VTIME)] = 0
-  }
-  tcsetattr(secondary, TCSANOW, &raw)
-  defer { tcsetattr(secondary, TCSANOW, &settings) }
-  var buffer = [UInt8](repeating: 0, count: 8192)
-  return max(0, read(secondary, &buffer, buffer.count))
 }

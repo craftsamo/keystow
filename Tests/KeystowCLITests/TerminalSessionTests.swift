@@ -149,31 +149,6 @@ extension SignalSuites {
   }
 }
 
-/// Runs `body` with a new pseudo-terminal: its primary side, and its secondary side that a session takes. Both close
-/// afterwards.
-func withPseudoTerminal(_ body: (_ primary: Int32, _ secondary: Int32) throws -> Void) throws {
-  var primary: Int32 = -1
-  var secondary: Int32 = -1
-  guard openpty(&primary, &secondary, nil, nil, nil) == 0 else { throw NoPseudoTerminal() }
-  defer {
-    close(primary)
-    close(secondary)
-  }
-  try body(primary, secondary)
-}
-
-/// Types `text`'s first `count` bytes on the primary side, and returns what was written.
-func write(_ primary: Int32, _ text: String, _ count: Int) -> Int {
-  Array(text.utf8).withUnsafeBytes { Darwin.write(primary, $0.baseAddress, count) }
-}
-
-/// The terminal's settings as they are now.
-func settings(_ terminal: Int32) -> termios {
-  var settings = termios()
-  tcgetattr(terminal, &settings)
-  return settings
-}
-
 private func controlCharacter(_ settings: termios, _ index: Int32) -> UInt8 {
   withUnsafeBytes(of: settings.c_cc) { $0[Int(index)] }
 }
