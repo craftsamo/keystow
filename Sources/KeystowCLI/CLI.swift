@@ -43,6 +43,7 @@ public enum CLI {
 }
 
 /// keystow's root command. It takes no option but `--help` and `--version`, so nothing comes before a command name.
+/// With no command it opens the interface at a terminal, and prints its usage anywhere else (decision 0008).
 struct Root: ParsableCommand {
   static let configuration = CommandConfiguration(
     commandName: "keystow",
@@ -54,4 +55,10 @@ struct Root: ParsableCommand {
       AllowCommand.self, GetCommand.self, ExportCommand.self, BackupCommand.self, RekeyCommand.self, RunCommand.self,
     ]
   )
+
+  mutating func run() throws {
+    let context = Context.running
+    guard Interface.opens(in: context) else { throw CleanExit.helpRequest(Root.self) }
+    try Interface.run(in: context, input: context.interfaceTerminal.input, output: context.interfaceTerminal.output)
+  }
 }
