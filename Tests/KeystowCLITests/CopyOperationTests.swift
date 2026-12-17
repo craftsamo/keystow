@@ -1,5 +1,6 @@
 import KeystowCore
 import KeystowTestSupport
+import Synchronization
 import Testing
 
 @testable import KeystowCLI
@@ -85,6 +86,76 @@ import Testing
       let before = openings.value
       #expect(throws: KeystowError.self) { try copiedValue(of: name, in: context) }
       #expect(keys.reasons.isEmpty && openings.value == before)
+    }
+  }
+
+  /// A context over `testStore` whose Mac's keys are asked for once, after the item's metadata was read and before its
+  /// value is: `copiedValue` makes its `Protection` there, so `change` runs between the two reads, as another process
+  /// that changed the item would.
+  private func context(
+    over testStore: TestStore, keys: SoftwareMacKeys, changingMeanwhile change: @escaping @Sendable () -> Void
+  ) -> Context {
+    let changed = Mutex(false)
+    var context = testContext(store: testStore, keys: keys)
+    context.macKeys = {
+      let isFirst = changed.withLock { changed in
+        defer { changed = true }
+        return !changed
+      }
+      if isFirst { change() }
+      return keys
+    }
+    return context
+  }
+
+  @Test func refusesAProtectedItemThatLostItsProtectionBetweenTheReadsAndAsksForNothing() throws {
+    try withTestStore { testStore in
+      let keys = SoftwareMacKeys()
+      try setUpTier(of: testStore, keys: keys)
+      store(["--exposure", "protected"], in: testStore, keys: keys)
+      nonisolated(unsafe) let shared = testStore
+      let name = name.rawValue
+      let context = context(over: testStore, keys: keys) {
+        #expect(run(["edit", name, "--exposure", "inject"], store: shared, keys: keys).code == 0)
+      }
+      #expect(throws: KeystowError.tierChanged) { try copiedValue(of: self.name, in: context) }
+      // The item is unsealed now, as the other process left it, and the only dialog was the one of that change.
+      #expect(try testStore.open().item(self.name).document?.exposure == .inject)
+      #expect(keys.reasons == [Protection.reasonToUnprotect(self.name)])
+    }
+  }
+
+  @Test func refusesAnItemThatWasProtectedBetweenTheReadsAfterItsApproval() throws {
+    try withTestStore { testStore in
+      let keys = SoftwareMacKeys()
+      try setUpTier(of: testStore, keys: keys)
+      store(in: testStore, keys: keys)
+      nonisolated(unsafe) let shared = testStore
+      let (name, value) = (name.rawValue, value)
+      let context = context(over: testStore, keys: keys) {
+        let input = FakeInput(standardInput: Array(value.utf8))
+        let arguments = ["set", name, "--replace", "--exposure", "protected"]
+        #expect(run(arguments, store: shared, input: input, keys: keys).code == 0)
+      }
+      // The dialog was the copy's, and what was read after it was sealed text, which is no value.
+      #expect(throws: KeystowError.tierChanged) { try copiedValue(of: self.name, in: context) }
+      #expect(keys.reasons == [Protection.reasonToCopy(self.name)])
+    }
+  }
+
+  @Test func raisesNoDialogWhenTheCopyIsStoppedBeforeAsking() throws {
+    for protects in [false, true] {
+      try withTestStore { testStore in
+        let keys = SoftwareMacKeys()
+        try setUpTier(of: testStore, keys: keys)
+        store(protects ? ["--exposure", "protected"] : [], in: testStore, keys: keys)
+        let before = keys.reasons.count
+        #expect(throws: CopyPermit.Revoked.self) {
+          try copiedValue(
+            of: name, in: testContext(store: testStore, keys: keys), beforeAsking: { throw CopyPermit.Revoked() })
+        }
+        #expect(keys.reasons.count == before)
+      }
     }
   }
 

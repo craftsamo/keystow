@@ -58,11 +58,14 @@ import Testing
   }
 
   @Test func writesNothingOnceTheInterfaceRevokedTheCopy() throws {
-    try withContext { context, clipboard in
+    let keys = SoftwareMacKeys()
+    try withContext(keys: keys) { context, clipboard in
       let permit = CopyPermit()
       #expect(permit.revoke() == nil)
       #expect(throws: CopyPermit.Revoked.self) { try copyToClipboard(name, in: context, permit: permit) }
       #expect(clipboard.writes.isEmpty)
+      // It was revoked before the worker asked, so that the worker did not ask.
+      #expect(keys.reasons.isEmpty)
       var delivered = false
       permit.deliver { delivered = true }
       #expect(!delivered)
