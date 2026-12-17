@@ -3,8 +3,8 @@ import Testing
 
 @testable import KeystowCLI
 
-/// The stand-in that the interface's tests use for the pasteboard, and the one thing of the real one that can be tested
-/// without writing to the user's clipboard.
+/// The stand-in that the interface's tests use for the pasteboard, and what of the real one can be tested with no
+/// pasteboard at all.
 @Suite struct ClipboardTests {
   private let value = RecordingClipboard.madeUpValue
 
