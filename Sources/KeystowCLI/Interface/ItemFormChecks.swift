@@ -1,0 +1,97 @@
+import KeystowCore
+
+extension ItemForm {
+  /// Why a protected exposure is refused in a store that cannot seal.
+  static let cannotProtectProblem = "this store cannot protect a value yet"
+
+  /// What each row would be refused for, as the commands would refuse it (decision 0008: "Checked as it is typed"), one
+  /// reason for each row that has one. `existing` holds the names that items have, and `canSeal` says whether the store
+  /// can protect a value. An empty name, a name that ends in `/` and an empty value are reported once the form has asked
+  /// to be saved.
+  ///
+  /// - A name that is not valid, or is taken.
+  /// - A field's name that `FieldKey` refuses, or that two fields have.
+  /// - A field's text that starts with `=` or that `validateField` refuses, and a reference to a name that is not valid.
+  ///   A reference to an item that does not exist is no problem: it is written with a warning.
+  /// - A protected exposure, for an item that is not protected already, when the store cannot seal.
+  /// - A value that dropped bytes, or that is empty.
+  func problems(existing: Set<ItemName>, canSeal: Bool) -> [RowID: String] {
+    problems(existing: existing, canSeal: canSeal, reportsEmpty: saveAsked)
+  }
+
+  /// Whether the form could be saved: it has no problem, an empty name or value included.
+  func canSave(existing: Set<ItemName>, canSeal: Bool) -> Bool {
+    problems(existing: existing, canSeal: canSeal, reportsEmpty: true).isEmpty
+  }
+
+  private func problems(existing: Set<ItemName>, canSeal: Bool, reportsEmpty: Bool) -> [RowID: String] {
+    var problems = fieldProblems()
+    if case .newItem = kind, let problem = nameProblem(existing: existing, reportsEmpty: reportsEmpty) {
+      problems[.name] = problem
+    }
+    if exposure == .protected, !canSeal, !isProtectedAlready {
+      problems[.exposure] = Self.cannotProtectProblem
+    }
+    switch kind {
+    case .newItem, .newValue:
+      if let refusal = valueInput.refusal {
+        problems[.value] = KeystowError.valueRefused(reason: refusal).message
+      } else if valueInput.isEmpty, reportsEmpty {
+        problems[.value] = KeystowError.valueRefused(reason: "is empty").message
+      }
+    case .edit:
+      break
+    }
+    return problems
+  }
+
+  private var isProtectedAlready: Bool {
+    guard case .edit(_, let current) = kind else { return false }
+    return current.exposure == .protected
+  }
+
+  private func nameProblem(existing: Set<ItemName>, reportsEmpty: Bool) -> String? {
+    // A name that is empty, or that ends in `/` as a folder's prefill does, is not finished: it is reported once save is
+    // asked.
+    if name.isEmpty || name.text.hasSuffix("/") { return reportsEmpty ? KeystowError.invalidName.message : nil }
+    do {
+      let item = try ItemName(name.text)
+      return existing.contains(item) ? KeystowError.alreadyExists(item).message : nil
+    } catch {
+      return Self.message(of: error)
+    }
+  }
+
+  /// The problems of the fields' names and texts, on the rows that hold them. A field that is given twice is reported
+  /// on the row of its name, and a row has the first reason that it is refused for.
+  private func fieldProblems() -> [RowID: String] {
+    let entries = fieldEntries.filter(\.isActive)
+    var counts: [String: Int] = [:]
+    for entry in entries where !entry.field.input.isEmpty { counts[entry.key, default: 0] += 1 }
+    var problems: [RowID: String] = [:]
+    for entry in entries {
+      let key: FieldKey
+      do {
+        key = try FieldKey(entry.key)
+      } catch {
+        problems[entry.keyRow] = Self.message(of: error)
+        continue
+      }
+      if counts[entry.key, default: 0] > 1 {
+        problems[entry.keyRow] = KeystowError.invalidField(key: entry.key, reason: "is given more than once").message
+      }
+      do {
+        if let value = try entry.value() {
+          _ = try FieldChanges(changes: [(key: key, change: .set(value))], exposure: nil)
+        }
+      } catch {
+        if problems[entry.textRow] == nil { problems[entry.textRow] = Self.message(of: error) }
+      }
+    }
+    return problems
+  }
+
+  private static func message(of error: any Error) -> String {
+    (error as? KeystowError)?.message ?? "\(error)"
+  }
+}
