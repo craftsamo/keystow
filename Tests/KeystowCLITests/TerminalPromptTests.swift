@@ -71,21 +71,18 @@ extension SignalSuites {
     }
 
     @Test func showsNoTextWhereItWouldWriteToWhatIsNoTerminal() throws {
-      var primary: Int32 = -1
-      var secondary: Int32 = -1
-      guard openpty(&primary, &secondary, nil, nil, nil) == 0 else { throw NoPseudoTerminal() }
-      var ends: [Int32] = [-1, -1]
-      #expect(pipe(&ends) == 0)
-      defer { for descriptor in [primary, secondary, ends[0], ends[1]] { close(descriptor) } }
-      // The terminal is there to read, and what the prompt would write to is a pipe, as standard error may be.
-      #expect(throws: KeystowError.self) {
-        try TerminalPrompt.ask("Value: ", showing: "not-a-real-key\n", reading: secondary, writing: ends[1])
+      try withPseudoTerminal { _, secondary in
+        var ends: [Int32] = [-1, -1]
+        #expect(pipe(&ends) == 0)
+        defer { for descriptor in ends { close(descriptor) } }
+        // The terminal is there to read, and what the prompt would write to is a pipe, as standard error may be.
+        #expect(throws: KeystowError.self) {
+          try TerminalPrompt.ask("Value: ", showing: "not-a-real-key\n", reading: secondary, writing: ends[1])
+        }
+        var waiting = pollfd(fd: ends[0], events: Int16(POLLIN), revents: 0)
+        #expect(poll(&waiting, 1, 0) == 0)
+        #expect(settings(secondary).c_lflag & tcflag_t(ECHO) != 0)
       }
-      var waiting = pollfd(fd: ends[0], events: Int16(POLLIN), revents: 0)
-      #expect(poll(&waiting, 1, 0) == 0)
-      var settings = termios()
-      tcgetattr(secondary, &settings)
-      #expect(settings.c_lflag & tcflag_t(ECHO) != 0)
     }
   }
 }
