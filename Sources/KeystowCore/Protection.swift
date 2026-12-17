@@ -112,6 +112,11 @@ public struct Protection {
     "take the protection off the item \(name)"
   }
 
+  /// The reason that the dialog shows when the value of the item named `name` is to be copied to the clipboard.
+  public static func reasonToCopy(_ name: ItemName) -> String {
+    "copy the item \(name) to the clipboard"
+  }
+
   /// The reason that the dialog shows when the items named `names` are to be sealed to a new recovery key.
   public static func reasonToRekey(_ names: [ItemName]) -> String {
     names.count == 1
@@ -182,6 +187,19 @@ public struct Protection {
       return try keys.make()
     } catch MacKeysFailure.unavailable(let why) {
       throw KeystowError.touchIDUnavailable(why)
+    }
+  }
+
+  /// One approval of Touch ID alone, whose dialog shows `reason`, for an act that opens no protected value, such as the
+  /// copy of a value that is not protected. It throws `KeystowError.touchIDUnavailable` before any dialog when Touch ID
+  /// cannot be asked for, and `KeystowError.notApproved` when the dialog is not approved.
+  public func approve(reason: String) throws {
+    do {
+      try keys.approve(reason: reason)
+    } catch MacKeysFailure.unavailable(let why) {
+      throw KeystowError.touchIDUnavailable(why)
+    } catch MacKeysFailure.notApproved(let why) {
+      throw KeystowError.notApproved(why)
     }
   }
 

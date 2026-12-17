@@ -66,4 +66,10 @@ public protocol MacKeys: Sendable {
   /// approval up, so that nothing can be opened afterwards. Throws a ``MacKeysFailure``.
   func open(_ values: [SealedValue], with representations: MacKeyRepresentations, reason: String) throws
     -> [SecretValue]
+
+  /// Asks once for the approval of the person at the Mac, with `reason` in the dialog, where nothing is opened under
+  /// it: Touch ID alone, with no password in its place, for as long as ``TouchIDDialog/answerLimit`` seconds. The
+  /// approval is given up at once. Throws a ``MacKeysFailure``: `.unavailable` before any dialog when Touch ID cannot
+  /// be asked for, and `.notApproved` when the dialog is not approved.
+  func approve(reason: String) throws
 }

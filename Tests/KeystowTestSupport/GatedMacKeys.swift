@@ -46,15 +46,25 @@ public final class GatedMacKeys: MacKeys {
   public func open(_ values: [SealedValue], with representations: MacKeyRepresentations, reason: String) throws
     -> [SecretValue]
   {
-    asked.signal()
-    if !isReleased.withLock({ $0 }) {
-      guard gate.wait(timeout: .now() + limit.dispatchInterval) == .success else {
-        throw MacKeysFailure.notApproved(.unanswered)
-      }
-      // The next dialog finds the gate open too.
-      gate.signal()
-    }
+    try waitForRelease()
     return try keys.open(values, with: representations, reason: reason)
+  }
+
+  public func approve(reason: String) throws {
+    try waitForRelease()
+    try keys.approve(reason: reason)
+  }
+
+  /// Says that a dialog was asked for, and waits until ``release()``, or gives up after `limit` as a dialog that nobody
+  /// answered.
+  private func waitForRelease() throws {
+    asked.signal()
+    guard !isReleased.withLock({ $0 }) else { return }
+    guard gate.wait(timeout: .now() + limit.dispatchInterval) == .success else {
+      throw MacKeysFailure.notApproved(.unanswered)
+    }
+    // The next dialog finds the gate open too.
+    gate.signal()
   }
 }
 
