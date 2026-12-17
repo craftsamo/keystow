@@ -5,6 +5,8 @@ enum InterfaceEffect: Equatable, Sendable {
   case quit, suspend, reload
   /// Open the `url` of the item, as `open` does.
   case openURL(ItemName)
+  /// Store the item `name` with `changes` and `value`, as `set` does, and as `set --replace` when `replace` is true.
+  case store(name: ItemName, changes: FieldChanges, replace: Bool, value: SecretValue)
 }
 
 /// A line for the bottom of the screen, until the next key.
@@ -43,6 +45,9 @@ struct InterfaceState {
 
   /// How far a scroll to the end goes before the loop limits it to what there is to scroll.
   private static let furthestScroll = Int.max / 2
+
+  /// What the bottom line says when `v` finds no item selected.
+  private static let selectToGiveValue = "select an item to give it a new value"
 
   /// What the store held at the last load.
   private(set) var snapshot: StoreSnapshot
@@ -84,6 +89,15 @@ struct InterfaceState {
   /// snapshot to speak of, and only the keys that leave or stop act.
   private(set) var isReading = false
 
+  /// Whether the store can seal a protected value, as the last read of it found.
+  private(set) var canSeal = false
+
+  /// The form that covers the tree and the item, and takes the keys until it is closed; `nil` when none is open.
+  private(set) var form: ItemForm?
+
+  /// Whether the form's change is being made. The form then takes no key but the ones that leave or stop.
+  private(set) var isSaving = false
+
   /// The rows that fit in the tree's pane at the last key or `fit(to:)`, or `nil` before there was one.
   private var visibleRows: Int?
 
@@ -115,11 +129,17 @@ struct InterfaceState {
 
   /// Changes the state by `key`, which is read as decision 0008 lists the keys, and returns what the loop is to do.
   /// `layout` says whether the tree and the item stand side by side, and how many rows the tree shows. A paste or
-  /// bytes that are no key do nothing and leave the message.
+  /// bytes that are no key do nothing and leave the message, unless a form is open: they are the form's.
+  ///
+  /// While a form is open its keys are the form's, after Control-C, which wipes what was typed for the value and leaves,
+  /// and Control-Z, which stops and keeps the form.
   mutating func handle(_ key: Key, layout: InterfaceLayout) -> InterfaceEffect? {
-    switch key {
-    case .paste, .pasteTooLarge, .invalid: return nil
-    default: break
+    if key == .control("c") { form?.wipe() }
+    if form == nil {
+      switch key {
+      case .paste, .pasteTooLarge, .invalid: return nil
+      default: break
+      }
     }
     if layout.isTooSmall || isReading { return leavingEffect(of: key) }
     message = nil
@@ -129,7 +149,9 @@ struct InterfaceState {
     case .control("c"): effect = .quit
     case .control("z"): effect = .suspend
     default:
-      if let overlay {
+      if form != nil {
+        effect = handleForm(key)
+      } else if let overlay {
         effect = handleOverlay(key, overlay, layout: layout)
       } else if isFiltering {
         handleFiltering(key)
@@ -144,8 +166,10 @@ struct InterfaceState {
 
   /// Takes a new snapshot after a reload. The selection stays on the same row, or on `renamed` when it is given and
   /// exists, or goes to the nearest row before it that is still there. Open folders that no longer exist are dropped.
-  mutating func apply(_ snapshot: StoreSnapshot, selecting renamed: RowIdentity? = nil) {
+  /// `canSeal` says whether the store can protect a value, which the forms check.
+  mutating func apply(_ snapshot: StoreSnapshot, canSeal: Bool = false, selecting renamed: RowIdentity? = nil) {
     isReading = false
+    self.canSeal = canSeal
     let oldRows = self.rows
     let oldIndex = selectedRow(in: oldRows)
     self.snapshot = snapshot
@@ -201,6 +225,34 @@ struct InterfaceState {
     overlay = .help(offset: min(offset, max(0, maximum)))
   }
 
+  /// The change of the form was made: closes the form, overwriting what was typed for the value, and says what came of
+  /// it, which is the warnings that the command would write, or else what was done to the item `name`.
+  mutating func finishStoring(_ name: ItemName, notices: [Notice]) {
+    let text: String
+    if !notices.isEmpty {
+      text = notices.map(\.message).joined(separator: "; ")
+    } else if case .newValue? = form?.kind {
+      text = "gave \(name) a new value"
+    } else {
+      text = "stored \(name)"
+    }
+    closeForm()
+    message = InterfaceMessage(text: text, isError: false)
+  }
+
+  /// The change of the form was refused or failed: the form stays open with what was typed, and says why.
+  mutating func failStoring(_ reason: String) {
+    isSaving = false
+    form?.show(reason)
+  }
+
+  /// Closes the form, if one is open, after overwriting what was typed for the value.
+  mutating func closeForm() {
+    form?.wipe()
+    form = nil
+    isSaving = false
+  }
+
   // MARK: Keys
 
   /// What a key asks while nothing else acts, as when the terminal is too small or the store is not read yet: only the
@@ -209,9 +261,66 @@ struct InterfaceState {
     switch key {
     case .control("c"): .quit
     case .control("z"): .suspend
-    case .character("q"): isFiltering ? nil : .quit
+    case .character("q"): isFiltering || form != nil ? nil : .quit
     default: nil
     }
+  }
+
+  /// A key while the form is open. The form takes it, unless the change is being made. A form that asks to be saved is
+  /// saved when it has no problem, and otherwise goes to the row of its first problem, whose reason shows.
+  private mutating func handleForm(_ key: Key) -> InterfaceEffect? {
+    guard !isSaving, let outcome = form?.handle(key) else { return nil }
+    switch outcome {
+    case .cancel:
+      closeForm()
+      return nil
+    case .save:
+      return storeEffect()
+    }
+  }
+
+  /// What stores the form's item, or `nil` when the form has a problem. The form is not copied, so that what was typed
+  /// for the value has no other copy that its wipe would miss.
+  private mutating func storeEffect() -> InterfaceEffect? {
+    let existing = Set(snapshot.items.map(\.name))
+    guard form?.canSave(existing: existing, canSeal: canSeal) == true else {
+      form?.focusFirstProblem(existing: existing, canSeal: canSeal)
+      return nil
+    }
+    guard let name = form?.itemName, let kind = form?.kind else { return nil }
+    do {
+      guard let changes = try form?.fieldChanges(), let value = try form?.valueInput.value() else { return nil }
+      let replace = if case .newValue = kind { true } else { false }
+      isSaving = true
+      return .store(name: name, changes: changes, replace: replace, value: value)
+    } catch {
+      form?.show((error as? KeystowError)?.message ?? "the item cannot be stored")
+      return nil
+    }
+  }
+
+  /// `n`: opens the form of a new item, in the folder of the selected row.
+  private mutating func openNewItemForm() {
+    let folder =
+      switch selected {
+      case .folder(let folder)?: folder.path
+      case .item(let name)?: RowIdentity.item(name).enclosingFolders.last?.path ?? ""
+      case nil: ""
+      }
+    form = ItemForm(.newItem(folder: folder))
+  }
+
+  /// `v`: opens the form of a new value for the selected item, or says why it cannot.
+  private mutating func openNewValueForm() {
+    guard case .item(let name)? = selected else {
+      message = InterfaceMessage(text: Self.selectToGiveValue, isError: true)
+      return
+    }
+    guard snapshot.items.contains(where: { $0.name == name && $0.document != nil }) else {
+      message = InterfaceMessage(text: KeystowError.unreadable(name).message, isError: true)
+      return
+    }
+    form = ItemForm(.newValue(name))
   }
 
   /// A key while `overlay` is shown. `q` leaves the interface from either list.
@@ -306,6 +415,8 @@ struct InterfaceState {
       } else {
         overlay = .problems(selected: 0)
       }
+    case .character("n"): openNewItemForm()
+    case .character("v"): openNewValueForm()
     case .character("o"):
       if case .item(let name)? = selected { return .openURL(name) }
       message = InterfaceMessage(text: "select an item to open its url", isError: true)

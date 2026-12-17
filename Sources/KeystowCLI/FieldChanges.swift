@@ -5,7 +5,7 @@ import KeystowCore
 /// A field is set with `KEY=TEXT`, split at the first `=`, removed with `KEY=`, and set to a reference with
 /// `--ref KEY=NAME`. A field given twice is refused, and so is text that starts with `=`: a base64 value passed by
 /// mistake, such as `dGVzdA==`, would otherwise become a field that listings show.
-struct FieldChanges {
+struct FieldChanges: Equatable {
   /// What happens to one field.
   enum Change: Equatable {
     case set(FieldValue)

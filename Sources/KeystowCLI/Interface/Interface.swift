@@ -32,13 +32,26 @@ enum Interface {
     var loop = Loop(
       context: context, session: session, events: events,
       renderer: Renderer(colors: !KeystowVariable.isSet(noColor, in: context.environment)), size: size)
-    defer { loop.decoder.discard() }
+    defer {
+      loop.decoder.discard()
+      loop.state.closeForm()
+    }
     try loop.run(end: end, stop: stop)
   }
+
+  /// What the bottom line says of a change that failed with something that is not a `KeystowError`.
+  private static let unstorableItem = "the item could not be stored"
 
   /// The store as the interface shows it.
   private static func readSnapshot(in context: Context) throws -> StoreSnapshot {
     try StoreSnapshot.read(in: context, today: { CheckCommand.today() })
+  }
+
+  /// Whether the store of `context` can seal a protected value (decision 0006). It asks for no Touch ID, and a store
+  /// that cannot be asked cannot seal.
+  private static func canSeal(in context: Context) -> Bool {
+    guard let store = try? context.makeStore() else { return false }
+    return (try? context.protection(of: store).sealer()) != nil
   }
 
   /// What the loop holds between one event and the next.
@@ -53,8 +66,13 @@ enum Interface {
     var state = InterfaceState()
     /// What the terminal shows, or `nil` when none of it can be relied on and the next frame draws everything.
     var previous: Screen?
-    /// Whether a thread reads the store now. A second read waits for the first.
+    /// Whether a thread reads the store now.
     var isReadingStore = false
+    /// Whether a read was asked for while one ran, which may have begun before what asked for the second: it starts when
+    /// the first ends.
+    var readsAgain = false
+    /// The row to select when the read that follows a change arrives.
+    var selectAfterRead: RowIdentity?
     /// Whether the next continue is the one that the interface's own stop brings, which has taken the terminal again.
     var skipsContinue = false
 
@@ -126,30 +144,69 @@ enum Interface {
           startReadingStore()
         case .openURL(let name):
           try openURL(of: name)
+        case .store(let name, let changes, let replace, let value):
+          store(name, changes: changes, replace: replace, value: value)
         }
       }
       return true
     }
 
-    /// Reads the store on a thread of its own, unless one does, and posts what it read to the mailbox.
-    private mutating func startReadingStore() {
-      guard !isReadingStore else { return }
+    /// Reads the store on a thread of its own and posts what it read, and whether it can seal, to the mailbox. A read
+    /// that is asked for while one runs follows it, since the one that runs may not hold what changed meanwhile.
+    /// `item` is the row to select when the read arrives.
+    private mutating func startReadingStore(selecting item: RowIdentity? = nil) {
+      if let item { selectAfterRead = item }
+      guard !isReadingStore else {
+        readsAgain = true
+        return
+      }
       isReadingStore = true
       let (context, mailbox) = (context, mailbox)
       Thread.detachNewThread {
-        mailbox.post(.snapshot(Result { try Interface.readSnapshot(in: context) }))
+        let snapshot = Result { try Interface.readSnapshot(in: context) }
+        var canSeal = false
+        if case .success(let read) = snapshot, read.state == .unlocked { canSeal = Interface.canSeal(in: context) }
+        mailbox.post(.snapshot(snapshot, canSeal: canSeal))
+      }
+    }
+
+    /// Ends the read that arrived, and returns the row to select for it. A read that was asked for meanwhile starts, and
+    /// the one that arrived is not the one that the selection waits for.
+    @discardableResult
+    private mutating func endRead() -> RowIdentity? {
+      isReadingStore = false
+      guard !readsAgain else {
+        readsAgain = false
+        startReadingStore()
+        return nil
+      }
+      defer { selectAfterRead = nil }
+      return selectAfterRead
+    }
+
+    /// Stores the item on a thread of its own, as `set` does, and posts what came of it to the mailbox.
+    private func store(_ name: ItemName, changes: FieldChanges, replace: Bool, value: SecretValue) {
+      let (context, mailbox) = (context, mailbox)
+      Thread.detachNewThread {
+        mailbox.post(
+          .stored(
+            Result {
+              let prepared = try PreparedSet.prepare(name, changes: changes, replace: replace, in: context)
+              return (name: name, notices: try prepared.write(value))
+            }))
       }
     }
 
     /// Does what a thread's result asks. A read that fails shows its message: as the problem of an unavailable store
-    /// when it was the first, and in the bottom line, over the snapshot that is kept, when it was a reload.
+    /// when it was the first, and in the bottom line, over the snapshot that is kept, when it was a reload. A change
+    /// that stores an item closes its form, and a change that fails keeps it, and the store is read again either way,
+    /// as a failure may have changed some of it.
     private mutating func apply(_ result: BackgroundResult) {
       switch result {
-      case .snapshot(.success(let snapshot)):
-        isReadingStore = false
-        state.apply(snapshot)
-      case .snapshot(.failure(let error)):
-        isReadingStore = false
+      case .snapshot(.success(let snapshot), let canSeal):
+        state.apply(snapshot, canSeal: canSeal, selecting: endRead())
+      case .snapshot(.failure(let error), _):
+        endRead()
         let message = (error as? KeystowError)?.message ?? Interface.unreadableStore
         if state.isReading {
           let path = (try? context.storePath()) ?? ""
@@ -158,6 +215,12 @@ enum Interface {
         } else {
           state.message = InterfaceMessage(text: message, isError: true)
         }
+      case .stored(.success(let stored)):
+        state.finishStoring(stored.name, notices: stored.notices)
+        startReadingStore(selecting: .item(stored.name))
+      case .stored(.failure(let error)):
+        state.failStoring((error as? KeystowError)?.message ?? Interface.unstorableItem)
+        startReadingStore()
       }
     }
 

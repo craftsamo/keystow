@@ -42,8 +42,10 @@ import Testing
     #expect(rows[box + 8].contains("│ Escape              goes back, ends a filter, closes a list"))
     #expect(rows[box + 10].contains("/  then Enter") && rows[box + 10].contains("keeps the filter"))
     #expect(rows[box + 11].contains("/  then Escape") && rows[box + 11].contains("clears the filter"))
-    #expect(rows[box + 18].contains("│ Control-Z           stops keystow; fg brings it back"))
-    #expect(rows[box + 19] == left + "╰" + String(repeating: "─", count: 85) + "╯")
+    #expect(rows[box + 13].contains("│ n                   stores a new item"))
+    #expect(rows[box + 14].contains("│ v                   gives the item a new value"))
+    #expect(rows[box + 20].contains("│ Control-Z           stops keystow; fg brings it back"))
+    #expect(rows[box + 21] == left + "╰" + String(repeating: "─", count: 85) + "╯")
     #expect(rows[29] == " ↑ ↓ scroll  any other key closes")
     #expect(rows[0] == " keystow /tmp/keystow.keychain-db  unlocked  ! 3")
     #expect(rows[1].isEmpty)
@@ -52,10 +54,10 @@ import Testing
   @Test func listsOnlyTheKeysThatWork() {
     let size = TerminalSession.Size(columns: 100, lines: 30)
     let text = InterfaceView.draw(state(pressing: [.character("?")], size: size), size: size, home: nil).screen.text
-    for key in ["Tab", "Control-C", "Control-Z", "/  ", " c ", " o ", " r ", " ? ", " q "] {
+    for key in ["Tab", "Control-C", "Control-Z", "/  ", " c ", " n ", " v ", " o ", " r ", " ? ", " q "] {
       #expect(text.contains(key))
     }
-    for gone in ["copy", "delete", "move ", "edit", "new "] { #expect(!text.contains(gone)) }
+    for gone in ["copy", "delete", "move ", "edit"] { #expect(!text.contains(gone)) }
   }
 
   @Test func cutsTheListOfKeysToTheLinesThatThereAreAndScrollsIt() {
@@ -72,7 +74,7 @@ import Testing
     _ = state.handle(.end, layout: layout)
     state.limitHelpScroll(to: InterfaceView.helpLines - layout.visibleRows)
     let scrolled = lines(InterfaceView.draw(state, size: size, home: nil).screen)
-    #expect(scrolled[2].contains("│ Enter "))
+    #expect(scrolled[2].contains("│ /   "))
     #expect(scrolled[13].contains("│ Control-Z "))
     #expect(!scrolled.joined().contains("k j"))
   }

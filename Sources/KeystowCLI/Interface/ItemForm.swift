@@ -159,6 +159,18 @@ struct ItemForm: Sendable {
     return nil
   }
 
+  /// Moves the focus to the first row that `problems` names, so that its reason shows. The focus stays where it is when
+  /// no row has a problem.
+  mutating func focusFirstProblem(existing: Set<ItemName>, canSeal: Bool) {
+    let problems = problems(existing: existing, canSeal: canSeal)
+    if let row = rows.first(where: { problems[$0] != nil }) { focus = row }
+  }
+
+  /// Shows `reason`, which the store gave for refusing the change, until the next key.
+  mutating func show(_ reason: String) {
+    message = reason
+  }
+
   /// The value, checked as `set` checks it, and overwritten afterwards, whether it was taken or refused.
   mutating func takeValue() throws -> SecretValue {
     defer { valueInput.wipe() }
