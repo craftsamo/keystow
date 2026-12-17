@@ -155,12 +155,16 @@ public struct Context: Sendable {
     ["-u", url]
   }
 
-  /// Opens `url`, which a field holds and so is no secret, with macOS's `open` command, from the root directory.
+  /// Opens `url`, which a field holds and so is no secret, with macOS's `open` command, from the root directory. What
+  /// `open` writes goes nowhere: it would land on the screen of the interface, which draws on the same terminal, and the
+  /// command reports a failure by its exit status, which `openFailed` is made from.
   private static func openInBrowser(_ url: String) throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
     process.arguments = openArguments(url)
     process.currentDirectoryURL = URL(fileURLWithPath: "/")
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
     do {
       try process.run()
     } catch {

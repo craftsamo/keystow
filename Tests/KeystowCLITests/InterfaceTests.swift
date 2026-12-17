@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import KeystowCore
 import KeystowTestSupport
+import Security
 import Synchronization
 import Testing
 
@@ -14,11 +15,12 @@ extension SignalSuites {
   @Suite struct InterfaceTests {
     private static let url = "https://example.com/tokens"
 
-    /// The signals that the injected `end` was called with.
-    private final class EndedBy: Sendable {
-      private let signals = Mutex<[Int32]>([])
-      var value: [Int32] { signals.withLock { $0 } }
-      func record(_ signal: Int32) { signals.withLock { $0.append(signal) } }
+    /// The numbers that what a test injects was called with: the signals of `end`, and for `stop` whether the terminal
+    /// had echo back at that moment.
+    private final class Calls: Sendable {
+      private let numbers = Mutex<[Int32]>([])
+      var value: [Int32] { numbers.withLock { $0 } }
+      func record(_ number: Int32) { numbers.withLock { $0.append(number) } }
     }
 
     /// The interface that runs, and what a test types to it and reads from it.
@@ -26,7 +28,8 @@ extension SignalSuites {
       let primary: Int32
       let secondary: Int32
       let running: BackgroundRun<Void>
-      let endedBy: EndedBy
+      let endedBy: Calls
+      let stops: Calls
       /// The terminal's settings before the interface took it.
       let before: termios
 
@@ -37,6 +40,17 @@ extension SignalSuites {
       /// What the terminal shows until `marker` is in it, and as much more as follows at once.
       func shown(until marker: String) -> String {
         shownText(primary, until: marker) + shownText(primary, until: nil)
+      }
+
+      /// What the terminal shows of a full redraw that holds `marker`, asked for again until one does: the text that a
+      /// frame writes in place of another is not whole, and a signal comes before a key that waits.
+      func redrawn(until marker: String) -> String {
+        for _ in 0..<50 {
+          TerminalEvents.deliver(SIGWINCH)
+          let text = shownText(primary, until: nil)
+          if text.contains(marker) { return text }
+        }
+        return ""
       }
 
       /// Checks that the interface returned, ended by `signals`, with the terminal given back.
@@ -55,39 +69,60 @@ extension SignalSuites {
       #expect(run(["set", name] + arguments, store: store, input: input).code == 0)
     }
 
-    /// Runs the interface in `context` on a new pseudo-terminal of `columns` and 20 lines, and calls `body` once its
-    /// first frame shows.
+    /// `context`, whose store opens only after `open` returns, which gets how many times it was asked: it may wait, or
+    /// throw what the store would.
+    private func opening(_ context: Context, _ open: @escaping @Sendable (Int) throws -> Void) -> Context {
+      var context = context
+      let inner = context.makeStore
+      let asked = StoreOpenings()
+      context.makeStore = {
+        asked.record()
+        try open(asked.value)
+        return try inner()
+      }
+      return context
+    }
+
+    /// Runs the interface in `context` on a new pseudo-terminal of `columns` and 20 lines, and calls `body` once the
+    /// screen shows `marker`. What stops the process for Control-Z, which a test never does, only records whether the
+    /// terminal had echo back.
     private func withInterface(
-      _ context: Context, columns: UInt16 = 240, _ body: (Driver, _ firstFrame: String) throws -> Void
+      _ context: Context, columns: UInt16 = 240, until marker: String = "unlocked",
+      _ body: (Driver, _ firstFrame: String) throws -> Void
     ) throws {
       try withPseudoTerminal { primary, secondary in
         var window = winsize(ws_row: 20, ws_col: columns, ws_xpixel: 0, ws_ypixel: 0)
         #expect(ioctl(primary, TIOCSWINSZ, &window) == 0)
-        let endedBy = EndedBy()
+        let before = settings(secondary)
+        let (endedBy, stops) = (Calls(), Calls())
         let driver = Driver(
           primary: primary, secondary: secondary,
           running: BackgroundRun {
-            try Interface.run(in: context, input: secondary, output: secondary, end: { endedBy.record($0) })
-          }, endedBy: endedBy, before: settings(secondary))
+            try Interface.run(
+              in: context, input: secondary, output: secondary, end: { endedBy.record($0) },
+              stop: { stops.record(settings(secondary).c_lflag & tcflag_t(ECHO) == 0 ? 0 : 1) })
+          }, endedBy: endedBy, stops: stops, before: before)
         defer {
           if !driver.running.finished(within: 0) {
             TerminalEvents.deliver(SIGHUP)
             #expect(driver.running.finished())
           }
         }
-        try body(driver, driver.shown(until: "unlocked"))
+        try body(driver, driver.shown(until: marker))
       }
     }
 
-    /// Two items in the folder `acme/`, the first with a url and the second expired.
+    /// Two items in the folder `acme/`, the first with a url and the second expired. `adjust` changes the context.
     private func withSeededInterface(
       opened: OpenedURLs = OpenedURLs(), environment: [String: String] = [:], columns: UInt16 = 240,
+      adjusting adjust: (inout Context) -> Void = { _ in },
       _ body: (Driver, TestStore, _ firstFrame: String) throws -> Void
     ) throws {
       try withTestStore { store in
         stored("acme/LINKED", ["url=\(Self.url)"], in: store)
         stored("acme/PLAIN", ["expires=2000-01-01"], in: store)
-        let context = testContext(store: store, environment: environment, opened: opened)
+        var context = testContext(store: store, environment: environment, opened: opened)
+        adjust(&context)
         try withInterface(context, columns: columns) { try body($0, store, $1) }
       }
     }
@@ -118,9 +153,7 @@ extension SignalSuites {
         driver.type("o")
         #expect(eventually { opened.value == [Self.url] })
         driver.type("jo")
-        // A redraw shows all of the bottom line, whatever the last frame left there.
-        TerminalEvents.deliver(SIGWINCH)
-        #expect(driver.shown(until: "acme/PLAIN:").contains("field"))
+        #expect(driver.redrawn(until: "acme/PLAIN:").contains("field"))
         #expect(!driver.running.finished(within: 0.2))
         #expect(opened.value == [Self.url])
         driver.type("q")
@@ -181,6 +214,99 @@ extension SignalSuites {
       try withSeededInterface(environment: ["NO_COLOR": noColor]) { driver, _, firstFrame in
         // The problem that `check` finds is drawn in red.
         #expect(firstFrame.contains("\u{1B}[31m") == hasColor)
+        driver.type("q")
+        driver.expectLeft()
+      }
+    }
+
+    @Test(arguments: [nil, SIGTERM])
+    func answersKeysAndSignalsWhileTheFirstReadIsSlow(_ signal: Int32?) throws {
+      try withTestStore { store in
+        stored("acme/LINKED", in: store)
+        let context = opening(testContext(store: store)) { _ in usleep(400_000) }
+        try withInterface(context, until: "reading") { driver, firstFrame in
+          #expect(!firstFrame.contains("unlocked"))
+          if let signal { TerminalEvents.deliver(signal) } else { driver.type("q") }
+          #expect(driver.running.finished(within: 0.3))
+          driver.expectLeft(by: signal.map { [$0] } ?? [])
+        }
+      }
+    }
+
+    @Test func ignoresTheKeysThatNeedTheStoreWhileTheFirstReadIsSlow() throws {
+      try withTestStore { store in
+        stored("acme/LINKED", in: store)
+        let context = opening(testContext(store: store)) { _ in usleep(400_000) }
+        try withInterface(context, until: "reading") { driver, _ in
+          driver.type("c/o?r")
+          #expect(driver.shown(until: "unlocked").contains("unlocked"))
+          // No overlay, filter or message was started: the bottom line is the keys again.
+          #expect(driver.redrawn(until: "filter").contains("reload"))
+          driver.type("q")
+          driver.expectLeft()
+        }
+      }
+    }
+
+    @Test func keepsTheOldStoreAndSaysSoWhenAReloadFails() throws {
+      let failing: (inout Context) -> Void = { context in
+        context = opening(context) { count in
+          if count > 1 { throw KeystowError.refused(reason: "no-such-reload") }
+        }
+      }
+      try withSeededInterface(adjusting: failing) { driver, _, _ in
+        driver.type("l")
+        #expect(driver.shown(until: "PLAIN").contains("LINKED"))
+        driver.type("r")
+        let redrawn = driver.redrawn(until: "no-such-reload")
+        #expect(redrawn.contains("LINKED"))
+        #expect(!driver.running.finished(within: 0.2))
+        driver.type("q")
+        driver.expectLeft()
+      }
+    }
+
+    @Test func showsAFirstReadThatFailsAsAnUnavailableStoreAndKeepsRunning() throws {
+      try withTestStore { store in
+        let context = opening(testContext(store: store)) { _ in
+          throw KeystowError.keychain(operation: "no-such-operation", status: errSecAuthFailed)
+        }
+        try withInterface(context, until: "unavailable") { driver, _ in
+          driver.type("c")
+          #expect(driver.redrawn(until: "no-such-operation").contains("problems"))
+          driver.type("\u{03}")
+          driver.expectLeft()
+        }
+      }
+    }
+
+    @Test func stopsOnControlZDropsWhatFollowsItAndTakesTheTerminalOnce() throws {
+      let entered = DispatchSemaphore(value: 0)
+      let gate = DispatchSemaphore(value: 0)
+      let waiting: (inout Context) -> Void = { context in
+        context.openURL = { _ in
+          entered.signal()
+          gate.wait()
+        }
+      }
+      try withSeededInterface(adjusting: waiting) { driver, _, _ in
+        // The loop waits in `openURL`, so that Control-Z and `q` are read as one batch.
+        driver.type("lj")
+        driver.type("o")
+        #expect(entered.wait(timeout: .now() + 5) == .success)
+        driver.type("\u{1A}q")
+        gate.signal()
+        #expect(driver.shown(until: TerminalSession.takeSequence).contains(TerminalSession.putBackSequence))
+        #expect(driver.stops.value == [1])
+        #expect(!driver.running.finished(within: 0.2))
+        // The continue that the stop brings finds the terminal taken; one that follows by SIGSTOP does not.
+        TerminalEvents.deliver(SIGCONT)
+        #expect(!shownText(driver.primary, until: nil).contains(TerminalSession.takeSequence))
+        TerminalEvents.deliver(SIGCONT)
+        #expect(driver.shown(until: TerminalSession.takeSequence).contains(TerminalSession.takeSequence))
+        TerminalEvents.deliver(SIGTSTP)
+        #expect(driver.shown(until: TerminalSession.takeSequence).contains(TerminalSession.putBackSequence))
+        #expect(driver.stops.value == [1, 1])
         driver.type("q")
         driver.expectLeft()
       }

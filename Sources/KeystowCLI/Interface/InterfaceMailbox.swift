@@ -1,0 +1,34 @@
+import Synchronization
+
+/// What work on another thread hands to the loop of the interface. The loop applies it when it wakes up: a later layer
+/// that waits for Touch ID or runs a change adds a case, and posts it the same way.
+enum BackgroundResult: Sendable {
+  /// A read of the store, as `StoreSnapshot.read` ended.
+  case snapshot(Result<StoreSnapshot, any Error>)
+}
+
+/// Where threads other than the loop's leave their results. A post wakes the loop, which takes everything that waits
+/// with `takeAll()`, in the order it was posted.
+final class InterfaceMailbox: Sendable {
+  private let events: TerminalEvents
+  private let results = Mutex<[BackgroundResult]>([])
+
+  /// A mailbox whose posts wake the loop that waits on `events`.
+  init(waking events: TerminalEvents) {
+    self.events = events
+  }
+
+  /// Leaves `result` for the loop, and wakes it. It may be called from any thread.
+  func post(_ result: BackgroundResult) {
+    results.withLock { $0.append(result) }
+    events.wake()
+  }
+
+  /// What was posted since the last call, oldest first.
+  func takeAll() -> [BackgroundResult] {
+    results.withLock { results in
+      defer { results = [] }
+      return results
+    }
+  }
+}
