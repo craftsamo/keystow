@@ -41,6 +41,13 @@ struct FieldChanges {
     }
   }
 
+  /// The changes of a caller that has them by field, as the interface's forms do, with the checks the command line
+  /// makes: a field given twice, text that starts with `=`, and a value that `validateField` refuses.
+  init(changes: [(key: FieldKey, change: Change)], exposure: Exposure?) throws {
+    for (key, change) in changes { try add(key, change) }
+    self.exposure = exposure
+  }
+
   /// The references these changes write, each with its field, sorted by field.
   var writtenReferences: [(field: FieldKey, target: ItemName)] {
     fields.compactMap { key, change in
@@ -72,7 +79,13 @@ struct FieldChanges {
     guard fields[key] == nil else {
       throw KeystowError.invalidField(key: key.rawValue, reason: "is given more than once")
     }
-    if case .set(let value) = change { try validateField(key, value) }
+    if case .set(let value) = change {
+      // On the command line this is refused before the field is added, as a value passed by mistake.
+      if case .text(let text) = value, text.hasPrefix("=") {
+        throw KeystowError.invalidField(key: key.rawValue, reason: "may not start with =")
+      }
+      try validateField(key, value)
+    }
     fields[key] = change
   }
 

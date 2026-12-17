@@ -60,6 +60,44 @@ import Testing
     #expect(throws: KeystowError.self) { try FieldChanges(assignments: [], references: [], exposure: exposure) }
   }
 
+  @Test func takesChangesByFieldWithTheSameResultAsTheCommandLine() throws {
+    let changes = try FieldChanges(
+      changes: [
+        (try FieldKey("note"), .remove), (FieldKey(.type), .set(.text("token"))),
+        (FieldKey(.account), .set(.reference(try ItemName("me/work-email")))),
+      ], exposure: .explicit)
+    let parsed = try FieldChanges(
+      assignments: ["note=", "type=token"], references: ["account=me/work-email"], exposure: "explicit")
+    #expect(changes.fields == parsed.fields)
+    #expect(changes.exposure == .explicit)
+    #expect(changes.type == .token)
+    #expect(changes.writtenReferences.map(\.field.rawValue) == ["account"])
+    #expect(try FieldChanges(changes: [], exposure: nil).isEmpty)
+  }
+
+  @Test func refusesAFieldGivenTwiceByFieldChanges() throws {
+    #expect(throws: KeystowError.invalidField(key: "note", reason: "is given more than once")) {
+      try FieldChanges(
+        changes: [(try FieldKey("note"), .set(.text("a"))), (try FieldKey("note"), .remove)], exposure: nil)
+    }
+  }
+
+  @Test func refusesTextThatStartsWithAnEqualsSignByFieldChanges() throws {
+    #expect(throws: KeystowError.invalidField(key: "note", reason: "may not start with =")) {
+      try FieldChanges(changes: [(try FieldKey("note"), .set(.text("=abc")))], exposure: nil)
+    }
+  }
+
+  @Test(arguments: [
+    (WellKnownField.url, FieldValue.text("ftp://example.com")), (.expires, .text("2026-13-01")),
+    (.type, .text("secret")), (.description, .text("")), (.description, .text("two\nlines")),
+  ])
+  func checksEachSetValueByFieldChanges(_ field: WellKnownField, _ value: FieldValue) {
+    #expect(throws: KeystowError.self) {
+      try FieldChanges(changes: [(FieldKey(field), .set(value))], exposure: nil)
+    }
+  }
+
   @Test(arguments: Exposure.allCases)
   func takesEachExposure(_ exposure: Exposure) throws {
     let changes = try FieldChanges(assignments: [], references: [], exposure: exposure.rawValue)
