@@ -30,6 +30,9 @@ extension SignalSuites {
       let running: BackgroundRun<Void>
       let endedBy: Calls
       let stops: Calls
+      /// How many times the clipboard that the test watches had been asked to clear, at each call of `end` and of `stop`.
+      let clearsAtEnd: Calls
+      let clearsAtStop: Calls
       /// The terminal's settings before the interface took it.
       let before: termios
       /// Every byte that the interface wrote and the test read, through this driver.
@@ -90,9 +93,11 @@ extension SignalSuites {
 
     /// Runs the interface in `context` on a new pseudo-terminal of `columns` and 20 lines, and calls `body` once the
     /// screen shows `marker`. What stops the process for Control-Z, which a test never does, only records whether the
-    /// terminal had echo back.
+    /// terminal had echo back. A copied value stays for `clipboardLifetime`, and `clipboard`, the one that `context`
+    /// copies to, is asked how many times it was cleared when the interface ends and when it stops.
     func withInterface(
       _ context: Context, columns: UInt16 = 240, until marker: String = "unlocked",
+      clipboardLifetime: Duration = Interface.clipboardLifetime, clipboard: RecordingClipboard? = nil,
       ending: @escaping @Sendable (InterfaceState) -> Void = { _ in },
       _ body: (Driver, _ firstFrame: String) throws -> Void
     ) throws {
@@ -100,14 +105,22 @@ extension SignalSuites {
         var window = winsize(ws_row: 20, ws_col: columns, ws_xpixel: 0, ws_ypixel: 0)
         #expect(ioctl(primary, TIOCSWINSZ, &window) == 0)
         let before = settings(secondary)
-        let (endedBy, stops) = (Calls(), Calls())
+        let (endedBy, stops, clearsAtEnd, clearsAtStop) = (Calls(), Calls(), Calls(), Calls())
+        let clears: @Sendable () -> Int32 = { Int32(clipboard?.clears.count ?? 0) }
         let driver = Driver(
           primary: primary, secondary: secondary,
           running: BackgroundRun {
             try Interface.run(
-              in: context, input: secondary, output: secondary, end: { endedBy.record($0) },
-              stop: { stops.record(settings(secondary).c_lflag & tcflag_t(ECHO) == 0 ? 0 : 1) }, ending: ending)
-          }, endedBy: endedBy, stops: stops, before: before)
+              in: context, input: secondary, output: secondary, clipboardLifetime: clipboardLifetime,
+              end: {
+                clearsAtEnd.record(clears())
+                endedBy.record($0)
+              },
+              stop: {
+                clearsAtStop.record(clears())
+                stops.record(settings(secondary).c_lflag & tcflag_t(ECHO) == 0 ? 0 : 1)
+              }, ending: ending)
+          }, endedBy: endedBy, stops: stops, clearsAtEnd: clearsAtEnd, clearsAtStop: clearsAtStop, before: before)
         defer {
           if !driver.running.finished(within: 0) {
             TerminalEvents.deliver(SIGHUP)
