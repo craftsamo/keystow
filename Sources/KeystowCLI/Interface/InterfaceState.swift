@@ -1,0 +1,351 @@
+import KeystowCore
+
+/// What the interface asks its loop to do after a key.
+enum InterfaceEffect: Equatable, Sendable {
+  case quit, suspend, reload
+  /// Open the `url` of the item, as `open` does.
+  case openURL(ItemName)
+}
+
+/// A line for the bottom of the screen, until the next key.
+struct InterfaceMessage: Equatable, Sendable {
+  var text: String
+  var isError: Bool
+}
+
+extension StoreProblem {
+  /// The item that the problem is about; `nil` for a problem of the store.
+  var item: ItemName? {
+    switch self {
+    case .storeUnavailable: nil
+    case .missingReference(let item, _, _), .expired(let item, _), .unreadable(let item), .unopenable(let item, _):
+      item
+    }
+  }
+}
+
+/// Everything the interface shows, changed by keys alone (decision 0008). It touches no terminal and no store: the
+/// loop hands it the snapshot of the store, and does what its effects ask.
+struct InterfaceState {
+  /// Which part of the interface the keys that move go to.
+  enum Focus: Equatable, Sendable {
+    case tree, item
+  }
+
+  /// What covers the tree and the item, and takes the keys until it is closed.
+  enum Overlay: Equatable, Sendable {
+    case help
+    /// The list of what `check` finds, with the problem that Enter would go to.
+    case problems(selected: Int)
+  }
+
+  /// What the store held at the last load.
+  private(set) var snapshot: StoreSnapshot
+
+  /// The folders that are open. Folders start closed.
+  private(set) var open: Set<Folder> = []
+
+  /// The selected row, kept across reloads by what it stands for. It is always one of `rows`, or `nil` when there is
+  /// none; a change of it puts the item's scroll back at the top.
+  private(set) var selected: RowIdentity? {
+    didSet { if selected != oldValue { itemScroll = 0 } }
+  }
+
+  /// The text that narrows the tree, which stays after `isFiltering` ends.
+  private(set) var filter = ""
+
+  /// Whether the keys edit `filter`.
+  private(set) var isFiltering = false
+
+  /// Where the keys that move go, when the tree and the item stand side by side.
+  private(set) var focus = Focus.tree
+
+  /// What covers the tree and the item now, or `nil` when nothing does.
+  private(set) var overlay: Overlay?
+
+  /// The first visible row of the tree, kept so that the selected row stays in view.
+  private(set) var treeTop = 0
+
+  /// The lines that the item is scrolled by. The state does not know how long the item is: see `limitItemScroll(to:)`.
+  private(set) var itemScroll = 0
+
+  /// Whether the item shows instead of the tree, when one shows at a time.
+  private(set) var showsItem = false
+
+  /// What the bottom line says in place of the keys; the next key clears it.
+  var message: InterfaceMessage?
+
+  /// The rows that fit in the tree's pane at the last key or `fit(to:)`, or `nil` before there was one.
+  private var visibleRows: Int?
+
+  /// The state for `snapshot`, with the first row selected.
+  init(snapshot: StoreSnapshot) {
+    self.snapshot = snapshot
+    settle()
+  }
+
+  /// The rows of the tree as they are now.
+  var rows: [TreeRow] {
+    treeRows(snapshot.items, open: open, filter: filter, problems: Set(snapshot.problems.compactMap(\.item)))
+  }
+
+  /// The place of the selected row among `rows`.
+  var selectedRow: Int? { selectedRow(in: rows) }
+
+  /// The selected item with what `show` adds to it; `nil` when a folder or nothing is selected.
+  var selectedDetails: ItemDetails? {
+    guard case .item(let name)? = selected else { return nil }
+    return try? ItemDetails.of(name, among: snapshot.items)
+  }
+
+  /// Changes the state by `key`, which is read as decision 0008 lists the keys, and returns what the loop is to do.
+  /// `layout` says whether the tree and the item stand side by side, and how many rows the tree shows. A paste or
+  /// bytes that are no key do nothing and leave the message.
+  mutating func handle(_ key: Key, layout: InterfaceLayout) -> InterfaceEffect? {
+    switch key {
+    case .paste, .pasteTooLarge, .invalid: return nil
+    default: break
+    }
+    message = nil
+    visibleRows = layout.visibleRows
+    let effect: InterfaceEffect?
+    switch key {
+    case .control("c"): effect = .quit
+    case .control("z"): effect = .suspend
+    default:
+      if let overlay {
+        handleOverlay(key, overlay)
+        effect = nil
+      } else if isFiltering {
+        handleFiltering(key)
+        effect = nil
+      } else {
+        effect = handleBrowsing(key, layout: layout)
+      }
+    }
+    settle()
+    return effect
+  }
+
+  /// Takes a new snapshot after a reload. The selection stays on the same row, or on `renamed` when it is given and
+  /// exists, or goes to the nearest row before it that is still there. Open folders that no longer exist are dropped.
+  mutating func apply(_ snapshot: StoreSnapshot, selecting renamed: RowIdentity? = nil) {
+    let oldRows = self.rows
+    let oldIndex = selectedRow(in: oldRows)
+    self.snapshot = snapshot
+    open.formIntersection(Set(snapshot.items.flatMap { RowIdentity.item($0.name).enclosingFolders }))
+    let newRows = self.rows
+    let present = Set(newRows.map(\.identity))
+    if let renamed, exists(renamed) {
+      if case .item(let name) = renamed, !name.holds(filter) {
+        filter = ""
+        isFiltering = false
+      }
+      selected = renamed
+    } else if let current = selected, !present.contains(current) {
+      let nearest = oldIndex.flatMap { oldRows[..<$0].last { present.contains($0.identity) } }
+      selected = nearest?.identity ?? fallbackSelection(in: newRows)
+    }
+    switch overlay {
+    case .problems(let index)?:
+      overlay = snapshot.problems.isEmpty ? nil : .problems(selected: min(index, snapshot.problems.count - 1))
+    default: break
+    }
+    settle()
+  }
+
+  /// Selects the item named `name`, if there is one: opens every folder above it, ends a filter that hides it and
+  /// closes the overlay.
+  mutating func select(_ name: ItemName) {
+    guard snapshot.items.contains(where: { $0.name == name }) else { return }
+    if !name.holds(filter) {
+      filter = ""
+      isFiltering = false
+    }
+    open.formUnion(RowIdentity.item(name).enclosingFolders)
+    selected = .item(name)
+    overlay = nil
+    settle()
+  }
+
+  /// Keeps the selected row in view for a tree that shows `layout.visibleRows` rows, as when the terminal changes size.
+  mutating func fit(to layout: InterfaceLayout) {
+    visibleRows = layout.visibleRows
+    settle()
+  }
+
+  /// Keeps the item's scroll within `maximum`, the most that its text can scroll, which only what draws the item knows.
+  mutating func limitItemScroll(to maximum: Int) {
+    itemScroll = min(itemScroll, max(0, maximum))
+  }
+
+  // MARK: Keys
+
+  /// A key while `overlay` is shown: the list of problems moves and goes to an item, and any key closes the help.
+  private mutating func handleOverlay(_ key: Key, _ overlay: Overlay) {
+    guard case .problems(let index) = overlay else {
+      self.overlay = nil
+      return
+    }
+    let problems = snapshot.problems
+    switch key {
+    case .up: self.overlay = .problems(selected: max(0, index - 1))
+    case .down: self.overlay = .problems(selected: min(problems.count - 1, index + 1))
+    case .enter:
+      if problems.indices.contains(index), let item = problems[index].item { select(item) }
+    case .escape, .character("q"): self.overlay = nil
+    default: break
+    }
+  }
+
+  /// A key while the filter is typed: text edits it, Enter keeps it, Escape clears it, and the arrows still move.
+  private mutating func handleFiltering(_ key: Key) {
+    switch key {
+    case .character(let character): filter.append(character)
+    case .backspace: if !filter.isEmpty { filter.removeLast() }
+    case .enter: isFiltering = false
+    case .escape:
+      isFiltering = false
+      filter = ""
+    case .up: moveSelection(by: -1)
+    case .down: moveSelection(by: 1)
+    default: break
+    }
+  }
+
+  /// A key with no overlay and no filter typed. Returns what the loop is to do, if the key asks for it.
+  private mutating func handleBrowsing(_ key: Key, layout: InterfaceLayout) -> InterfaceEffect? {
+    let isSideBySide = layout.isSideBySide
+    let isItemFocused = isSideBySide ? focus == .item : showsItem
+    let page = max(1, layout.visibleRows)
+    switch key {
+    case .up, .character("k"): move(by: -1, scrollingItem: isItemFocused)
+    case .down, .character("j"): move(by: 1, scrollingItem: isItemFocused)
+    case .pageUp: move(by: -page, scrollingItem: isItemFocused)
+    case .pageDown: move(by: page, scrollingItem: isItemFocused)
+    case .home:
+      if isItemFocused { itemScroll = 0 } else { moveSelection(by: -rows.count) }
+    case .end:
+      if !isItemFocused { moveSelection(by: rows.count) }
+    case .right, .character("l"):
+      if !isItemFocused { goRight(isSideBySide: isSideBySide) }
+    case .left, .character("h"):
+      if !isSideBySide && showsItem { showsItem = false } else if !isItemFocused { goLeft() }
+    case .enter: activateSelection(isSideBySide: isSideBySide)
+    case .tab:
+      if isSideBySide { focus = focus == .tree ? .item : .tree } else { showsItem.toggle() }
+    case .escape:
+      if !isSideBySide && showsItem {
+        showsItem = false
+      } else if focus == .item {
+        focus = .tree
+      } else {
+        filter = ""
+      }
+    case .character("/"): isFiltering = true
+    case .character("c"):
+      if snapshot.problems.isEmpty {
+        message = InterfaceMessage(text: "no problems found", isError: false)
+      } else {
+        overlay = .problems(selected: 0)
+      }
+    case .character("o"):
+      if case .item(let name)? = selected { return .openURL(name) }
+      message = InterfaceMessage(text: "select an item to open its url", isError: true)
+    case .character("r"): return .reload
+    case .character("?"): overlay = .help
+    case .character("q"): return .quit
+    default: break
+    }
+    return nil
+  }
+
+  /// Moves the selection by `delta` rows, or scrolls the item by `delta` lines.
+  private mutating func move(by delta: Int, scrollingItem: Bool) {
+    if scrollingItem { itemScroll = max(0, itemScroll + delta) } else { moveSelection(by: delta) }
+  }
+
+  /// Moves the selection by `delta` rows, and stops at the first row and the last.
+  private mutating func moveSelection(by delta: Int) {
+    let rows = self.rows
+    guard !rows.isEmpty else { return }
+    let current = selectedRow(in: rows) ?? (delta > 0 ? -1 : rows.count)
+    selected = rows[min(max(current + delta, 0), rows.count - 1)].identity
+  }
+
+  /// Right: opens a closed folder, goes into an open one, and shows the item when one shows at a time.
+  private mutating func goRight(isSideBySide: Bool) {
+    let rows = self.rows
+    guard let index = selectedRow(in: rows) else { return }
+    switch rows[index] {
+    case .folder(let folder, let depth, let isOpen):
+      if !isOpen {
+        open.insert(folder)
+      } else if index + 1 < rows.count, rows[index + 1].depth > depth {
+        selected = rows[index + 1].identity
+      }
+    case .item:
+      if !isSideBySide { showsItem = true }
+    }
+  }
+
+  /// Left: closes an open folder, and otherwise goes to the folder above. A filter shows every folder open, so it
+  /// closes none.
+  private mutating func goLeft() {
+    let rows = self.rows
+    if let index = selectedRow(in: rows), case .folder(let folder, _, true) = rows[index], filter.isEmpty {
+      open.remove(folder)
+    } else if let parent = selected?.enclosingFolders.last {
+      selected = .folder(parent)
+    }
+  }
+
+  /// Enter: opens or closes a folder, and goes to the item.
+  private mutating func activateSelection(isSideBySide: Bool) {
+    let rows = self.rows
+    guard let index = selectedRow(in: rows) else { return }
+    switch rows[index] {
+    case .folder(let folder, _, let isOpen):
+      guard filter.isEmpty else { return }
+      if isOpen { open.remove(folder) } else { open.insert(folder) }
+    case .item:
+      if isSideBySide { focus = .item } else { showsItem = true }
+    }
+  }
+
+  // MARK: Consistency
+
+  /// The place of the selected row among `rows`.
+  private func selectedRow(in rows: [TreeRow]) -> Int? {
+    guard let selected else { return nil }
+    return rows.firstIndex { $0.identity == selected }
+  }
+
+  /// Whether the store holds the item, or an item in the folder.
+  private func exists(_ identity: RowIdentity) -> Bool {
+    switch identity {
+    case .item(let name): snapshot.items.contains { $0.name == name }
+    case .folder(let folder): snapshot.items.contains { folder.contains($0.name) }
+    }
+  }
+
+  /// Where the selection goes when its row is gone: the first row, or with a filter the first item that it leaves.
+  private func fallbackSelection(in rows: [TreeRow]) -> RowIdentity? {
+    guard !filter.isEmpty else { return rows.first?.identity }
+    return (rows.first { if case .item = $0 { true } else { false } } ?? rows.first)?.identity
+  }
+
+  /// After a change: puts the selection on a row that exists, opening the folders above it unless a filter is in
+  /// the way, and moves `treeTop` so that it is in view.
+  private mutating func settle() {
+    if filter.isEmpty, let selected { open.formUnion(selected.enclosingFolders) }
+    let rows = self.rows
+    if selectedRow(in: rows) == nil { selected = fallbackSelection(in: rows) }
+    guard let visible = visibleRows, visible > 0 else { return }
+    var top = treeTop
+    if let index = selectedRow(in: rows) {
+      if index < top { top = index } else if index >= top + visible { top = index - visible + 1 }
+    }
+    treeTop = max(0, min(top, rows.count - visible))
+  }
+}
