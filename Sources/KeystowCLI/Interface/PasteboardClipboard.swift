@@ -1,8 +1,9 @@
 import Foundation
 import KeystowCore
 
-/// The general pasteboard, reached through the Objective-C runtime with AppKit loaded at the first copy and never linked
-/// (decision 0008: "Why AppKit when a value is copied"; the probe in `research/clipboard` sends the same messages).
+/// The general pasteboard, or one that a name gives, reached through the Objective-C runtime with AppKit loaded at the
+/// first copy and never linked (decision 0008: "Why AppKit when a value is copied"; the probe in `research/clipboard`
+/// sends the same messages).
 ///
 /// A value is written as one `NSPasteboardItem` that holds the text, and the four types that ask a clipboard manager to
 /// leave it out, each with no data, after `prepareForNewContentsWithOptions:` with the option that keeps it on this Mac.
@@ -30,6 +31,7 @@ final class PasteboardClipboard: Clipboard, @unchecked Sendable {
 
   /// The messages that are sent, by the name of their selector.
   private static let generalPasteboard = "generalPasteboard"
+  private static let pasteboardWithName = "pasteboardWithName:"
   private static let prepareForNewContents = "prepareForNewContentsWithOptions:"
   private static let writeObjects = "writeObjects:"
   private static let changeCount = "changeCount"
@@ -60,6 +62,16 @@ final class PasteboardClipboard: Clipboard, @unchecked Sendable {
   private struct Loaded {
     let messages: ObjectiveCMessages
     let pasteboard: AnyObject
+  }
+
+  /// The name of the pasteboard to open, or `nil` for the general one.
+  private let pasteboardName: String?
+
+  /// With no name, the clipboard uses the general pasteboard, as the interface does (`shared` is `PasteboardClipboard()`).
+  /// With a name it opens that pasteboard with `pasteboardWithName:`, which tests use with a pasteboard of a unique name,
+  /// so that they never write to the user's clipboard.
+  init(pasteboardName: String? = nil) {
+    self.pasteboardName = pasteboardName
   }
 
   /// Held for the whole of a write and of a clear, and while AppKit loads, so that the two never run together.
@@ -96,14 +108,21 @@ final class PasteboardClipboard: Clipboard, @unchecked Sendable {
     }
   }
 
-  /// The general pasteboard, after AppKit is loaded: at the first call, and then as it was found. Must be called with
-  /// `lock` held.
+  /// The pasteboard, after AppKit is loaded: at the first call, and then as it was found. A name that opens no
+  /// pasteboard is refused, and never falls back to the general one. Must be called with `lock` held.
   private func loadedPasteboard() throws -> Loaded {
     if let loaded { return loaded }
     guard dlopen(Self.appKitPath, RTLD_NOW) != nil else { throw Self.refusal("AppKit did not load") }
-    guard let messages = ObjectiveCMessages(), let type = NSClassFromString(Self.pasteboardClass) as AnyObject?,
-      let pasteboard = messages.object(type, Self.generalPasteboard)
-    else { throw Self.refusal("the general pasteboard was not found") }
+    let notFound = pasteboardName == nil ? "the general pasteboard was not found" : "the pasteboard was not found"
+    guard let messages = ObjectiveCMessages(), let type = NSClassFromString(Self.pasteboardClass) as AnyObject?
+    else { throw Self.refusal(notFound) }
+    let named: AnyObject?
+    if let pasteboardName {
+      named = messages.object(type, Self.pasteboardWithName, pasteboardName as NSString)
+    } else {
+      named = messages.object(type, Self.generalPasteboard)
+    }
+    guard let pasteboard = named else { throw Self.refusal(notFound) }
     let found = Loaded(messages: messages, pasteboard: pasteboard)
     loaded = found
     return found

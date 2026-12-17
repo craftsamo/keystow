@@ -163,7 +163,7 @@ A value that a person takes out of keystow most often goes into another program:
 ## Why AppKit when a value is copied
 
 - Every launch of a wrapped command loads every framework that the executable links ([decision 0001](0001-language-and-binary-form.md)), and the clipboard is the one part of keystow that needs AppKit. Linked, it would cost each launch about 0.2 ms at the median, for a framework that no launch uses. Loaded at the first copy, it costs that copy 2 to 3 ms, after a touch that takes far longer ([Measurements](#measurements)).
-- The price is code that calls `NSPasteboard` through the Objective-C runtime, with no help from the compiler. It is a few messages, the ones that the probe sends to the real pasteboard, and the tests check that the executable links no AppKit.
+- The price is code that calls `NSPasteboard` through the Objective-C runtime, with no help from the compiler. It is a few messages, the ones that the probe sends to the real pasteboard, and the tests check that the executable links no AppKit, and send those messages to a pasteboard of their own, which they read back with AppKit.
 - `NSPasteboard` is the interface to the pasteboard that macOS documents, and there is none below it that a program may use.
 
 ## Why the loop takes the signals
@@ -211,7 +211,7 @@ A value that a person takes out of keystow most often goes into another program:
 - The work of `ls`, `show`, `check`, `open`, `set`, `edit`, `mv` and `rm` lies in operations that the commands and the interface share. What a command prints and the codes it exits with do not change.
 - The launch of a wrapped command does not change, and loads no framework more than before. [Decision 0004](0004-injection.md#with-the-interface) has its figures, measured beside those of 0.2.0.
 - A copy costs a touch. A Mac without Touch ID copies no value from the interface.
-- The interface is tested without a terminal, by its state and by the text of the screens it draws, and on a pseudo-terminal, by the modes it sets and puts back. Touch ID and the pasteboard have stand-ins in tests, which approve, refuse and record.
+- The interface is tested without a terminal, by its state and by the text of the screens it draws, and on a pseudo-terminal, by the modes it sets and puts back. Touch ID and the pasteboard have stand-ins in the interface's tests, which approve, refuse and record. The clipboard's own write and clear are tested on a pasteboard of a unique name, read back with AppKit. The option for this Mac only cannot be read back from a pasteboard, so the probe alone shows it.
 
 ## Measurements
 

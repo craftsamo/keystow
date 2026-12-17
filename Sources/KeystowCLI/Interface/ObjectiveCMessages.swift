@@ -25,6 +25,12 @@ struct ObjectiveCMessages {
     return unsafeBitCast(msgSend, to: Call.self)(target, sel_registerName(name))
   }
 
+  /// A message with one object argument that returns an object, as `pasteboardWithName:` does.
+  func object(_ target: AnyObject, _ name: String, _ argument: AnyObject) -> AnyObject? {
+    typealias Call = @convention(c) (AnyObject, Selector, AnyObject) -> AnyObject?
+    return unsafeBitCast(msgSend, to: Call.self)(target, sel_registerName(name), argument)
+  }
+
   /// A message with no argument that returns an integer, as `changeCount` and `clearContents` do.
   func integer(_ target: AnyObject, _ name: String) -> Int {
     typealias Call = @convention(c) (AnyObject, Selector) -> Int
