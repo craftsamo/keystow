@@ -1,0 +1,48 @@
+import KeystowCore
+
+/// What a change that the interface made comes to, which the thread that made it hands to the loop (decision 0008:
+/// "After a change"). It never holds a value.
+struct ChangeOutcome: Sendable {
+  /// The row to select once the store is read again, or `nil` to leave the selection to the rows that are left.
+  let select: RowIdentity?
+  /// The warnings that the command would write.
+  let notices: [Notice]
+  /// What the bottom line says when there is no warning.
+  let done: String
+
+  /// An item that was stored, or that was given a new value when `replace` is true.
+  static func stored(_ name: ItemName, replace: Bool, notices: [Notice]) -> ChangeOutcome {
+    ChangeOutcome(
+      select: .item(name), notices: notices, done: replace ? "gave \(name) a new value" : "stored \(name)")
+  }
+
+  /// An item whose fields or exposure were changed.
+  static func edited(_ name: ItemName, notices: [Notice]) -> ChangeOutcome {
+    ChangeOutcome(select: .item(name), notices: notices, done: "edited \(name)")
+  }
+}
+
+/// The work of a change, which the loop runs on a thread of its own, with the context that it runs in.
+typealias ChangeWork = @Sendable (Context) throws -> ChangeOutcome
+
+extension InterfaceEffect {
+  /// The change that the effect asks for: its work, and the buffer of the value that the work takes, if it takes one,
+  /// which whoever runs the work wipes. `nil` for an effect that is no change. The work calls the code of the command,
+  /// so that its checks, its order and its warnings are the command's (decision 0008: "Why each change is the
+  /// command's").
+  var change: (work: ChangeWork, secret: SecretBytes?)? {
+    switch self {
+    case .store(let name, let changes, let replace, let value):
+      return (
+        { context in
+          let prepared = try PreparedSet.prepare(name, changes: changes, replace: replace, in: context)
+          return .stored(name, replace: replace, notices: try prepared.write(try value.secretValue()))
+        }, value
+      )
+    case .edit(let name, let changes):
+      return ({ .edited(name, notices: try KeystowCLI.edit(name, changes: changes, in: $0)) }, nil)
+    case .quit, .suspend, .reload, .openURL:
+      return nil
+    }
+  }
+}

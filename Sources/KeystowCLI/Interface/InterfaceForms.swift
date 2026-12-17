@@ -27,6 +27,9 @@ extension InterfaceView {
   /// What the form's last line says while the change is made.
   private static let savingText = "saving…"
 
+  /// What the form's last line and the bottom line say while a Touch ID dialog waits.
+  private static let waitingText = "waiting for Touch ID…"
+
   /// What starts the text of a field that holds a reference.
   private static let referenceMark = "→ "
 
@@ -67,7 +70,9 @@ extension InterfaceView {
     screen.fill(x: 0, y: bottom, width: screen.columns, height: 1, style: .plain)
     // What the last key was refused for, or what the store refused the change for, is a line of its own, which the keys
     // give way to, so that it shows whole.
-    if let message = form.message {
+    if state.waitsForTouchID {
+      screen.put(waitingText, x: 1, y: bottom, style: TextStyle(dim: true))
+    } else if let message = form.message {
       screen.put(message, x: 1, y: bottom, style: TextStyle(foreground: .red))
     } else {
       screen.put(formKeysText, x: 0, y: bottom)
@@ -96,7 +101,8 @@ extension InterfaceView {
     let lineX = x + formBorder + formPadding
     let lineWidth = width - 2 * (formBorder + formPadding)
     if state.isSaving {
-      screen.put(savingText, x: lineX, y: y + height - 2, width: lineWidth, style: TextStyle(dim: true))
+      let text = state.waitsForTouchID ? waitingText : savingText
+      screen.put(text, x: lineX, y: y + height - 2, width: lineWidth, style: TextStyle(dim: true))
       return nil
     }
     if let text = problems[form.focus] {

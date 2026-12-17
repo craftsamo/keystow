@@ -44,6 +44,7 @@ extension InterfaceView {
     ("c", "lists the problems that check finds"),
     ("n", "stores a new item"),
     ("v", "gives the item a new value"),
+    ("e", "changes the item's fields, references and exposure"),
     ("o", "opens the item's url in the browser"),
     ("r", "reads the store again"),
     ("?", "lists every key"),

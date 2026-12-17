@@ -254,6 +254,26 @@ import Testing
     #expect(drawn(next).lines[23] == keysText)
   }
 
+  @Test func drawsTheFormOfAnEditAndSaysThatItWaitsForTouchIDWhereTheDialogIsAsked() {
+    let sealed = StoredItem(
+      name: Fixtures.name("acme/SEALED"), document: ItemDocument(exposure: .protected, fields: [:]), created: nil,
+      modified: nil)
+    var state = InterfaceState(snapshot: Fixtures.snapshot(items: [sealed]))
+    state.select(sealed.name)
+    let layout = InterfaceLayout(size: size)
+    state.fit(to: layout)
+    for key in [Key.character("e"), .down] { _ = state.handle(key, layout: layout) }
+    let editing = drawn(state)
+    #expect(editing.lines[7].contains("╭─ edit acme/SEALED "))
+    #expect(editing.lines[9].contains(cells("exposure", "‹ protected ›")) && editing.lines[23] == keysText)
+    for key in [Key.right, .control("s")] { _ = state.handle(key, layout: layout) }
+    #expect(state.waitsForTouchID)
+    let waiting = drawn(state)
+    #expect(waiting.cursor == nil && waiting.lines[15].contains("│ waiting for Touch ID…"))
+    #expect(waiting.lines[23] == " waiting for Touch ID…" && waiting.screen.cell(x: 1, y: 23).style.dim)
+    #expect(!waiting.lines.joined().contains("saving"))
+  }
+
   @Test func cutsTheKeysOfTheBottomLineToTheWidth() {
     let tight = TerminalSession.Size(columns: 40, lines: 12)
     let lines = drawn(state([.character("n")], size: tight), size: tight).lines

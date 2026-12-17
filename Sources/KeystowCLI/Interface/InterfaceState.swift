@@ -9,6 +9,8 @@ enum InterfaceEffect: Equatable, Sendable {
   /// `value` is a copy that the form made for the change, in a buffer that whoever stores owns and wipes: the form keeps
   /// its own, for a change that fails.
   case store(name: ItemName, changes: FieldChanges, replace: Bool, value: SecretBytes)
+  /// Change the fields and exposure of the item `name`, as `edit` does.
+  case edit(name: ItemName, changes: FieldChanges)
 }
 
 /// What a change said, until the next key: one line for the bottom of the screen, or several, which show in a box over
@@ -64,6 +66,15 @@ struct InterfaceState {
   /// What the bottom line says when `v` finds no item selected.
   private static let selectToGiveValue = "select an item to give it a new value"
 
+  /// What the bottom line says when `e` finds no item selected.
+  private static let selectToEdit = "select an item to edit it"
+
+  /// What a form says of a change that failed with something that is not a `KeystowError`.
+  private static let unchangedItem = "the item could not be changed"
+
+  /// What the bottom line says when a form that edits an item asks for no change.
+  private static let nothingChanged = "nothing changed"
+
   /// What the store held at the last load.
   private(set) var snapshot: StoreSnapshot
 
@@ -115,6 +126,10 @@ struct InterfaceState {
 
   /// Whether the form's change is being made. The form then takes no key but the ones that leave or stop.
   private(set) var isSaving = false
+
+  /// Whether the change that is being made waits for a Touch ID dialog, as `edit` does when it takes an item out of
+  /// `protected`.
+  private(set) var waitsForTouchID = false
 
   /// The rows that fit in the tree's pane at the last key or `fit(to:)`, or `nil` before there was one.
   private var visibleRows: Int?
@@ -249,24 +264,31 @@ struct InterfaceState {
     overlay = .help(offset: min(offset, max(0, maximum)))
   }
 
-  /// The change of the form was made: closes the form, overwriting what was typed for the value, and says what came of
-  /// it, which is the warnings that the command would write, a line for each, or else what was done to the item `name`.
-  mutating func finishStoring(_ name: ItemName, notices: [Notice]) {
-    let lines: [String]
-    if !notices.isEmpty {
-      lines = notices.map(\.message)
-    } else if case .newValue? = form?.kind {
-      lines = ["gave \(name) a new value"]
-    } else {
-      lines = ["stored \(name)"]
-    }
+  /// The change was made: closes the form, overwriting what was typed for the value, and says what came of it, which is
+  /// the warnings that the command would write, a line for each, or else what was done.
+  mutating func finishChange(_ outcome: ChangeOutcome) {
     closeForm()
-    message = InterfaceMessage(lines: lines, isError: false)
+    message = InterfaceMessage(
+      lines: outcome.notices.isEmpty ? [outcome.done] : outcome.notices.map(\.message), isError: false)
+  }
+
+  /// The change failed. A failure that stopped part way, after it changed something, says its cause and each change
+  /// before it, as its command writes them, and closes the form, whose change is not the one to try again. Any other
+  /// failure leaves the form open with what was typed, and says why.
+  mutating func failChange(_ error: any Error) {
+    if let failure = error as? PartialFailure {
+      closeForm()
+      let lines = partialFailureLines(failure.cause, changes: failure.changes.map(\.description))
+      message = InterfaceMessage(lines: lines, isError: true)
+    } else {
+      failStoring((error as? KeystowError)?.message ?? Self.unchangedItem)
+    }
   }
 
   /// The change of the form was refused or failed: the form stays open with what was typed, and says why.
   mutating func failStoring(_ reason: String) {
     isSaving = false
+    waitsForTouchID = false
     form?.show(reason)
   }
 
@@ -275,6 +297,7 @@ struct InterfaceState {
     form?.wipe()
     form = nil
     isSaving = false
+    waitsForTouchID = false
   }
 
   // MARK: Keys
@@ -300,7 +323,33 @@ struct InterfaceState {
       closeForm()
       return nil
     case .save:
+      if case .edit = form?.kind { return editEffect() }
       return storeEffect()
+    }
+  }
+
+  /// What edits the form's item, or `nil` when the form has a problem, or asks for no change: the form then closes. The
+  /// edit waits for a Touch ID dialog when it takes the item out of `protected`.
+  private mutating func editEffect() -> InterfaceEffect? {
+    let existing = existingNames
+    guard form?.canSave(existing: existing, canSeal: canSeal) == true else {
+      form?.focusFirstProblem(existing: existing, canSeal: canSeal)
+      return nil
+    }
+    guard case .edit(let name, let current)? = form?.kind else { return nil }
+    do {
+      guard let changes = try form?.fieldChanges() else { return nil }
+      guard !changes.isEmpty else {
+        closeForm()
+        message = InterfaceMessage(text: Self.nothingChanged, isError: false)
+        return nil
+      }
+      isSaving = true
+      waitsForTouchID = current.exposure == .protected && changes.exposure.map { $0 != .protected } ?? false
+      return .edit(name: name, changes: changes)
+    } catch {
+      form?.show((error as? KeystowError)?.message ?? Self.unchangedItem)
+      return nil
     }
   }
 
@@ -355,6 +404,19 @@ struct InterfaceState {
       return
     }
     form = ItemForm(.newValue(name))
+  }
+
+  /// `e`: opens the form of the selected item's fields and exposure, or says why it cannot.
+  private mutating func openEditForm() {
+    guard case .item(let name)? = selected else {
+      message = InterfaceMessage(text: Self.selectToEdit, isError: true)
+      return
+    }
+    guard let document = snapshot.items.first(where: { $0.name == name })?.document else {
+      message = InterfaceMessage(text: KeystowError.unreadable(name).message, isError: true)
+      return
+    }
+    form = ItemForm(.edit(name, current: document))
   }
 
   /// A key while `overlay` is shown. `q` leaves the interface from either list.
@@ -451,6 +513,7 @@ struct InterfaceState {
       }
     case .character("n"): openNewItemForm()
     case .character("v"): openNewValueForm()
+    case .character("e"): openEditForm()
     case .character("o"):
       if case .item(let name)? = selected { return .openURL(name) }
       message = InterfaceMessage(text: "select an item to open its url", isError: true)

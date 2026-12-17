@@ -241,19 +241,19 @@ extension InterfaceStateTests {
     var state = newItemForm()
     typeValue(&state)
     press(&state, [.control("s")])
-    state.finishStoring(Fixtures.name("acme/NEW"), notices: [])
+    state.finishChange(.stored(Fixtures.name("acme/NEW"), replace: false, notices: []))
     #expect(state.form == nil && !state.isSaving)
     #expect(state.message == InterfaceMessage(text: "stored acme/NEW", isError: false))
     var replaced = state
     replaced.select(token)
     press(&replaced, [.character("v")])
-    replaced.finishStoring(token, notices: [])
+    replaced.finishChange(.stored(token, replace: true, notices: []))
     #expect(replaced.message == InterfaceMessage(text: "gave acme/web/TOKEN a new value", isError: false))
     let notices = [
       Notice.missingReference(item: token, field: FieldKey(.account), target: Fixtures.name("me/work")),
       .unreadableItemsMayReferToOldNames(count: 2),
     ]
-    replaced.finishStoring(token, notices: notices)
+    replaced.finishChange(.stored(token, replace: true, notices: notices))
     // One notice on each line.
     #expect(replaced.message == InterfaceMessage(lines: notices.map(\.message), isError: false))
   }

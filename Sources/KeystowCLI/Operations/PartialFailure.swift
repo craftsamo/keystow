@@ -25,12 +25,17 @@ struct PartialFailure: Error {
   let changes: [CompletedChange]
 }
 
+/// The lines that report a failure that stopped a command part way, as the command writes them after `keystow: `: its
+/// cause, then each change made before it.
+func partialFailureLines(_ error: any Error, changes: [String]) -> [String] {
+  let cause = (error as? KeystowError)?.message ?? "an unexpected error"
+  return [cause] + changes.map { "before the failure, \($0)" }
+}
+
 /// Reports a failure that stopped a command part way: its cause, then each change made before it. The command then
 /// exits with 1, as decision 0003 gives a failure after a partial change.
 func reportPartialFailure(_ error: any Error, changes: [String], to streams: any Streams) {
-  let cause = (error as? KeystowError)?.message ?? "an unexpected error"
-  streams.error("keystow: \(cause)\n")
-  for change in changes { streams.error("keystow: before the failure, \(change)\n") }
+  for line in partialFailureLines(error, changes: changes) { streams.error("keystow: \(line)\n") }
 }
 
 /// Reports `failure` as the string form does: its cause, then each change made before it.

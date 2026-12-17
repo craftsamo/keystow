@@ -42,9 +42,6 @@ enum Interface {
     try loop.run(end: end, stop: stop, ending: ending)
   }
 
-  /// What the bottom line says of a change that failed with something that is not a `KeystowError`.
-  private static let unstorableItem = "the item could not be stored"
-
   /// The store as the interface shows it.
   private static func readSnapshot(in context: Context) throws -> StoreSnapshot {
     try StoreSnapshot.read(in: context, today: { CheckCommand.today() })
@@ -162,8 +159,8 @@ enum Interface {
           startReadingStore()
         case .openURL(let name):
           try openURL(of: name)
-        case .store(let name, let changes, let replace, let value):
-          store(name, changes: changes, replace: replace, value: value)
+        case .store, .edit:
+          if let change = effect?.change { startChange(change) }
         }
       }
       return true
@@ -202,28 +199,26 @@ enum Interface {
       return selectAfterRead
     }
 
-    /// Stores the item on a thread of its own, as `set` does, and posts what came of it to the mailbox. The thread owns
-    /// `value` from here: it wipes it when it is done, whether the item was stored or not.
-    private mutating func store(_ name: ItemName, changes: FieldChanges, replace: Bool, value: SecretBytes) {
-      storing = value
+    /// Makes a change on a thread of its own, through the code of its command, and posts what came of it to the mailbox.
+    /// The thread owns the buffer of the change's value, if it has one, from here: it wipes it when it is done, whether
+    /// the change was made or not.
+    private mutating func startChange(_ change: (work: ChangeWork, secret: SecretBytes?)) {
+      storing = change.secret
       let (context, mailbox) = (context, mailbox)
       Thread.detachNewThread {
-        // The value that `write` takes is made and let go of inside this closure. It is a copy with storage of its own,
-        // so that the wipe below, which comes once the closure has ended, overwrites the one storage that `value` owns
-        // and leaves no other reference to it.
-        let outcome = Result {
-          let prepared = try PreparedSet.prepare(name, changes: changes, replace: replace, in: context)
-          return (name: name, notices: try prepared.write(try value.secretValue()))
-        }
-        value.wipe()
-        mailbox.post(.stored(outcome))
+        // The value that the work takes is made and let go of inside it. It is a copy with storage of its own, so that
+        // the wipe below, which comes once the work has ended, overwrites the one storage that the buffer owns and
+        // leaves no other reference to it.
+        let outcome = Result { try change.work(context) }
+        change.secret?.wipe()
+        mailbox.post(.changed(outcome))
       }
     }
 
     /// Does what a thread's result asks. A read that fails shows its message: as the problem of an unavailable store
     /// when it was the first, and in the bottom line, over the snapshot that is kept, when it was a reload. A change
-    /// that stores an item closes its form, and a change that fails keeps it, and the store is read again either way,
-    /// as a failure may have changed some of it.
+    /// that is made closes its form, and a change that fails keeps it, unless it stopped part way, and the store is read
+    /// again either way, as a failure may have changed some of it.
     private mutating func apply(_ result: BackgroundResult) {
       switch result {
       case .snapshot(.success(let snapshot), let refusal):
@@ -239,13 +234,13 @@ enum Interface {
         } else {
           state.message = InterfaceMessage(text: message, isError: true)
         }
-      case .stored(.success(let stored)):
+      case .changed(.success(let outcome)):
         storing = nil
-        state.finishStoring(stored.name, notices: stored.notices)
-        startReadingStore(selecting: .item(stored.name))
-      case .stored(.failure(let error)):
+        state.finishChange(outcome)
+        startReadingStore(selecting: outcome.select)
+      case .changed(.failure(let error)):
         storing = nil
-        state.failStoring((error as? KeystowError)?.message ?? Interface.unstorableItem)
+        state.failChange(error)
         startReadingStore()
       }
     }
