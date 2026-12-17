@@ -84,23 +84,22 @@ struct FieldChanges {
 }
 
 extension Store {
-  /// Warns about each of `references`, written to `name`, that names an item that does not exist, without stopping
-  /// the command.
-  func warnAboutMissingReferences(
-    _ references: [(field: FieldKey, target: ItemName)], of name: ItemName, to streams: any Streams
-  ) throws {
-    guard !references.isEmpty else { return }
-    KeystowCLI.warnAboutMissingReferences(references, of: name, among: Set(try items().map(\.name)), to: streams)
+  /// The notices about each of `references`, written to `name`, that names an item that does not exist, in the order
+  /// of `references`. The store is listed once, and not at all when there is no reference.
+  func missingReferenceNotices(
+    _ references: [(field: FieldKey, target: ItemName)], of name: ItemName
+  ) throws -> [Notice] {
+    guard !references.isEmpty else { return [] }
+    return KeystowCLI.missingReferenceNotices(references, of: name, among: Set(try items().map(\.name)))
   }
 }
 
-/// Warns about each of `references`, written to `name`, that names an item that is not among `names`, without
-/// stopping the command. For a caller that knows the names that exist, so that the store is not listed again.
-func warnAboutMissingReferences(
-  _ references: [(field: FieldKey, target: ItemName)], of name: ItemName, among names: Set<ItemName>,
-  to streams: any Streams
-) {
-  for (field, target) in references where !names.contains(target) {
-    streams.error("keystow: warning: \(name): field \(field) refers to \(target), which does not exist\n")
+/// The notices about each of `references`, written to `name`, that names an item that is not among `names`, in the
+/// order of `references`. For a caller that knows the names that exist, so that the store is not listed again.
+func missingReferenceNotices(
+  _ references: [(field: FieldKey, target: ItemName)], of name: ItemName, among names: Set<ItemName>
+) -> [Notice] {
+  references.filter { !names.contains($0.target) }.map {
+    .missingReference(item: name, field: $0.field, target: $0.target)
   }
 }

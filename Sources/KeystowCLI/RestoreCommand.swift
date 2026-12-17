@@ -54,7 +54,7 @@ struct RestoreCommand: ParsableCommand {
       .write(to: store, replacing: replace, context)
     let names = before.union(items.map(\.name))
     for item in items {
-      warnAboutMissingReferences(item.document.references, of: item.name, among: names, to: context.streams)
+      report(missingReferenceNotices(item.document.references, of: item.name, among: names), to: context.streams)
     }
     let count = items.count
     context.streams.error(
