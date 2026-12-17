@@ -9,6 +9,10 @@ extension SignalSuites {
   /// Each test opens a pseudo-terminal: it types on the primary side, and the session takes the secondary side. The
   /// session puts a terminal back when a test says so, and changes no signal handler.
   @Suite struct TerminalSessionTests {
+    /// The input flags that raw mode clears, as `cfmakeraw` does, with INPCK and IXOFF.
+    private static let rawInputFlags = tcflag_t(
+      IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | INPCK | IXON | IXOFF)
+
     @Test func takesRawModeAndTheAlternateScreenAndPutsEverythingBack() throws {
       try withPseudoTerminal { primary, secondary in
         let before = settings(secondary)
@@ -16,7 +20,7 @@ extension SignalSuites {
         try session.take()
         let raw = settings(secondary)
         #expect(raw.c_lflag & tcflag_t(ECHO | ECHONL | ICANON | ISIG | IEXTEN) == 0)
-        #expect(raw.c_iflag & tcflag_t(BRKINT | ICRNL | INPCK | ISTRIP | IXON) == 0)
+        #expect(raw.c_iflag & Self.rawInputFlags == 0)
         #expect(raw.c_cflag & tcflag_t(CSIZE) == tcflag_t(CS8))
         #expect(raw.c_oflag == before.c_oflag)
         #expect(controlCharacter(raw, VMIN) == 1 && controlCharacter(raw, VTIME) == 0)
@@ -24,7 +28,7 @@ extension SignalSuites {
 
         // Typed and not read: the shell must not read it.
         #expect(write(primary, "not-a-real-token", 16) == 16)
-        usleep(20_000)
+        #expect(waitForQueuedInput(secondary))
         session.putBack()
         let after = settings(secondary)
         #expect(after.c_iflag == before.c_iflag && after.c_oflag == before.c_oflag)
@@ -36,6 +40,22 @@ extension SignalSuites {
 
         session.putBack()
         #expect(shownText(primary, until: nil) == "")
+      }
+    }
+
+    @Test func turnsOffTheInputFlagsThatRawModeClearsAndGivesThemBack() throws {
+      try withPseudoTerminal { primary, secondary in
+        var flagged = settings(secondary)
+        flagged.c_iflag |= tcflag_t(IGNCR | INLCR | IXOFF)
+        #expect(tcsetattr(secondary, TCSANOW, &flagged) == 0)
+        let before = settings(secondary)
+        #expect(before.c_iflag & tcflag_t(IGNCR | INLCR | IXOFF) == tcflag_t(IGNCR | INLCR | IXOFF))
+        let session = try TerminalSession(input: secondary, output: secondary)
+        try session.take()
+        #expect(settings(secondary).c_iflag & Self.rawInputFlags == 0)
+        session.putBack()
+        #expect(settings(secondary).c_iflag == before.c_iflag)
+        _ = shownText(primary, until: nil)
       }
     }
 
@@ -103,6 +123,56 @@ extension SignalSuites {
       }
     }
 
+    @Test func givesUpOnAWriteThatTheTerminalDoesNotTakeInTime() throws {
+      try withPseudoTerminal { _, secondary in
+        try withNonBlockingPipe { _, writeEnd in
+          fill(writeEnd)
+          let session = try TerminalSession(input: secondary, output: writeEnd)
+          session.writeTimeout = .milliseconds(100)
+          let start = ContinuousClock.now
+          #expect(!session.write("not-a-real-value"))
+          let elapsed = ContinuousClock.now - start
+          #expect(elapsed >= .milliseconds(90) && elapsed < .seconds(2))
+        }
+      }
+    }
+
+    @Test func putsTheSettingsBackWithoutWaitingForTheOutput() throws {
+      try withPseudoTerminal { _, secondary in
+        try withNonBlockingPipe { _, writeEnd in
+          let before = settings(secondary)
+          let session = try TerminalSession(input: secondary, output: writeEnd)
+          session.writeTimeout = .milliseconds(100)
+          try session.take()
+          #expect(settings(secondary).c_lflag & tcflag_t(ECHO | ICANON) == 0)
+          // From here the output takes nothing more.
+          fill(writeEnd)
+          let start = ContinuousClock.now
+          session.putBack()
+          #expect(ContinuousClock.now - start < .seconds(2))
+          #expect(settings(secondary).c_lflag == before.c_lflag)
+          #expect(settings(secondary).c_iflag == before.c_iflag)
+        }
+      }
+    }
+
+    @Test func putsTheTerminalBackWhenTheTakeSequenceCannotBeWritten() throws {
+      try withPseudoTerminal { _, secondary in
+        // A descriptor that is open for reading only: a write to it fails at once.
+        let unwritable = open("/dev/null", O_RDONLY)
+        #expect(unwritable >= 0)
+        defer { close(unwritable) }
+        let before = settings(secondary)
+        let session = try TerminalSession(input: secondary, output: unwritable)
+        #expect(throws: KeystowError.self) { try session.take() }
+        let after = settings(secondary)
+        #expect(after.c_lflag == before.c_lflag && after.c_iflag == before.c_iflag)
+        #expect(after.c_cflag == before.c_cflag && after.c_oflag == before.c_oflag)
+        // It was never taken, so there is nothing to put back.
+        session.putBack()
+      }
+    }
+
     @Test func putsTheTerminalBackBeforeStoppingAndTakesItAgainAfterwards() throws {
       try withPseudoTerminal { primary, secondary in
         let session = try TerminalSession(input: secondary, output: secondary)
@@ -147,6 +217,21 @@ extension SignalSuites {
       }
     }
   }
+}
+
+/// Runs `body` with a pipe whose write end does not block, and closes both ends afterwards.
+private func withNonBlockingPipe(_ body: (_ readEnd: Int32, _ writeEnd: Int32) throws -> Void) throws {
+  var ends: [Int32] = [-1, -1]
+  guard pipe(&ends) == 0 else { throw NoPseudoTerminal() }
+  defer { for descriptor in ends { close(descriptor) } }
+  _ = fcntl(ends[1], F_SETFL, fcntl(ends[1], F_GETFL) | O_NONBLOCK)
+  try body(ends[0], ends[1])
+}
+
+/// Writes to a pipe that does not block until it has no room left.
+private func fill(_ writeEnd: Int32) {
+  let chunk = [UInt8](repeating: UInt8(ascii: "x"), count: 4096)
+  while Darwin.write(writeEnd, chunk, chunk.count) > 0 {}
 }
 
 private func controlCharacter(_ settings: termios, _ index: Int32) -> UInt8 {

@@ -22,8 +22,15 @@ final class TerminalSession {
   /// alternate screen cleared before it is left, so that a terminal which keeps what was on it keeps nothing.
   static let putBackSequence = "\u{1B}[?2004l\u{1B}[0m\u{1B}[?25h\u{1B}[2J\u{1B}[?1049l"
 
-  /// How long a write waits for a terminal that cannot take more, before it tries again.
-  private static let writeWaitMilliseconds: Int32 = 100
+  /// How long all of one write may take, whatever the terminal does with it: a terminal that is stopped, or a window
+  /// nobody reads, never takes the interface's output, and the interface must still end.
+  static let defaultWriteTimeout: Duration = .seconds(2)
+
+  /// The most that one call of `write(2)` is given, so that a terminal with room for a little takes it at once.
+  private static let writeChunk = 1024
+
+  /// How long all of one write may take. Always `defaultWriteTimeout`, except in a test that cannot wait for it.
+  var writeTimeout: Duration = TerminalSession.defaultWriteTimeout
 
   private let input: Int32
   private let output: Int32
@@ -44,12 +51,13 @@ final class TerminalSession {
 
   /// Takes the terminal: raw mode, then the alternate screen, cleared, a hidden cursor and bracketed pastes. Does
   /// nothing when it is taken already. Throws `KeystowError.terminalNeeded` when the settings cannot be changed, or do
-  /// not read back with echo and canonical mode off; the settings are then as `init` read them.
+  /// not read back with echo and canonical mode off, or when the sequence cannot be written to the terminal in time;
+  /// the terminal is then put back as `init` read it, as far as it can be.
   func take() throws {
     guard !taken else { return }
     var raw = saved
     raw.c_lflag &= ~tcflag_t(ECHO | ECHONL | ICANON | ISIG | IEXTEN)
-    raw.c_iflag &= ~tcflag_t(BRKINT | ICRNL | INPCK | ISTRIP | IXON)
+    raw.c_iflag &= ~tcflag_t(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | INPCK | IXON | IXOFF)
     raw.c_cflag |= tcflag_t(CS8)
     withUnsafeMutableBytes(of: &raw.c_cc) { characters in
       characters[Int(VMIN)] = 1
@@ -64,19 +72,22 @@ final class TerminalSession {
       throw KeystowError.terminalNeeded(reason: "the terminal's settings cannot be changed")
     }
     tcflush(input, TCIFLUSH)
+    guard write(Self.takeSequence) else {
+      leave()
+      throw KeystowError.terminalNeeded(reason: "the terminal cannot be written to")
+    }
     taken = true
-    write(Self.takeSequence)
   }
 
-  /// Puts everything back as it was, in reverse: bracketed pastes off, the cursor shown, attributes reset, the
-  /// alternate screen cleared and left, the settings that `init` read, and input still waiting discarded, so that the
-  /// shell never reads it. Does nothing when the terminal is not taken, so it is safe to call twice.
+  /// Puts everything back as it was: the settings that `init` read, and input still waiting discarded, so that the
+  /// shell never reads it, and then, in reverse, bracketed pastes off, the cursor shown, attributes reset and the
+  /// alternate screen cleared and left. The settings come first and need no output to move, so that a terminal that
+  /// takes no output still gets them back; the sequence is written as far as the terminal takes it in time. Does
+  /// nothing when the terminal is not taken, so it is safe to call twice.
   func putBack() {
     guard taken else { return }
     taken = false
-    write(Self.putBackSequence)
-    restoreSettings()
-    tcflush(input, TCIFLUSH)
+    leave()
   }
 
   /// The size of the terminal's window. Throws `KeystowError.terminalNeeded` when it cannot be read, or has no
@@ -89,29 +100,36 @@ final class TerminalSession {
     return Size(columns: Int(window.ws_col), lines: Int(window.ws_row))
   }
 
-  /// Writes all of `bytes` to `output`, trying again after a signal and after a write of a part. It gives up when the
-  /// terminal cannot be written to.
-  func write(_ bytes: [UInt8]) {
-    bytes.withUnsafeBytes { remaining in
+  /// Writes all of `bytes` to `output`, trying again after a signal and after a write of a part, and tells whether it
+  /// did. The whole write has `writeTimeout`: it waits for room in the terminal with `poll(2)` before each write of at
+  /// most `writeChunk` bytes, and stops at the deadline or at any error other than a signal or a full terminal. A
+  /// terminal that takes some of a chunk and holds the rest back can still keep one `write(2)` waiting for it, as the
+  /// descriptor is not changed to non-blocking: it is the user's, and other programs share it. The interface may ignore
+  /// the result when it draws; `take()` and `putBack()` do not.
+  @discardableResult
+  func write(_ bytes: [UInt8]) -> Bool {
+    let deadline = ContinuousClock.now + writeTimeout
+    return bytes.withUnsafeBytes { remaining in
       var written = 0
       while written < remaining.count {
-        let count = Darwin.write(output, remaining.baseAddress! + written, remaining.count - written)
+        guard waitUntilWritable(deadline) else { return false }
+        let count = Darwin.write(
+          output, remaining.baseAddress! + written, min(remaining.count - written, Self.writeChunk))
         if count > 0 {
           written += count
-        } else if count < 0, errno == EINTR {
+        } else if count < 0, errno == EINTR || errno == EAGAIN {
           continue
-        } else if count < 0, errno == EAGAIN {
-          var waiting = pollfd(fd: output, events: Int16(POLLOUT), revents: 0)
-          poll(&waiting, 1, Self.writeWaitMilliseconds)
         } else {
-          return
+          return false
         }
       }
+      return true
     }
   }
 
   /// Writes `text` as `write(_: [UInt8])` does.
-  func write(_ text: String) {
+  @discardableResult
+  func write(_ text: String) -> Bool {
     write(Array(text.utf8))
   }
 
@@ -148,5 +166,24 @@ final class TerminalSession {
   private func restoreSettings() {
     var settings = saved
     tcsetattr(input, TCSANOW, &settings)
+  }
+
+  /// Gives back the settings, discards what waits on the input, and writes the put-back sequence as far as the
+  /// terminal takes it in time.
+  private func leave() {
+    restoreSettings()
+    tcflush(input, TCIFLUSH)
+    write(Self.putBackSequence)
+  }
+
+  /// Waits until `output` has room, or fails at `deadline`. A descriptor that reports an error counts as ready, so that
+  /// the write finds the error out.
+  private func waitUntilWritable(_ deadline: ContinuousClock.Instant) -> Bool {
+    var waiting = pollfd(fd: output, events: Int16(POLLOUT), revents: 0)
+    while true {
+      let ready = poll(&waiting, 1, PollTimeout.milliseconds(until: deadline))
+      if ready > 0 { return true }
+      if ready == 0 || errno != EINTR { return false }
+    }
   }
 }
