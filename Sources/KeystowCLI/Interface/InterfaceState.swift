@@ -130,8 +130,15 @@ struct InterfaceState {
   /// Whether the item shows instead of the tree, when one shows at a time.
   private(set) var showsItem = false
 
-  /// What the bottom line says in place of the keys; the next key clears it.
-  var message: InterfaceMessage?
+  /// What the bottom line says in place of the keys; the next key clears it, but for the keys that scroll a message of
+  /// several lines, which shows in a box.
+  var message: InterfaceMessage? {
+    didSet { if message != oldValue { messageScroll = 0 } }
+  }
+
+  /// The lines that the box of a message is scrolled by. The state does not know how many lines fit: see
+  /// `limitMessageScroll(to:)`.
+  private(set) var messageScroll = 0
 
   /// Whether the first read of the store is still to arrive. Until `apply(_:selecting:)` takes it, the state holds no
   /// snapshot to speak of, and only the keys that leave or stop act.
@@ -203,6 +210,7 @@ struct InterfaceState {
       }
     }
     if layout.isTooSmall || isReading { return leavingEffect(of: key) }
+    if scrollsMessage(by: key, layout: layout) { return nil }
     message = nil
     visibleRows = layout.visibleRows
     let effect: InterfaceEffect?
@@ -286,6 +294,11 @@ struct InterfaceState {
     itemScroll = min(itemScroll, max(0, maximum))
   }
 
+  /// Keeps the box of a message scrolled within `maximum`, the most that it can scroll, which only what draws it knows.
+  mutating func limitMessageScroll(to maximum: Int) {
+    messageScroll = min(messageScroll, max(0, maximum))
+  }
+
   /// Keeps the list of keys scrolled within `maximum`, the most that it can scroll, which only what draws it knows.
   mutating func limitHelpScroll(to maximum: Int) {
     guard case .help(let offset)? = overlay else { return }
@@ -340,6 +353,23 @@ struct InterfaceState {
   }
 
   // MARK: Keys
+
+  /// While a message of several lines shows in its box, the arrows, the pages, Home and End scroll it and the message
+  /// stays. Any other key is not taken here: it clears the message and does what it does. Returns whether `key` scrolled.
+  private mutating func scrollsMessage(by key: Key, layout: InterfaceLayout) -> Bool {
+    guard let message, message.lines.count > 1 else { return false }
+    let page = max(1, layout.visibleRows - 1)
+    switch key {
+    case .up: messageScroll = max(0, messageScroll - 1)
+    case .down: messageScroll += 1
+    case .pageUp: messageScroll = max(0, messageScroll - page)
+    case .pageDown: messageScroll += page
+    case .home: messageScroll = 0
+    case .end: messageScroll = Self.furthestScroll
+    default: return false
+    }
+    return true
+  }
 
   /// What a key asks while nothing else acts, as when the terminal is too small or the store is not read yet: only the
   /// keys that leave or stop. `q` is text while the filter is typed.

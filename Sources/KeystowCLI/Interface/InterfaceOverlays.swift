@@ -27,6 +27,9 @@ extension InterfaceView {
   /// What the bottom line says while the item is being removed.
   private static let removingText = " removing…"
 
+  /// What the last line of the box of a message says while lines are hidden above or below.
+  private static let moreText = "↑ ↓ more"
+
   /// The title of the box that a message of several lines shows in.
   private static let messageBoxTitle = "messages"
 
@@ -128,20 +131,33 @@ extension InterfaceView {
     }
   }
 
-  /// The box over the panes that says what a change said in several lines, one on each line: the lines that fit, cut to
-  /// the width of the box. It stays until the next key.
-  static func drawMessageBox(_ message: InterfaceMessage, on screen: inout Screen, layout: InterfaceLayout) {
+  /// The most that the box of `message` scrolls at `visibleRows` lines, which are all it has: none when its lines fit,
+  /// and otherwise the hidden ones, less the line that says that there are some.
+  static func messageScrollLimit(of message: InterfaceMessage?, visibleRows: Int) -> Int {
+    guard let count = message?.lines.count, count > visibleRows else { return 0 }
+    return count - (visibleRows - 1)
+  }
+
+  /// The box over the panes that says what a change said in several lines, one on each line, cut to the width of the
+  /// box. Where the lines do not fit, those from line `scroll` on show, and the last line of the box says `↑ ↓ more`.
+  /// It stays until a key that does not scroll it.
+  static func drawMessageBox(
+    _ message: InterfaceMessage, scroll: Int, on screen: inout Screen, layout: InterfaceLayout
+  ) {
+    let fits = message.lines.count <= layout.visibleRows
+    let start = fits ? 0 : min(scroll, messageScrollLimit(of: message, visibleRows: layout.visibleRows))
+    var rows = message.lines.map { ($0, "") }
+    if !fits { rows = Array(rows[start..<(start + layout.visibleRows - 1)]) + [(moreText, "")] }
     drawBox(
-      title: messageBoxTitle, rows: message.lines.map { ($0, "") }, selected: nil, offset: 0, on: &screen,
-      layout: layout)
+      title: messageBoxTitle, rows: rows, selected: nil, offset: 0, dimsLast: !fits, on: &screen, layout: layout)
   }
 
   /// A frame in the middle of the panes that lists `rows`: a text, and where the second is not empty, a second text in
   /// a column of its own. The row `selected` is drawn in reverse. Rows that do not fit are cut off at the bottom, or at
   /// the top when the selected one would not show; with none selected the list starts at the row `offset`.
   private static func drawBox(
-    title: String, rows: [(String, String)], selected: Int?, offset: Int, on screen: inout Screen,
-    layout: InterfaceLayout
+    title: String, rows: [(String, String)], selected: Int?, offset: Int, dimsLast: Bool = false,
+    on screen: inout Screen, layout: InterfaceLayout
   ) {
     let firstWidth = rows.map { CellWidth.of($0.0) }.max() ?? 0
     let hasSecond = rows.contains { !$0.1.isEmpty }
@@ -162,6 +178,7 @@ extension InterfaceView {
       let index = top + line
       let row = y + 1 + line
       var style = TextStyle.plain
+      style.dim = dimsLast && index == rows.count - 1
       if index == selected {
         style.reverse = true
         screen.fill(x: x + 1, y: row, width: innerWidth, height: 1, style: style)

@@ -278,6 +278,37 @@ import Testing
     #expect(rows.filter { $0.contains("│ acme/web/DEPLOY") || $0.contains("│ x/R") }.count == 2)
   }
 
+  @Test func scrollsAReportThatIsLongerThanItsBoxAndSaysThatThereIsMore() {
+    var state = state()
+    state.message = InterfaceMessage(lines: (1...20).map { "line \($0)" }, isError: true)
+    let layout = InterfaceLayout(size: wide)
+    #expect(InterfaceView.messageScrollLimit(of: state.message, visibleRows: layout.visibleRows) == 9)
+    // Twelve lines fit: eleven of the report, and the one that says that there is more, in dim.
+    var drawn = InterfaceView.draw(state, size: wide, home: nil)
+    var rows = drawn.screen.text.components(separatedBy: "\n")
+    let box = rows.firstIndex { $0.contains("╭─ messages ") }!
+    #expect(rows[box + 1].contains("│ line 1 ") && rows[box + 11].contains("│ line 11 "))
+    #expect(rows[box + 12].contains("│ ↑ ↓ more") && rows[box + 13].contains("╰"))
+    #expect(
+      drawn.screen.cell(
+        x: rows[box + 12].distance(from: rows[box + 12].startIndex, to: rows[box + 12].firstIndex(of: "↑")!),
+        y: box + 12
+      ).style.dim)
+    #expect(!rows.joined().contains("line 12"))
+    // The keys that scroll show the lines that were hidden, down to the last one.
+    press(&state, [.end])
+    state.limitMessageScroll(to: 9)
+    drawn = InterfaceView.draw(state, size: wide, home: nil)
+    rows = drawn.screen.text.components(separatedBy: "\n")
+    #expect(
+      rows[box + 1].contains("│ line 10 ") && rows[box + 11].contains("│ line 20 ")
+        && rows[box + 12].contains("↑ ↓ more"))
+    // A report that fits has no such line, and draws as before.
+    state.message = InterfaceMessage(lines: (1...12).map { "line \($0)" }, isError: true)
+    rows = lines(state, wide)
+    #expect(rows.contains { $0.contains("│ line 12 ") } && !rows.joined().contains("more"))
+  }
+
   @Test func skipsTheLinesTheItemIsScrolledByAndCountsThem() {
     var state = state(selecting: token)
     #expect(InterfaceView.itemLines(state) == 9)

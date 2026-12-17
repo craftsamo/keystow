@@ -87,7 +87,9 @@ enum InterfaceView {
     if layout.isSideBySide || !state.showsItem { drawTree(state, layout: layout, on: &screen) }
     if layout.isSideBySide || state.showsItem { drawItem(state, layout: layout, on: &screen) }
     let cursor = drawBottomLine(state, on: &screen)
-    if let message = state.message, message.lines.count > 1 { drawMessageBox(message, on: &screen, layout: layout) }
+    if let message = state.message, message.lines.count > 1 {
+      drawMessageBox(message, scroll: state.messageScroll, on: &screen, layout: layout)
+    }
     return (screen, cursor)
   }
 

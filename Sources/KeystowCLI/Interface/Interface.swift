@@ -278,6 +278,7 @@ enum Interface {
       let visibleRows = InterfaceLayout(size: size).visibleRows
       state.limitItemScroll(to: InterfaceView.itemLines(state) - visibleRows)
       state.limitHelpScroll(to: InterfaceView.helpLines - visibleRows)
+      state.limitMessageScroll(to: InterfaceView.messageScrollLimit(of: state.message, visibleRows: visibleRows))
     }
 
     /// Writes what changed on the screen since the last frame, or all of it when `previous` is `nil`. A frame that the
