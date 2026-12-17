@@ -76,6 +76,15 @@ struct InterfaceState {
   /// What a form says of a change that failed with something that is not a `KeystowError`.
   private static let unchangedItem = "the item could not be changed"
 
+  /// What a form says of a store that failed with something that is not a `KeystowError`.
+  private static let unstoredItem = "the item cannot be stored"
+
+  /// What the bottom line says when `c` finds no problem.
+  private static let noProblems = "no problems found"
+
+  /// What the bottom line says when `o` finds no item selected.
+  private static let selectToOpen = "select an item to open its url"
+
   /// What the bottom line says when `d` finds nothing selected.
   private static let selectToRemove = "select an item to remove it"
 
@@ -304,9 +313,9 @@ struct InterfaceState {
     } else if removal != nil {
       removal = nil
       isSaving = false
-      message = InterfaceMessage(text: (error as? KeystowError)?.message ?? Self.unchangedItem, isError: true)
+      message = InterfaceMessage(text: Self.unchangedReason(of: error), isError: true)
     } else {
-      failStoring((error as? KeystowError)?.message ?? Self.unchangedItem)
+      failStoring(Self.unchangedReason(of: error))
     }
   }
 
@@ -323,6 +332,11 @@ struct InterfaceState {
     form = nil
     isSaving = false
     waitsForTouchID = false
+  }
+
+  /// What a form or the bottom line says of a change that failed with `error`.
+  private static func unchangedReason(of error: any Error) -> String {
+    (error as? KeystowError)?.message ?? unchangedItem
   }
 
   // MARK: Keys
@@ -356,19 +370,26 @@ struct InterfaceState {
     }
   }
 
-  /// What moves what the form's move names, or `nil` when the form has a problem.
-  private mutating func moveEffect() -> InterfaceEffect? {
+  /// Whether the form has no problem. When it has one, the focus goes to the row of the first problem, whose reason
+  /// shows.
+  private mutating func formCanSave() -> Bool {
     let existing = existingNames
     guard form?.canSave(existing: existing, canSeal: canSeal) == true else {
       form?.focusFirstProblem(existing: existing, canSeal: canSeal)
-      return nil
+      return false
     }
+    return true
+  }
+
+  /// What moves what the form's move names, or `nil` when the form has a problem.
+  private mutating func moveEffect() -> InterfaceEffect? {
+    guard formCanSave() else { return nil }
     do {
       guard let target = try form?.moveTarget() else { return nil }
       isSaving = true
       return .move(target)
     } catch {
-      form?.show((error as? KeystowError)?.message ?? Self.unchangedItem)
+      form?.show(Self.unchangedReason(of: error))
       return nil
     }
   }
@@ -376,11 +397,7 @@ struct InterfaceState {
   /// What edits the form's item, or `nil` when the form has a problem, or asks for no change: the form then closes. The
   /// edit waits for a Touch ID dialog when it takes the item out of `protected`.
   private mutating func editEffect() -> InterfaceEffect? {
-    let existing = existingNames
-    guard form?.canSave(existing: existing, canSeal: canSeal) == true else {
-      form?.focusFirstProblem(existing: existing, canSeal: canSeal)
-      return nil
-    }
+    guard formCanSave() else { return nil }
     guard case .edit(let name, let current)? = form?.kind else { return nil }
     do {
       guard let changes = try form?.fieldChanges() else { return nil }
@@ -393,7 +410,7 @@ struct InterfaceState {
       waitsForTouchID = current.exposure == .protected && changes.exposure.map { $0 != .protected } ?? false
       return .edit(name: name, changes: changes)
     } catch {
-      form?.show((error as? KeystowError)?.message ?? Self.unchangedItem)
+      form?.show(Self.unchangedReason(of: error))
       return nil
     }
   }
@@ -401,11 +418,7 @@ struct InterfaceState {
   /// What stores the form's item, or `nil` when the form has a problem. The form is not copied, so that what was typed
   /// for the value has no other copy that its wipe would miss.
   private mutating func storeEffect() -> InterfaceEffect? {
-    let existing = existingNames
-    guard form?.canSave(existing: existing, canSeal: canSeal) == true else {
-      form?.focusFirstProblem(existing: existing, canSeal: canSeal)
-      return nil
-    }
+    guard formCanSave() else { return nil }
     guard let name = form?.itemName, let kind = form?.kind else { return nil }
     do {
       guard let changes = try form?.fieldChanges(), let value = try form?.valueInput.copyOfBytes() else { return nil }
@@ -413,7 +426,7 @@ struct InterfaceState {
       isSaving = true
       return .store(name: name, changes: changes, replace: replace, value: value)
     } catch {
-      form?.show((error as? KeystowError)?.message ?? "the item cannot be stored")
+      form?.show((error as? KeystowError)?.message ?? Self.unstoredItem)
       return nil
     }
   }
@@ -585,7 +598,7 @@ struct InterfaceState {
       isFiltering = true
     case .character("c"):
       if snapshot.problems.isEmpty {
-        message = InterfaceMessage(text: "no problems found", isError: false)
+        message = InterfaceMessage(text: Self.noProblems, isError: false)
       } else {
         overlay = .problems(selected: 0)
       }
@@ -596,7 +609,7 @@ struct InterfaceState {
     case .character("d"): openRemoval()
     case .character("o"):
       if case .item(let name)? = selected { return .openURL(name) }
-      message = InterfaceMessage(text: "select an item to open its url", isError: true)
+      message = InterfaceMessage(text: Self.selectToOpen, isError: true)
     case .character("r"): return .reload
     case .character("?"): overlay = .help(offset: 0)
     case .character("q"): return .quit

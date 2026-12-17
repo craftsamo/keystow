@@ -45,6 +45,9 @@ extension InterfaceView {
   /// The lines of a box's frame, its top and its bottom.
   private static let boxFrameLines = 2
 
+  /// The lines of the box of a removal that the items leave no room for: the first line, the blank line and the keys.
+  private static let removalFixedLines = 3
+
   /// Each key that works now, and what it does.
   private static let keys: [(key: String, does: String)] = [
     ("↑ ↓  k j", "moves in the tree, or in the item"),
@@ -109,8 +112,7 @@ extension InterfaceView {
     of name: ItemName, in state: InterfaceState, on screen: inout Screen, layout: InterfaceLayout
   ) {
     let referrers = (try? ItemDetails.of(name, among: state.snapshot.items))?.referredBy ?? []
-    // The room that is left for the items once the first line, the blank line and the keys have theirs.
-    let room = max(1, layout.visibleRows - 3)
+    let room = max(1, layout.visibleRows - removalFixedLines)
     var rows = [(referrers.isEmpty ? noReferrersText : referrersText, "")]
     let shown = referrers.count > room ? room - 1 : referrers.count
     rows += referrers.prefix(shown).map { ($0.rawValue, "") }

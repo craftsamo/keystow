@@ -19,6 +19,11 @@ extension SignalSuites.InterfaceTests {
     eventuallyBy { deadline in selects(text, in: driver.redrawn(until: text, by: deadline)) }
   }
 
+  /// The names of the items that `store` holds, in the order of `ls`.
+  func itemNames(in store: TestStore) throws -> [String] {
+    try store.open().items().map(\.name.rawValue)
+  }
+
   @Test func renamesAnItemThatAnotherReferToAndRewritesTheReferenceAndSelectsTheNewName() throws {
     try withTestStore { store in
       stored("acme/TOKEN", in: store)
@@ -34,7 +39,7 @@ extension SignalSuites.InterfaceTests {
             return fields[reference] == .reference(renamed)
           })
         #expect(holds("not-a-real-token", in: store, of: "acme/RENAMED"), "the value differs")
-        let names = try store.open().items().map(\.name.rawValue)
+        let names = try itemNames(in: store)
         #expect(names == ["acme/REFERRER", "acme/RENAMED"])
         #expect(driver.redrawn(until: "moved").contains("moved"))
         #expect(waitsForTheSelection(of: "RENAMED", driver))
@@ -49,7 +54,7 @@ extension SignalSuites.InterfaceTests {
       driver.type("m\u{15}site/\r")
       #expect(
         eventually {
-          let names = (try? store.open().items().map(\.name.rawValue)) ?? []
+          let names = (try? itemNames(in: store)) ?? []
           return names == ["site/LINKED", "site/PLAIN"]
         })
       #expect(holds("not-a-real-token", in: store, of: "site/LINKED"), "the value differs")
@@ -65,7 +70,7 @@ extension SignalSuites.InterfaceTests {
       driver.type("ljm\u{15}acme/PLAIN")
       #expect(driver.redrawn(until: "already").contains("acme/PLAIN:"))
       driver.type("\r")
-      let names = try store.open().items().map(\.name.rawValue)
+      let names = try itemNames(in: store)
       #expect(names == ["acme/LINKED", "acme/PLAIN"])
       driver.type("\u{1B}")
       #expect(driver.redrawn(until: "filter").contains("reload"))

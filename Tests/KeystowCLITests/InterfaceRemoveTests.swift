@@ -24,7 +24,7 @@ extension SignalSuites.InterfaceTests {
       driver.type("y")
       #expect(
         eventually {
-          let names = (try? store.open().items().map(\.name.rawValue)) ?? []
+          let names = (try? itemNames(in: store)) ?? []
           return names == ["acme/REFERRER"]
         })
       // The warning is the command's, in the bottom line, and the box is gone.
@@ -43,7 +43,7 @@ extension SignalSuites.InterfaceTests {
       #expect(driver.redrawn(until: "filter").contains("reload"))
       driver.type("dn")
       #expect(driver.redrawn(until: "filter").contains("reload"))
-      let names = try store.open().items().map(\.name.rawValue)
+      let names = try itemNames(in: store)
       #expect(names == ["acme/REFERRER", "acme/TOKEN"])
       driver.type("q")
       driver.expectLeft()
