@@ -56,7 +56,8 @@ public final class SoftwareMacKeys: MacKeys {
     set { state.withLock { $0.refusesAfterApproval = newValue } }
   }
 
-  /// The reason of each dialog that was raised, in order. A read that was refused before a dialog adds none.
+  /// The reason of each dialog that was raised, in order, whether it opened a value or only asked for an approval. A
+  /// read that was refused before a dialog adds none.
   public var reasons: [String] { state.withLock { $0.reasons } }
 
   public func touchIDUnavailable() -> TouchIDUnavailable? { unavailable }
@@ -96,6 +97,15 @@ public final class SoftwareMacKeys: MacKeys {
         throw MacKeysFailure.valueNotOpened(index: index, failure)
       }
     }
+  }
+
+  public func approve(reason: String) throws {
+    if let unavailable { throw MacKeysFailure.unavailable(unavailable) }
+    let answer = state.withLock { state in
+      state.reasons.append(reason)
+      return state.answer
+    }
+    if case .notApproved(let why) = answer { throw MacKeysFailure.notApproved(why) }
   }
 
   /// The two keys that `representations` hold after their first byte, whichever Mac it names.

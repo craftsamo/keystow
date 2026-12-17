@@ -27,29 +27,9 @@ struct SetCommand: ParsableCommand {
     let context = Context.running
     let name = try ItemName(self.name)
     let changes = try FieldChanges(assignments: assignments, references: references, exposure: exposure)
-    let store = try context.makeStore()
-    // The name is checked before the value is asked for, so a refusal never wastes a typed or piped value.
-    var existing: ItemDocument?
-    do {
-      let item = try store.item(name)
-      guard replace else { throw KeystowError.alreadyExists(name) }
-      guard let document = item.document else { throw KeystowError.unreadable(name) }
-      existing = document
-    } catch KeystowError.notFound {
-      existing = nil
-    }
-    let document = changes.applied(to: existing ?? ItemDocument(exposure: .default(for: changes.type)))
-    // Whether the store can seal is found before the value is asked for, too. A value that replaces a protected one
-    // is sealed like any other, and nothing of the old one is opened.
-    let sealer = document.exposure == .protected ? try context.protection(of: store).sealer() : nil
+    let prepared = try PreparedSet.prepare(name, changes: changes, replace: replace, in: context)
     let value = try readValue(for: name, context)
-    let data = try sealer?.seal(value).itemData ?? value
-    if let existing {
-      try store.update(name, value: data, document: document == existing ? nil : document)
-    } else {
-      try store.add(name, value: data, document: document)
-    }
-    try store.warnAboutMissingReferences(changes.writtenReferences, of: name, to: context.streams)
+    report(try prepared.write(value), to: context.streams)
   }
 }
 

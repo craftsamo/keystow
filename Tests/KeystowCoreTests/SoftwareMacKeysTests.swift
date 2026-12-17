@@ -96,6 +96,21 @@ import Testing
     #expect(try keys.open([sealed], with: representations, reason: reason) == [value])
   }
 
+  @Test func approvesWithNothingToOpenAndKeepsTheReasonOfEachDialog() throws {
+    let keys = SoftwareMacKeys()
+    try keys.approve(reason: reason)
+    #expect(keys.reasons == [reason])
+    for why in [NotApproved.cancelled, .unanswered, .takenAway, .noMatch] {
+      keys.answer = .notApproved(why)
+      #expect(throws: MacKeysFailure.notApproved(why)) { try keys.approve(reason: reason) }
+    }
+    #expect(keys.reasons.count == 5)
+    // Where Touch ID cannot be asked for, no dialog comes up and no reason is kept.
+    keys.unavailable = .noFinger
+    #expect(throws: MacKeysFailure.unavailable(.noFinger)) { try keys.approve(reason: reason) }
+    #expect(keys.reasons.count == 5)
+  }
+
   @Test func refusesAfterAnApprovalOnceItsKeysNoLongerWork() throws {
     let keys = SoftwareMacKeys()
     let representations = try keys.make()

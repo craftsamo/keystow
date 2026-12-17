@@ -6,13 +6,13 @@ import Security
 /// The Mac's two keys in its Secure Enclave, and Touch ID for the approval that using them takes (decision 0006).
 ///
 /// The keys are made under an access control that lets them work only after Touch ID, with a finger that was
-/// enrolled when they were made, and after nothing else. Only ``open(_:with:reason:)`` raises a dialog: everything
-/// else works under a context that is forbidden to show one.
+/// enrolled when they were made, and after nothing else. Only ``open(_:with:reason:)`` and ``approve(reason:)`` raise a
+/// dialog: everything else works under a context that is forbidden to show one.
 ///
 /// What restores a key is handed to CryptoKit as it is. CryptoKit ends the process on some bytes that are no
 /// representation of such a key, which nothing that keystow writes is: a record that was changed by hand can be.
 public struct SecureEnclaveKeys: MacKeys {
-  /// Makes the context that ``open(_:with:reason:)`` asks under.
+  /// Makes the context that ``open(_:with:reason:)`` and ``approve(reason:)`` ask under.
   private let makeContext: @Sendable () -> LAContext
 
   public init() {
@@ -97,6 +97,16 @@ public struct SecureEnclaveKeys: MacKeys {
     }
   }
 
+  public func approve(reason: String) throws {
+    if let why = touchIDUnavailable() { throw MacKeysFailure.unavailable(why) }
+    let context = makeContext()
+    // Invalidating the context gives the approval up, so that it serves this one copy and no longer.
+    defer { context.invalidate() }
+    try Self.awaitAnswer(of: context) { reply in
+      context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason, reply: reply)
+    }
+  }
+
   /// The two keys, restored to work under one context.
   private struct Keys {
     let curve: SecureEnclave.P256.KeyAgreement.PrivateKey
@@ -122,11 +132,22 @@ public struct SecureEnclaveKeys: MacKeys {
   /// Throws a ``MacKeysFailure`` unless the dialog was approved in time.
   private static func ask(_ context: LAContext, reason: String) throws {
     let control = try accessControl()
+    try awaitAnswer(of: context) { reply in
+      context.evaluateAccessControl(control, operation: .useKeyKeyExchange, localizedReason: reason, reply: reply)
+    }
+  }
+
+  /// Starts a dialog under `context` with `begin`, which is given the reply that the dialog ends by, and waits for an
+  /// answer for as long as a dialog may stand. A dialog with no answer by then is taken down, by invalidating its
+  /// context. Throws a ``MacKeysFailure`` unless the dialog was approved in time.
+  private static func awaitAnswer(
+    of context: LAContext, begin: (@escaping @Sendable (Bool, (any Error)?) -> Void) -> Void
+  ) throws {
     let answered = DispatchSemaphore(value: 0)
     // Written once, before the semaphore is signalled, and read only after it.
     nonisolated(unsafe) var refusal: (any Error)?
     nonisolated(unsafe) var approved = false
-    context.evaluateAccessControl(control, operation: .useKeyKeyExchange, localizedReason: reason) { success, error in
+    begin { success, error in
       approved = success
       refusal = error
       answered.signal()

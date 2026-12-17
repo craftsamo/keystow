@@ -130,6 +130,27 @@ import Testing
     #expect(throws: KeystowError.self) { try SecretValue(bytes) }
   }
 
+  @Test(
+    arguments: [
+      [0x61, 0xC3],  // a sequence that ends too soon
+      [0xC0, 0xAF],  // an overlong "/"
+      [0xE0, 0x80, 0xAF],  // an overlong "/" in three bytes
+      [0xF0, 0x80, 0x80, 0xAF],  // an overlong "/" in four bytes
+      [0xED, 0xA0, 0x80],  // a surrogate
+      [0xF4, 0x90, 0x80, 0x80],  // over U+10FFFF
+      [0x80],  // a continuation byte alone
+    ] as [[UInt8]])
+  func refusesAMalformedOrOverlongSequenceAsNotUTF8(_ bytes: [UInt8]) {
+    #expect(throws: KeystowError.valueRefused(reason: "is not UTF-8")) { try SecretValue(bytes) }
+    #expect(!SecretValue.isValidUTF8(bytes))
+  }
+
+  @Test func refusesInTheOrderOfEmptyNulAndEncoding() {
+    #expect(throws: KeystowError.valueRefused(reason: "is empty")) { try SecretValue([]) }
+    #expect(throws: KeystowError.valueRefused(reason: "holds a NUL character")) { try SecretValue([0xFF, 0x00]) }
+    #expect(SecretValue.isValidUTF8(Array("é日🔑".utf8)) && SecretValue.isValidUTF8([UInt8]()))
+  }
+
   @Test func acceptsValuesOverSeveralLines() throws {
     let pem = Array("-----BEGIN KEY-----\nAAAA\n-----END KEY-----\n".utf8)
     #expect(try SecretValue(pem).data == pem)

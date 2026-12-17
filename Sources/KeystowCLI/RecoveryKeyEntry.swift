@@ -19,17 +19,13 @@ enum RecoveryKeyEntry {
   private static let notAKey = "That is not written as a recovery key is. "
   private static let notTypedIn = "was not typed in as one is written, so nothing is changed"
 
-  /// The name that a terminal gives itself when it can do nothing but print.
-  private static let dumbTerminal = "dumb"
-
   /// Throws unless a recovery key can be typed where the command runs: at a terminal, which standard input must be.
   /// With `showing`, the terminal must also be able to show a key once, on its alternate screen, which a terminal
   /// that names itself `dumb`, or not at all, has none of.
   static func requireTerminal(showing: Bool, _ context: Context) throws {
     guard context.input.isTerminal else { throw KeystowError.terminalNeeded(reason: noTerminal) }
     guard showing else { return }
-    let name = context.environment["TERM"] ?? ""
-    guard !name.isEmpty, name != dumbTerminal else { throw KeystowError.terminalNeeded(reason: noAlternateScreen) }
+    guard context.hasAlternateScreen else { throw KeystowError.terminalNeeded(reason: noAlternateScreen) }
   }
 
   /// A new recovery key, once its owner has typed it back: the key is shown on the alternate screen, and after a try

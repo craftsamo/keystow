@@ -44,12 +44,21 @@ public struct Context: Sendable {
   /// minute to seal at it.
   public var backupWorkFactor: Int
 
+  /// The terminal that `keystow` with no command takes, when ``input`` and ``outputIsTerminal`` say that it is at one:
+  /// standard input and standard output, but for tests, which point it at a pseudo-terminal.
+  public var interfaceTerminal: InterfaceTerminal
+
+  /// Where the interface copies a value to: the general pasteboard, once AppKit is loaded for it, but for tests, which
+  /// record what is written in its place. Nothing is loaded until a value is copied.
+  var clipboard: @Sendable () -> any Clipboard = { PasteboardClipboard.shared }
+
   public init(
     streams: any Streams, environment: Environment, input: any InputSource, outputIsTerminal: Bool,
     workingDirectory: String, directories: Directories, configuration: @escaping @Sendable () throws -> Configuration,
     storePath: @escaping @Sendable () throws -> String, makeStore: @escaping @Sendable () throws -> Store,
     openURL: @escaping @Sendable (String) throws -> Void, macKeys: @escaping @Sendable () -> any MacKeys,
-    replaceProcess: @escaping ProcessReplacement, backupWorkFactor: Int = AgeFile.workFactor
+    replaceProcess: @escaping ProcessReplacement, backupWorkFactor: Int = AgeFile.workFactor,
+    interfaceTerminal: InterfaceTerminal = .standard
   ) {
     self.streams = streams
     self.environment = environment
@@ -64,7 +73,17 @@ public struct Context: Sendable {
     self.macKeys = macKeys
     self.replaceProcess = replaceProcess
     self.backupWorkFactor = backupWorkFactor
+    self.interfaceTerminal = interfaceTerminal
   }
+
+  /// Whether `TERM` names a terminal that has an alternate screen: it is set, and is not `dumb`.
+  var hasAlternateScreen: Bool {
+    let name = environment["TERM"] ?? ""
+    return !name.isEmpty && name != Self.dumbTerminal
+  }
+
+  /// The name that a terminal gives itself when it can do nothing but print.
+  private static let dumbTerminal = "dumb"
 
   /// The Touch ID tier of `store`, with the Mac's keys of this context.
   func protection(of store: Store) -> Protection {
@@ -102,7 +121,7 @@ public struct Context: Sendable {
     input: any InputSource, outputIsTerminal: Bool,
     keeper: @escaping @Sendable () throws -> any StorePasswordKeeper,
     openURL: @escaping @Sendable (String) throws -> Void, macKeys: @escaping @Sendable () -> any MacKeys,
-    replaceProcess: @escaping ProcessReplacement
+    replaceProcess: @escaping ProcessReplacement, interfaceTerminal: InterfaceTerminal = .standard
   ) -> Context {
     let directories = Directories(environment: environment, accountHome: accountHome)
     let remembered = ReadOnce { try Configuration.read(directories) }
@@ -112,7 +131,7 @@ public struct Context: Sendable {
       streams: streams, environment: environment, input: input, outputIsTerminal: outputIsTerminal,
       workingDirectory: workingDirectory, directories: directories, configuration: configuration, storePath: storePath,
       makeStore: { try Store(path: storePath(), keeper: keeper()) }, openURL: openURL, macKeys: macKeys,
-      replaceProcess: replaceProcess)
+      replaceProcess: replaceProcess, interfaceTerminal: interfaceTerminal)
   }
 
   /// The context of the `keystow` process: its own streams, environment and terminal, the configuration and the store
@@ -140,12 +159,16 @@ public struct Context: Sendable {
     ["-u", url]
   }
 
-  /// Opens `url`, which a field holds and so is no secret, with macOS's `open` command, from the root directory.
+  /// Opens `url`, which a field holds and so is no secret, with macOS's `open` command, from the root directory. What
+  /// `open` writes goes nowhere: it would land on the screen of the interface, which draws on the same terminal, and the
+  /// command reports a failure by its exit status, which `openFailed` is made from.
   private static func openInBrowser(_ url: String) throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
     process.arguments = openArguments(url)
     process.currentDirectoryURL = URL(fileURLWithPath: "/")
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
     do {
       try process.run()
     } catch {
@@ -154,6 +177,20 @@ public struct Context: Sendable {
     process.waitUntilExit()
     guard process.terminationStatus == 0 else { throw KeystowError.openFailed }
   }
+}
+
+/// The descriptors of the terminal that the interface takes: where it reads keys, and where it draws and asks the size.
+public struct InterfaceTerminal: Sendable {
+  public var input: Int32
+  public var output: Int32
+
+  public init(input: Int32, output: Int32) {
+    self.input = input
+    self.output = output
+  }
+
+  /// Standard input and standard output.
+  public static let standard = InterfaceTerminal(input: STDIN_FILENO, output: STDOUT_FILENO)
 }
 
 /// What replaces the process with a program: the program's path, its arguments, the first of which is the name that

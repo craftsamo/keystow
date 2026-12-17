@@ -1,6 +1,6 @@
 # The Touch ID tier
 
-Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). The tag of the Mac's stanza, what keystow checks before it asks, the checks of keystow's own code and of keystow itself, how an item is protected, what `keystow rekey`, `keystow recover` and `keystow run` do and what a backup holds of the tier were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
+Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). The tag of the Mac's stanza, what keystow checks before it asks, the checks of keystow's own code and of keystow itself, how an item is protected, what `keystow rekey`, `keystow recover` and `keystow run` do and what a backup holds of the tier were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18). The copy of a protected value from the interface of [decision 0008](0008-terminal-interface.md) was added on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76).
 
 ## Decision
 
@@ -67,7 +67,7 @@ Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). 
   | 3    | The read was not approved: the dialog was cancelled, had no answer in 60 seconds, met no finger that Touch ID knows, or was taken away by macOS, which happens at once behind a locked screen.                                                                                                                                                                                                                                             |
   | 7    | The read could not be asked for, or the keys do not open the value. Before a dialog: the store has no keys for this Mac, its keys are another Mac's, the value is sealed to other keys, no Touch ID is in reach, no finger is enrolled, or Touch ID is locked after tries that failed. After an approval: the keys refuse to work, as they do once fingers were added or removed. The message says which, and when recovery is the way on. |
 
-- **Whatever opens a protected value asks**: `get`, `run`, `edit` when it takes an item's protection off, and `rekey` when it replaces the recovery key of a store that holds protected items. Listing, renaming, removing, backing up and restoring open nothing, and ask for nothing, and neither does `recover`, which opens with the recovery key.
+- **Whatever opens a protected value asks**: `get`, `run`, `edit` when it takes an item's protection off, `rekey` when it replaces the recovery key of a store that holds protected items, and a copy of a protected item's value in the interface of [decision 0008](0008-terminal-interface.md), whose one dialog gives the reason of the copy. Listing, renaming, removing, backing up and restoring open nothing, and ask for nothing, and neither does `recover`, which opens with the recovery key.
 
 ### The recovery key
 
