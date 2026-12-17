@@ -194,8 +194,21 @@ extension InterfaceStateTests {
     #expect(state.overlay == .problems(selected: 2) && state.selected == .item(token))
     press(&state, [.escape])
     #expect(state.overlay == nil)
-    press(&state, [.character("c"), .character("q")])
-    #expect(state.overlay == nil)
+    #expect(press(&state, [.character("c"), .character("q")]) == [.quit])
+    #expect(state.overlay == .problems(selected: 0))
+  }
+
+  @Test func enterOnAProblemShowsTheItemAsWell() {
+    let problems: [StoreProblem] = [.unreadable(item: token), .storeUnavailable(reason: "locked")]
+    var state = state(problems: problems)
+    press(&state, [.character("c"), .enter])
+    #expect(state.selected == .item(token) && state.focus == .item && !state.showsItem)
+    var narrowState = self.state(problems: problems)
+    press(&narrowState, [.character("c"), .enter], layout: narrow)
+    #expect(narrowState.selected == .item(token) && narrowState.showsItem && narrowState.overlay == nil)
+    // A problem of the store has no item to go to.
+    press(&narrowState, [.escape, .character("c"), .down, .enter], layout: narrow)
+    #expect(narrowState.overlay == .problems(selected: 1))
   }
 
   @Test func goingToAProblemEndsAFilterThatHidesIt() {
@@ -224,14 +237,54 @@ extension InterfaceStateTests {
       ])
   }
 
-  @Test func helpClosesOnAnyKeyButTheControlKeysEndTheInterfaceFromAnywhere() {
+  @Test func helpScrollsAndAnyOtherKeyClosesIt() {
     var state = state()
-    #expect(press(&state, [.character("?"), .character("j")]).isEmpty)
+    #expect(press(&state, [.character("?")]).isEmpty && state.overlay == .help(offset: 0))
+    press(&state, [.down, .down, .pageDown])
+    #expect(state.overlay == .help(offset: 38))
+    state.limitHelpScroll(to: 3)
+    #expect(state.overlay == .help(offset: 3))
+    press(&state, [.up])
+    #expect(state.overlay == .help(offset: 2))
+    press(&state, [.pageUp])
+    #expect(state.overlay == .help(offset: 0))
+    press(&state, [.end])
+    state.limitHelpScroll(to: 7)
+    #expect(state.overlay == .help(offset: 7))
+    press(&state, [.home])
+    #expect(state.overlay == .help(offset: 0))
+    #expect(press(&state, [.character("j")]).isEmpty)
     #expect(state.overlay == nil && state.selected == folderID("acme/"))
-    #expect(press(&state, [.character("?"), .character("q")]).isEmpty && state.overlay == nil)
-    #expect(press(&state, [.character("?"), .control("c")]) == [.quit])
+    state.limitHelpScroll(to: 3)
+    #expect(state.overlay == nil)
+    for key in [Key.enter, .tab, .escape, .character("?"), .character("/")] {
+      press(&state, [.character("?"), key])
+      #expect(state.overlay == nil && !state.isFiltering)
+    }
+  }
+
+  @Test func theKeysThatLeaveOrStopActFromTheHelpAndTheProblemsToo() {
+    var state = state(problems: [.unreadable(item: token)])
+    #expect(press(&state, [.character("?"), .character("q")]) == [.quit])
+    #expect(press(&state, [.control("c")]) == [.quit])
     #expect(press(&state, [.control("z")]) == [.suspend])
-    #expect(state.overlay == .help)
+    #expect(state.overlay == .help(offset: 0))
+    press(&state, [.character("j"), .character("c")])
+    #expect(press(&state, [.control("c"), .control("z")]) == [.quit, .suspend])
+    #expect(state.overlay == .problems(selected: 0))
+  }
+
+  @Test func endScrollsTheItemToItsEndAndSlashShowsTheTreeAgain() {
+    var state = state()
+    state.select(token)
+    press(&state, [.tab, .end])
+    #expect(state.itemScroll > 1000 && state.selected == .item(token))
+    state.limitItemScroll(to: 5)
+    #expect(state.itemScroll == 5)
+    press(&state, [.tab, .enter], layout: narrow)
+    #expect(state.showsItem)
+    press(&state, [.character("/")], layout: narrow)
+    #expect(state.isFiltering && !state.showsItem)
   }
 
   @Test func theKeysOfLaterLayersDoNothing() {

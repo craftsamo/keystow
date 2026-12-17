@@ -58,6 +58,30 @@ import Testing
     #expect(state.selected == nil && state.treeTop == 0)
   }
 
+  @Test func onlyTheKeysThatLeaveOrStopActWhileTheStoreIsNotReadYet() {
+    var state = InterfaceState()
+    #expect(state.isReading && state.rows.isEmpty && state.selected == nil)
+    #expect(press(&state, typing("c/o?rj") + [.enter, .down, .tab]).isEmpty)
+    #expect(!state.isFiltering && state.overlay == nil && state.message == nil)
+    #expect(press(&state, [.character("q"), .control("c"), .control("z")]) == [.quit, .quit, .suspend])
+    state.apply(Fixtures.snapshot())
+    #expect(!state.isReading && state.selected == folderID("acme/"))
+    #expect(press(&state, [.character("r")]) == [.reload])
+  }
+
+  @Test func onlyTheKeysThatLeaveOrStopActWhileTheTerminalIsTooSmall() {
+    let tooSmall = InterfaceLayout(size: .init(columns: 39, lines: 24))
+    var state = state()
+    #expect(press(&state, typing("jc/o?r") + [.enter, .down, .tab], layout: tooSmall).isEmpty)
+    #expect(state.selected == folderID("acme/") && !state.isFiltering && state.overlay == nil && state.message == nil)
+    #expect(
+      press(&state, [.character("q"), .control("c"), .control("z")], layout: tooSmall) == [.quit, .quit, .suspend])
+    press(&state, [.character("/")])
+    // `q` is text while the filter is typed.
+    #expect(press(&state, [.character("q")], layout: tooSmall).isEmpty && state.filter.isEmpty)
+    #expect(press(&state, [.control("c")], layout: tooSmall) == [.quit])
+  }
+
   @Test func theSelectedItemHasItsDetails() {
     var state = state()
     state.select(token)
@@ -99,6 +123,17 @@ import Testing
     #expect(state.open.contains(Fixtures.folder("site/")))
     state.apply(Fixtures.snapshot(items: moved), selecting: itemID("nowhere"))
     #expect(state.selected == folderID("site/web/"))
+  }
+
+  @Test func aRenamedFolderThatTheFilterHidesEndsTheFilter() {
+    var state = state()
+    let moved = [Fixtures.item("site/TOKEN"), Fixtures.item("site/web/DATABASE_URL")]
+    press(&state, [.character("/")] + typing("me/") + [.enter])
+    state.apply(Fixtures.snapshot(items: moved), selecting: folderID("site/web/"))
+    #expect(state.filter.isEmpty && !state.isFiltering && state.selected == folderID("site/web/"))
+    press(&state, [.character("/")] + typing("web") + [.enter])
+    state.apply(Fixtures.snapshot(items: moved), selecting: folderID("site/web/"))
+    #expect(state.filter == "web" && state.selected == folderID("site/web/"))
   }
 
   @Test func aReloadFillsAnEmptySelectionAndClampsTheProblemList() {

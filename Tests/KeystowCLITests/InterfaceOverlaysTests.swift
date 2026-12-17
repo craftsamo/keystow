@@ -27,26 +27,30 @@ import Testing
   }
 
   @Test func listsEveryKeyThatWorksInTwoColumns() {
-    let size = TerminalSession.Size(columns: 100, lines: 20)
+    let size = TerminalSession.Size(columns: 100, lines: 30)
     let drawn = InterfaceView.draw(state(pressing: [.character("?")], size: size), size: size, home: nil)
     let rows = lines(drawn.screen)
-    let left = String(repeating: " ", count: 14)
+    let left = String(repeating: " ", count: 6)
+    let box = rows.firstIndex { $0.contains("╭─ keys ") }!
     #expect(drawn.cursor == nil)
-    #expect(rows[2] == left + "╭─ keys " + String(repeating: "─", count: 63) + "╮")
+    #expect(rows[box] == left + "╭─ keys " + String(repeating: "─", count: 78) + "╮")
+    #expect(rows[box + 1].hasPrefix(left + "│ ↑ ↓  k j            moves in the tree, or in the item"))
+    #expect(rows[box + 2].contains("│ Page Up  Page Down  moves by a page"))
+    #expect(rows[box + 6].contains("│ Tab                 goes between the tree and the item"))
     #expect(
-      rows[3] == left + "│ ↑ ↓  k j            moves in the tree, or in the item" + String(repeating: " ", count: 16)
-        + "│")
-    #expect(rows[4].contains("│ Page Up  Page Down  moves by a page"))
-    #expect(rows[8].contains("│ Tab                 goes between the tree and the item"))
-    #expect(rows[16].contains("│ Control-Z           stops keystow; fg brings it back"))
-    #expect(rows[17] == left + "╰" + String(repeating: "─", count: 70) + "╯")
-    #expect(rows[19] == " any key closes this")
+      rows[box + 7].contains("│ Enter               opens a folder or shows the item; goes to the item of a problem"))
+    #expect(rows[box + 8].contains("│ Escape              goes back, ends a filter, closes a list"))
+    #expect(rows[box + 10].contains("/  then Enter") && rows[box + 10].contains("keeps the filter"))
+    #expect(rows[box + 11].contains("/  then Escape") && rows[box + 11].contains("clears the filter"))
+    #expect(rows[box + 18].contains("│ Control-Z           stops keystow; fg brings it back"))
+    #expect(rows[box + 19] == left + "╰" + String(repeating: "─", count: 85) + "╯")
+    #expect(rows[29] == " ↑ ↓ scroll  any other key closes")
     #expect(rows[0] == " keystow /tmp/keystow.keychain-db  unlocked  ! 3")
     #expect(rows[1].isEmpty)
   }
 
   @Test func listsOnlyTheKeysThatWork() {
-    let size = TerminalSession.Size(columns: 100, lines: 20)
+    let size = TerminalSession.Size(columns: 100, lines: 30)
     let text = InterfaceView.draw(state(pressing: [.character("?")], size: size), size: size, home: nil).screen.text
     for key in ["Tab", "Control-C", "Control-Z", "/  ", " c ", " o ", " r ", " ? ", " q "] {
       #expect(text.contains(key))
@@ -54,16 +58,23 @@ import Testing
     for gone in ["copy", "delete", "move ", "edit", "new "] { #expect(!text.contains(gone)) }
   }
 
-  @Test func cutsTheListOfKeysToTheLinesThatThereAre() {
+  @Test func cutsTheListOfKeysToTheLinesThatThereAreAndScrollsIt() {
     let size = TerminalSession.Size(columns: 100, lines: 16)
-    let rows = lines(
-      InterfaceView.draw(state(pressing: [.character("?")], size: size), size: size, home: nil).screen)
+    var state = state(pressing: [.character("?")], size: size)
+    let layout = InterfaceLayout(size: size)
+    let rows = lines(InterfaceView.draw(state, size: size, home: nil).screen)
     #expect(rows[1].contains("╭─ keys "))
     #expect(rows[2].contains("↑ ↓  k j"))
-    #expect(rows[13].contains("│ q                   leaves the interface"))
+    #expect(rows[13].contains("│ c                   lists the problems that check finds"))
     #expect(rows[14].contains("╰"))
     #expect(!rows.joined().contains("Control-Z"))
-    #expect(rows[15] == " any key closes this")
+    #expect(rows[15] == " ↑ ↓ scroll  any other key closes")
+    _ = state.handle(.end, layout: layout)
+    state.limitHelpScroll(to: InterfaceView.helpLines - layout.visibleRows)
+    let scrolled = lines(InterfaceView.draw(state, size: size, home: nil).screen)
+    #expect(scrolled[2].contains("│ Enter "))
+    #expect(scrolled[13].contains("│ Control-Z "))
+    #expect(!scrolled.joined().contains("k j"))
   }
 
   @Test func listsTheProblemsWithTheSelectedOneInReverse() {

@@ -5,7 +5,7 @@ extension InterfaceView {
   private static let tooSmallText = "the terminal is too small"
 
   /// The bottom line while the list of keys shows.
-  private static let helpClosesText = " any key closes this"
+  private static let helpClosesText = " ↑ ↓ scroll  any other key closes"
 
   /// The bottom line while the list of problems shows.
   private static let problemsKeysText = " enter go to the item  esc close"
@@ -33,7 +33,11 @@ extension InterfaceView {
     ("→  l", "opens a folder"),
     ("←  h", "closes a folder, or goes to the folder above"),
     ("Tab", "goes between the tree and the item"),
+    ("Enter", "opens a folder or shows the item; goes to the item of a problem"),
+    ("Escape", "goes back, ends a filter, closes a list"),
     ("/", "narrows the tree to the names that hold the text"),
+    ("/  then Enter", "keeps the filter"),
+    ("/  then Escape", "clears the filter"),
     ("c", "lists the problems that check finds"),
     ("o", "opens the item's url in the browser"),
     ("r", "reads the store again"),
@@ -42,6 +46,9 @@ extension InterfaceView {
     ("Control-C", "leaves the interface from anywhere"),
     ("Control-Z", "stops keystow; fg brings it back"),
   ]
+
+  /// How many lines the list of keys has, so that the loop can call `state.limitHelpScroll(to:)`.
+  static var helpLines: Int { keys.count }
 
   /// The screen of a terminal that is too small: nothing but the message, in the middle.
   static func drawTooSmall(on screen: inout Screen) {
@@ -55,16 +62,16 @@ extension InterfaceView {
     let bottom = screen.lines - 1
     screen.fill(x: 0, y: bottom, width: screen.columns, height: 1, style: .plain)
     switch state.overlay {
-    case .help?:
+    case .help(let offset)?:
       let rows = keys.map { ($0.key, $0.does) }
-      drawBox(title: "keys", rows: rows, selected: nil, on: &screen, layout: layout)
+      drawBox(title: "keys", rows: rows, selected: nil, offset: offset, on: &screen, layout: layout)
       screen.put(helpClosesText, x: 0, y: bottom)
     case .problems(let selected)?:
       let rows = state.snapshot.problems.map { problem -> (String, String) in
         let line = problem.line
         return (line.hasPrefix(problemPrefix) ? String(line.dropFirst(problemPrefix.count)) : line, "")
       }
-      drawBox(title: "problems", rows: rows, selected: selected, on: &screen, layout: layout)
+      drawBox(title: "problems", rows: rows, selected: selected, offset: 0, on: &screen, layout: layout)
       screen.put(problemsKeysText, x: 0, y: bottom)
     case nil:
       break
@@ -73,9 +80,10 @@ extension InterfaceView {
 
   /// A frame in the middle of the panes that lists `rows`: a text, and where the second is not empty, a second text in
   /// a column of its own. The row `selected` is drawn in reverse. Rows that do not fit are cut off at the bottom, or at
-  /// the top when the selected one would not show.
+  /// the top when the selected one would not show; with none selected the list starts at the row `offset`.
   private static func drawBox(
-    title: String, rows: [(String, String)], selected: Int?, on screen: inout Screen, layout: InterfaceLayout
+    title: String, rows: [(String, String)], selected: Int?, offset: Int, on screen: inout Screen,
+    layout: InterfaceLayout
   ) {
     let firstWidth = rows.map { CellWidth.of($0.0) }.max() ?? 0
     let hasSecond = rows.contains { !$0.1.isEmpty }
@@ -88,7 +96,7 @@ extension InterfaceView {
     let y = layout.paneTop + (layout.paneHeight - height) / 2
     screen.fill(x: x, y: y, width: width, height: height, style: .plain)
     screen.frame(x: x, y: y, width: width, height: height, title: title, style: .plain)
-    let top = max(0, min((selected ?? 0) - visible + 1, rows.count - visible))
+    let top = max(0, min(selected.map { $0 - visible + 1 } ?? offset, rows.count - visible))
     let innerWidth = width - 2
     for line in 0..<visible {
       let index = top + line

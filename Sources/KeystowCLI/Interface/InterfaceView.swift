@@ -12,6 +12,9 @@ enum InterfaceView {
   /// The bottom line while no message and no filter takes its place.
   private static let keysLine = " / filter  o open  c check  r reload  ? keys  q quit"
 
+  /// The bottom line until the first read of the store arrives.
+  private static let readingText = " reading the store…"
+
   /// The start of the bottom line while the filter is typed, before its text.
   private static let filterPrompt = " filter: "
 
@@ -32,6 +35,9 @@ enum InterfaceView {
 
   /// The cells that a row of the tree is indented by for each folder above it.
   private static let indentWidth = 2
+
+  /// The fewest cells that a name keeps when the marker next to it is given room first.
+  private static let minimumCutWidth = 4
 
   /// The cells between the edge of the item's pane and its text, the frame included.
   private static let itemPadding = 2
@@ -64,7 +70,7 @@ enum InterfaceView {
       drawTooSmall(on: &screen)
       return (screen, nil)
     }
-    drawTopLine(state.snapshot, home: home, on: &screen)
+    drawTopLine(state, home: home, on: &screen)
     if state.overlay != nil {
       drawOverlay(state, on: &screen, layout: layout)
       return (screen, nil)
@@ -82,16 +88,21 @@ enum InterfaceView {
 
   // MARK: Top line
 
-  /// The top line: the name, the store's path, its state, and in red how many problems `check` finds.
-  private static func drawTopLine(_ snapshot: StoreSnapshot, home: String?, on screen: inout Screen) {
+  /// The top line: the name, the store's path, its state, and in red how many problems `check` finds. Until the store
+  /// is read, the name alone.
+  private static func drawTopLine(_ state: InterfaceState, home: String?, on screen: inout Screen) {
+    let snapshot = state.snapshot
     var bold = TextStyle.plain
     bold.bold = true
     var x = screen.put(" keystow ", x: 0, y: 0, style: bold)
-    x += screen.put(displayPath(snapshot.path, home: home), x: x, y: 0)
-    x += screen.put("  " + snapshot.state.rawValue, x: x, y: 0)
-    if !snapshot.problems.isEmpty {
-      screen.put("  ! \(snapshot.problems.count)", x: x, y: 0, style: TextStyle(foreground: .red))
-    }
+    guard !state.isReading else { return }
+    let stateText = "  " + snapshot.state.rawValue
+    let problemsText = snapshot.problems.isEmpty ? "" : "  ! \(snapshot.problems.count)"
+    // The path is cut first: the state and the number of problems are what the line is read for.
+    let pathRoom = screen.columns - x - CellWidth.of(stateText) - CellWidth.of(problemsText)
+    x += screen.put(displayPath(snapshot.path, home: home), x: x, y: 0, width: max(0, pathRoom))
+    x += screen.put(stateText, x: x, y: 0)
+    screen.put(problemsText, x: x, y: 0, style: TextStyle(foreground: .red))
   }
 
   /// `path` with `home` at its start written `~`.
@@ -134,6 +145,7 @@ enum InterfaceView {
 
   /// Why the tree has no rows.
   private static func emptyTreeText(_ state: InterfaceState) -> String {
+    if state.isReading { return "" }
     if !state.filter.isEmpty { return "no item matches" }
     return state.snapshot.state == .unavailable ? "the store is unavailable" : "no items yet"
   }
@@ -159,13 +171,26 @@ enum InterfaceView {
       }
       let itemX = nameX + markerWidth
       let last = name.rawValue.split(separator: "/").last.map(String.init) ?? ""
-      let used = screen.put(last, x: itemX, y: y, width: rightEdge - itemX, style: base)
-      guard let typeText = isReadable ? type?.rawValue : unreadableType else { return }
-      let typeX = max(rightEdge - typeColumnWidth, itemX + used + 1)
+      let typeText = isReadable ? type?.rawValue : unreadableType
+      let reservedX = typeText.flatMap { reservedTypeStart($0, itemX: itemX, rightEdge: rightEdge) }
+      let used = screen.put(
+        last, x: itemX, y: y, width: reservedX.map { $0 - 1 - itemX } ?? rightEdge - itemX, style: base)
+      guard let typeText else { return }
+      let typeX = reservedX ?? itemX + used + 1
       var style = base
       style.dim = true
       screen.put(typeText, x: typeX, y: y, width: rightEdge - typeX, style: style)
     }
+  }
+
+  /// Where the type of an item starts in its row, kept free of the name, which is cut first: in the column of types
+  /// when the name keeps `minimumCutWidth` cells before it, and otherwise at the right end, as far left as the type
+  /// needs. `nil` when the row is too narrow for either, and the name goes first.
+  private static func reservedTypeStart(_ typeText: String, itemX: Int, rightEdge: Int) -> Int? {
+    let column = rightEdge - typeColumnWidth
+    if column - 1 - itemX >= minimumCutWidth { return column }
+    let own = rightEdge - min(CellWidth.of(typeText), typeColumnWidth)
+    return own - 1 - itemX >= minimumCutWidth ? own : nil
   }
 
   // MARK: Item
@@ -185,10 +210,19 @@ enum InterfaceView {
       let line = lines[index]
       screen.put(line.key, x: x, y: y, width: min(keyColumnWidth - 1, width))
       var column = line.column
-      for part in line.parts where column < width {
-        column += screen.put(part.text, x: x + column, y: y, width: width - column, style: part.style)
+      for (index, part) in line.parts.enumerated() where column < width {
+        let room = width - column
+        let partRoom = index == 0 ? roomBeforeTheMarkers(of: line, in: room) : room
+        column += screen.put(part.text, x: x + column, y: y, width: partRoom, style: part.style)
       }
     }
+  }
+
+  /// The cells that the first part of `line` takes out of `room`, leaving the parts after it, such as `missing`, their
+  /// own cells as long as it keeps `minimumCutWidth` of them.
+  private static func roomBeforeTheMarkers(of line: ItemLine, in room: Int) -> Int {
+    let markers = line.parts.dropFirst().reduce(0) { $0 + CellWidth.of($1.text) }
+    return room - markers >= minimumCutWidth ? room - markers : room
   }
 
   /// The title of the item's pane: the name of the selected item or the path of the selected folder.
@@ -250,6 +284,10 @@ enum InterfaceView {
   /// Draws the bottom line and returns where the cursor goes, when the filter is typed.
   private static func drawBottomLine(_ state: InterfaceState, on screen: inout Screen) -> (x: Int, y: Int)? {
     let y = screen.lines - 1
+    if state.isReading {
+      screen.put(readingText, x: 0, y: y, style: TextStyle(dim: true))
+      return nil
+    }
     if let message = state.message {
       screen.put(message.text, x: 1, y: y, style: TextStyle(foreground: message.isError ? .red : nil))
       return nil

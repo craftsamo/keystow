@@ -143,13 +143,37 @@ import Testing
       ])
   }
 
-  @Test func cutsTheTypeWhereThereIsNoRoomAndTheNameAtTheEdge() {
+  @Test func cutsTheNameBeforeTheTypeAndKeepsTheTypeWhereTheNameWouldNotShow() {
     let long = Fixtures.item("a/VERY_LONG_NAME_THAT_RUNS_ON_AND_ON_AND_ON", type: .token)
-    let state = state(selecting: long.name, items: [long, Fixtures.item("a/SHORT", type: .token)])
-    let rows = lines(state, TerminalSession.Size(columns: 40, lines: 10))
-    #expect(rows[3] == "│     VERY_LONG_NAME_THAT_RUNS_ON_AND_…│")
+    let unreadable = Fixtures.item("a/UNREADABLE_AND_JUST_AS_LONG_AS_THE_FIRST", isReadable: false)
+    let items = [long, unreadable, Fixtures.item("a/SHORT", type: .token)]
+    let rows = lines(state(selecting: long.name, items: items), TerminalSession.Size(columns: 40, lines: 10))
+    #expect(rows[3].hasPrefix("│     VERY_LONG_NAME_THAT…") && rows[3].hasSuffix("… token       │"))
+    #expect(rows[4].hasPrefix("│     UNREADABLE_AND_JUST…") && rows[4].hasSuffix("… unreadable  │"))
     #expect(
-      rows[4] == "│     SHORT" + String(repeating: " ", count: 16) + "token" + String(repeating: " ", count: 7) + "│")
+      rows[5] == "│     SHORT" + String(repeating: " ", count: 16) + "token" + String(repeating: " ", count: 7) + "│")
+    // Where a depth leaves no room for the column, the type keeps the right end as long as the name keeps 4 cells.
+    let deep = Fixtures.item("a/b/c/d/e/f/g/h/i/j/DEEP_NAME_ON_ITS_OWN", type: .connection)
+    let deepRows = lines(state(selecting: deep.name, items: [deep]), TerminalSession.Size(columns: 40, lines: 16))
+    #expect(deepRows.contains { $0.hasSuffix("DEE… connection│") })
+  }
+
+  @Test func cutsThePathBeforeTheStateAndTheProblemsInTheTopLine() {
+    let problems: [StoreProblem] = [.unreadable(item: unreadable), .expired(item: token, expires: "2020-01-01")]
+    let rows = lines(state(problems: problems), .init(columns: 40, lines: 12))
+    #expect(rows[0] == " keystow /tmp/keystow.ke…  unlocked  ! 2")
+  }
+
+  @Test func cutsAReferenceBeforeMissingAndKeepsMissing() {
+    let dangling = Fixtures.name("x/" + String(repeating: "A", count: 40))
+    let fields: [FieldKey: FieldValue] = [try! FieldKey("owner"): .reference(dangling)]
+    let item = StoredItem(
+      name: Fixtures.name("a/B"), document: ItemDocument(exposure: .inject, fields: fields), created: nil,
+      modified: nil)
+    var state = state(selecting: item.name, items: [item])
+    let size = TerminalSession.Size(columns: 40, lines: 12)
+    press(&state, [.enter], size: size)
+    #expect(lines(state, size)[3].contains("owner        → x/AAAAAAAAA…  missing"))
   }
 
   @Test func showsTheFilterInTheFrameAndTheBottomLineAndPutsTheCursorAfterIt() {
@@ -182,12 +206,20 @@ import Testing
     #expect(unavailable[2].hasPrefix("│ the store is unavailable"))
   }
 
+  @Test func drawsTheNameAndAReadingLineUntilTheStoreIsRead() {
+    let drawn = InterfaceView.draw(InterfaceState(), size: wide, home: nil).screen
+    let rows = drawn.text.components(separatedBy: "\n")
+    #expect(rows[0] == " keystow")
+    #expect(rows[1].hasPrefix("╭─ items ") && !drawn.text.contains("no items yet"))
+    #expect(rows[15] == " reading the store…" && drawn.cell(x: 1, y: 15).style.dim)
+  }
+
   @Test func cutsTheTopLineToTheWidthAndShowsAMessageInTheBottomLine() {
     var state = state()
     state.message = InterfaceMessage(text: "no such url", isError: true)
     let drawn = InterfaceView.draw(state, size: .init(columns: 40, lines: 12), home: nil).screen
     let rows = drawn.text.components(separatedBy: "\n")
-    #expect(rows[0] == " keystow /tmp/keystow.keychain-db  unlo…")
+    #expect(rows[0] == " keystow /tmp/keystow.keychai…  unlocked")
     #expect(rows[11] == " no such url" && drawn.cell(x: 1, y: 11).style.foreground == .red)
   }
 
@@ -208,12 +240,22 @@ import Testing
     let values = ["not-a-real-value-1", "not-a-real-value-2", "not-a-real-value-3"]
     try withTestStore { store throws in
       let names = ["acme/TOKEN", "acme/web/URL", "me/KEY"]
-      for (name, value) in zip(names, values) {
-        let arguments = ["set", name, "type=token", "--ref", "account=me/KEY"]
+      // The first is expired, and the second refers to an item that does not exist: two problems for the list to show.
+      let extras = [["expires=2020-01-01"], ["--ref", "owner=nowhere/AT/ALL"], []]
+      for ((name, value), extra) in zip(zip(names, values), extras) {
+        let arguments = ["set", name, "type=token", "--ref", "account=me/KEY"] + extra
         #expect(run(arguments, store: store, input: FakeInput(standardInput: Array(value.utf8))).code == 0)
       }
       var state = InterfaceState(
         snapshot: try StoreSnapshot.read(in: testContext(store: store), today: { "2026-12-17" }))
+      #expect(state.snapshot.problems.count == 2)
+      press(&state, [.character("c")])
+      let listed = InterfaceView.draw(state, size: wide, home: nil).screen.text
+      #expect(listed.contains("acme/TOKEN: expired on 2020-01-01"))
+      #expect(listed.contains("acme/web/URL: field owner refers to nowhere/AT/ALL, which does not exist"))
+      press(&state, [.escape, .character("?")])
+      #expect(InterfaceView.draw(state, size: wide, home: nil).screen.text.contains("moves in the tree"))
+      press(&state, [.escape])
       for name in names {
         state.select(Fixtures.name(name))
         for key in [Key.character("?"), .escape, .character("c"), .escape, .tab, .tab] {

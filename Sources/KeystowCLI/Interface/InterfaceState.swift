@@ -34,10 +34,15 @@ struct InterfaceState {
 
   /// What covers the tree and the item, and takes the keys until it is closed.
   enum Overlay: Equatable, Sendable {
-    case help
+    /// The list of keys, scrolled by `offset` lines. The state does not know how long the list is: see
+    /// `limitHelpScroll(to:)`.
+    case help(offset: Int)
     /// The list of what `check` finds, with the problem that Enter would go to.
     case problems(selected: Int)
   }
+
+  /// How far a scroll to the end goes before the loop limits it to what there is to scroll.
+  private static let furthestScroll = Int.max / 2
 
   /// What the store held at the last load.
   private(set) var snapshot: StoreSnapshot
@@ -75,6 +80,10 @@ struct InterfaceState {
   /// What the bottom line says in place of the keys; the next key clears it.
   var message: InterfaceMessage?
 
+  /// Whether the first read of the store is still to arrive. Until `apply(_:selecting:)` takes it, the state holds no
+  /// snapshot to speak of, and only the keys that leave or stop act.
+  private(set) var isReading = false
+
   /// The rows that fit in the tree's pane at the last key or `fit(to:)`, or `nil` before there was one.
   private var visibleRows: Int?
 
@@ -82,6 +91,12 @@ struct InterfaceState {
   init(snapshot: StoreSnapshot) {
     self.snapshot = snapshot
     settle()
+  }
+
+  /// The state of an interface whose first read of the store is still to arrive.
+  init() {
+    snapshot = StoreSnapshot(path: "", state: .absent, items: [], problems: [])
+    isReading = true
   }
 
   /// The rows of the tree as they are now.
@@ -106,6 +121,7 @@ struct InterfaceState {
     case .paste, .pasteTooLarge, .invalid: return nil
     default: break
     }
+    if layout.isTooSmall || isReading { return leavingEffect(of: key) }
     message = nil
     visibleRows = layout.visibleRows
     let effect: InterfaceEffect?
@@ -114,8 +130,7 @@ struct InterfaceState {
     case .control("z"): effect = .suspend
     default:
       if let overlay {
-        handleOverlay(key, overlay)
-        effect = nil
+        effect = handleOverlay(key, overlay, layout: layout)
       } else if isFiltering {
         handleFiltering(key)
         effect = nil
@@ -130,6 +145,7 @@ struct InterfaceState {
   /// Takes a new snapshot after a reload. The selection stays on the same row, or on `renamed` when it is given and
   /// exists, or goes to the nearest row before it that is still there. Open folders that no longer exist are dropped.
   mutating func apply(_ snapshot: StoreSnapshot, selecting renamed: RowIdentity? = nil) {
+    isReading = false
     let oldRows = self.rows
     let oldIndex = selectedRow(in: oldRows)
     self.snapshot = snapshot
@@ -137,7 +153,7 @@ struct InterfaceState {
     let newRows = self.rows
     let present = Set(newRows.map(\.identity))
     if let renamed, exists(renamed) {
-      if case .item(let name) = renamed, !name.holds(filter) {
+      if isHiddenByFilter(renamed) {
         filter = ""
         isFiltering = false
       }
@@ -179,21 +195,59 @@ struct InterfaceState {
     itemScroll = min(itemScroll, max(0, maximum))
   }
 
+  /// Keeps the list of keys scrolled within `maximum`, the most that it can scroll, which only what draws it knows.
+  mutating func limitHelpScroll(to maximum: Int) {
+    guard case .help(let offset)? = overlay else { return }
+    overlay = .help(offset: min(offset, max(0, maximum)))
+  }
+
   // MARK: Keys
 
-  /// A key while `overlay` is shown: the list of problems moves and goes to an item, and any key closes the help.
-  private mutating func handleOverlay(_ key: Key, _ overlay: Overlay) {
-    guard case .problems(let index) = overlay else {
-      self.overlay = nil
-      return
+  /// What a key asks while nothing else acts, as when the terminal is too small or the store is not read yet: only the
+  /// keys that leave or stop. `q` is text while the filter is typed.
+  private func leavingEffect(of key: Key) -> InterfaceEffect? {
+    switch key {
+    case .control("c"): .quit
+    case .control("z"): .suspend
+    case .character("q"): isFiltering ? nil : .quit
+    default: nil
     }
+  }
+
+  /// A key while `overlay` is shown. `q` leaves the interface from either list.
+  private mutating func handleOverlay(_ key: Key, _ overlay: Overlay, layout: InterfaceLayout) -> InterfaceEffect? {
+    if key == .character("q") { return .quit }
+    switch overlay {
+    case .help(let offset): handleHelp(key, offset: offset, page: max(1, layout.visibleRows))
+    case .problems(let index): handleProblems(key, selected: index, layout: layout)
+    }
+    return nil
+  }
+
+  /// A key in the list of keys: the arrows, the pages, Home and End scroll it, and any other key closes it.
+  private mutating func handleHelp(_ key: Key, offset: Int, page: Int) {
+    switch key {
+    case .up: overlay = .help(offset: max(0, offset - 1))
+    case .down: overlay = .help(offset: offset + 1)
+    case .pageUp: overlay = .help(offset: max(0, offset - page))
+    case .pageDown: overlay = .help(offset: offset + page)
+    case .home: overlay = .help(offset: 0)
+    case .end: overlay = .help(offset: Self.furthestScroll)
+    default: overlay = nil
+    }
+  }
+
+  /// A key in the list of problems: the arrows move, Enter goes to the item, which shows, and Escape closes it.
+  private mutating func handleProblems(_ key: Key, selected index: Int, layout: InterfaceLayout) {
     let problems = snapshot.problems
     switch key {
-    case .up: self.overlay = .problems(selected: max(0, index - 1))
-    case .down: self.overlay = .problems(selected: min(problems.count - 1, index + 1))
+    case .up: overlay = .problems(selected: max(0, index - 1))
+    case .down: overlay = .problems(selected: min(problems.count - 1, index + 1))
     case .enter:
-      if problems.indices.contains(index), let item = problems[index].item { select(item) }
-    case .escape, .character("q"): self.overlay = nil
+      guard problems.indices.contains(index), let item = problems[index].item else { return }
+      select(item)
+      if layout.isSideBySide { focus = .item } else { showsItem = true }
+    case .escape: overlay = nil
     default: break
     }
   }
@@ -226,7 +280,7 @@ struct InterfaceState {
     case .home:
       if isItemFocused { itemScroll = 0 } else { moveSelection(by: -rows.count) }
     case .end:
-      if !isItemFocused { moveSelection(by: rows.count) }
+      if isItemFocused { itemScroll = Self.furthestScroll } else { moveSelection(by: rows.count) }
     case .right, .character("l"):
       if !isItemFocused { goRight(isSideBySide: isSideBySide) }
     case .left, .character("h"):
@@ -242,7 +296,10 @@ struct InterfaceState {
       } else {
         filter = ""
       }
-    case .character("/"): isFiltering = true
+    case .character("/"):
+      // The filter narrows the tree, which a person who looks at the item alone has to see.
+      if !isSideBySide { showsItem = false }
+      isFiltering = true
     case .character("c"):
       if snapshot.problems.isEmpty {
         message = InterfaceMessage(text: "no problems found", isError: false)
@@ -253,7 +310,7 @@ struct InterfaceState {
       if case .item(let name)? = selected { return .openURL(name) }
       message = InterfaceMessage(text: "select an item to open its url", isError: true)
     case .character("r"): return .reload
-    case .character("?"): overlay = .help
+    case .character("?"): overlay = .help(offset: 0)
     case .character("q"): return .quit
     default: break
     }
@@ -326,6 +383,15 @@ struct InterfaceState {
     switch identity {
     case .item(let name): snapshot.items.contains { $0.name == name }
     case .folder(let folder): snapshot.items.contains { folder.contains($0.name) }
+    }
+  }
+
+  /// Whether the filter leaves the row of `identity` out: an item whose name does not hold it, or a folder none of whose
+  /// items does.
+  private func isHiddenByFilter(_ identity: RowIdentity) -> Bool {
+    switch identity {
+    case .item(let name): !name.holds(filter)
+    case .folder(let folder): !snapshot.items.contains { folder.contains($0.name) && $0.name.holds(filter) }
     }
   }
 
