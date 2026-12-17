@@ -8,6 +8,9 @@ struct CopyOutcome: Equatable, Sendable {
   let name: ItemName
   /// The pasteboard's change count right after the write, which the clear is asked at later.
   let changeCount: Int
+  /// When the write succeeded, on the monotonic clock, which is when the value's time starts: the loop may take a while to
+  /// hear of the write, while the value is already on the clipboard.
+  let writtenAt: ContinuousClock.Instant
 }
 
 /// A value that the interface put on the clipboard and will clear when `clearsAt` comes, or earlier when the interface is
@@ -100,10 +103,17 @@ final class CopyPermit: Sendable {
 
 /// The work of a copy, which the loop runs on a thread of its own: the value of the item `name` in a buffer of its own,
 /// after the touch, written to the clipboard of `context` unless `permit` was revoked meanwhile, in which case no dialog
-/// is raised if it was revoked before one. The buffer is overwritten once it was written, or the write failed. What
-/// stays of the value is what `copiedValue(of:in:)` and the clipboard say they leave.
+/// is raised if it was revoked before one. The outcome says when the write succeeded. The buffer is overwritten once it
+/// was written, or the write failed. What stays of the value is what `copiedValue(of:in:)` and the clipboard say they
+/// leave.
 func copyToClipboard(_ name: ItemName, in context: Context, permit: CopyPermit) throws -> CopyOutcome {
   let value = try copiedValue(of: name, in: context, beforeAsking: permit.check)
   defer { value.wipe() }
-  return CopyOutcome(name: name, changeCount: try permit.write { try context.clipboard().write(value) })
+  var writtenAt = ContinuousClock.now
+  let changeCount = try permit.write {
+    let count = try context.clipboard().write(value)
+    writtenAt = .now
+    return count
+  }
+  return CopyOutcome(name: name, changeCount: changeCount, writtenAt: writtenAt)
 }

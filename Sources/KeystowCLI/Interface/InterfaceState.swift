@@ -364,12 +364,13 @@ struct InterfaceState {
     form?.show(reason)
   }
 
-  /// The copy was made: the value is on the clipboard until `duration` from `now`, in place of any value that the
-  /// interface put there before, whose time is over with it. The bottom line says how long it stays.
+  /// The copy was made: the value is on the clipboard until `duration` after it was written, in place of any value that
+  /// the interface put there before, whose time is over with it. The bottom line, as of `now`, says how long it stays,
+  /// and a copy whose time is over by now is due at once, which the loop clears.
   mutating func finishCopy(_ outcome: CopyOutcome, at now: ContinuousClock.Instant, lasting duration: Duration) {
     isCopying = false
     message = nil
-    held = HeldCopy(name: outcome.name, changeCount: outcome.changeCount, clearsAt: now + duration)
+    held = HeldCopy(name: outcome.name, changeCount: outcome.changeCount, clearsAt: outcome.writtenAt + duration)
     tick(at: now)
   }
 

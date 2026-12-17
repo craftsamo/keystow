@@ -8,7 +8,9 @@ import Testing
 extension InterfaceStateTests {
   private static let refusal = KeystowError.refused(reason: "values are not revealed while KEYSTOW_NO_REVEAL is set")
 
-  private func copied(_ name: ItemName, count: Int = 7) -> CopyOutcome { CopyOutcome(name: name, changeCount: count) }
+  private func copied(_ name: ItemName, count: Int = 7, writtenAt: ContinuousClock.Instant) -> CopyOutcome {
+    CopyOutcome(name: name, changeCount: count, writtenAt: writtenAt)
+  }
 
   @Test func yCopiesTheSelectedItemAndWaitsForItsDialog() {
     var state = state()
@@ -65,7 +67,7 @@ extension InterfaceStateTests {
     let start = ContinuousClock.now
     state.select(token)
     press(&state, [.character("y")])
-    state.finishCopy(copied(token), at: start, lasting: Interface.clipboardLifetime)
+    state.finishCopy(copied(token, writtenAt: start), at: start, lasting: Interface.clipboardLifetime)
     #expect(!state.isCopying && state.message == nil)
     #expect(state.held == HeldCopy(name: token, changeCount: 7, clearsAt: start + .seconds(30)))
     #expect(state.secondsToClear == 30)
@@ -76,7 +78,7 @@ extension InterfaceStateTests {
   @Test func theSecondsCountDownAsTimePassesAndNeverBelowOne() {
     var state = state()
     let start = ContinuousClock.now
-    state.finishCopy(copied(token), at: start, lasting: .seconds(30))
+    state.finishCopy(copied(token, writtenAt: start), at: start, lasting: .seconds(30))
     for (passed, left) in [(0.5, 30), (1.0, 29), (1.2, 29), (28.9, 2), (29.0, 1), (29.99, 1)] {
       state.tick(at: start + .seconds(passed))
       #expect(state.secondsToClear == left, "after \(passed) seconds")
@@ -84,6 +86,23 @@ extension InterfaceStateTests {
     let held = state.held
     #expect(held?.isDue(at: start + .seconds(29.99)) == false && held?.isDue(at: start + .seconds(30)) == true)
     #expect(held?.secondsLeft(at: start + .seconds(31)) == 0)
+  }
+
+  @Test func theThirtySecondsStartAtTheWriteAndNotWhenTheLoopHearsOfIt() {
+    var state = state()
+    let start = ContinuousClock.now
+    // The loop hears of the write 12 seconds after it, as when it was busy: the value has been there that long.
+    state.finishCopy(copied(token, writtenAt: start), at: start + .seconds(12), lasting: .seconds(30))
+    #expect(state.held?.clearsAt == start + .seconds(30))
+    #expect(state.secondsToClear == 18)
+  }
+
+  @Test func aCopyWhoseTimeWasOverBeforeTheLoopHeardOfItIsDueAtOnce() {
+    var state = state()
+    let start = ContinuousClock.now
+    state.finishCopy(copied(token, writtenAt: start), at: start + .seconds(31), lasting: .seconds(30))
+    #expect(state.held?.isDue(at: start + .seconds(31)) == true)
+    #expect(state.secondsToClear == 0 && state.held?.timeToNextSecond(at: start + .seconds(31)) == .zero)
   }
 
   @Test func theLoopWaitsForTheNextSecondAndNoLongerOnceTheTimeIsUp() {
@@ -99,10 +118,11 @@ extension InterfaceStateTests {
   @Test func aSecondCopyTakesTheFirstOnesPlaceAndStartsItsThirtySecondsAgain() {
     var state = state()
     let start = ContinuousClock.now
-    state.finishCopy(copied(token, count: 3), at: start, lasting: .seconds(30))
+    state.finishCopy(copied(token, count: 3, writtenAt: start), at: start, lasting: .seconds(30))
     state.tick(at: start + .seconds(20))
     #expect(state.secondsToClear == 10)
-    state.finishCopy(copied(signing, count: 4), at: start + .seconds(20), lasting: .seconds(30))
+    let second = start + .seconds(20)
+    state.finishCopy(copied(signing, count: 4, writtenAt: second), at: second, lasting: .seconds(30))
     #expect(state.held == HeldCopy(name: signing, changeCount: 4, clearsAt: start + .seconds(50)))
     #expect(state.secondsToClear == 30)
   }
@@ -110,7 +130,7 @@ extension InterfaceStateTests {
   @Test func aCopyThatFailsSaysWhyAndLeavesTheHeldCopyAlone() {
     var state = state()
     let start = ContinuousClock.now
-    state.finishCopy(copied(token), at: start, lasting: .seconds(30))
+    state.finishCopy(copied(token, writtenAt: start), at: start, lasting: .seconds(30))
     state.select(signing)
     press(&state, [.character("y")])
     state.failCopy(KeystowError.notApproved(.cancelled))
@@ -123,7 +143,7 @@ extension InterfaceStateTests {
   @Test func releasingTheHeldCopyGivesItOnceAndCanSayThatTheClipboardWasCleared() {
     var state = state()
     let start = ContinuousClock.now
-    state.finishCopy(copied(token), at: start, lasting: .seconds(30))
+    state.finishCopy(copied(token, writtenAt: start), at: start, lasting: .seconds(30))
     #expect(state.release()?.changeCount == 7)
     #expect(state.held == nil && state.secondsToClear == 0 && state.release() == nil)
     #expect(state.message == nil)

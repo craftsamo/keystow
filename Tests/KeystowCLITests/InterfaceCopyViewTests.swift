@@ -17,7 +17,7 @@ import Testing
   private func holding(_ seconds: Double = 0) -> InterfaceState {
     var state = InterfaceState(snapshot: Fixtures.snapshot())
     let start = ContinuousClock.now
-    state.finishCopy(CopyOutcome(name: token, changeCount: 1), at: start, lasting: .seconds(30))
+    state.finishCopy(CopyOutcome(name: token, changeCount: 1, writtenAt: start), at: start, lasting: .seconds(30))
     state.tick(at: start + .seconds(seconds))
     return state
   }

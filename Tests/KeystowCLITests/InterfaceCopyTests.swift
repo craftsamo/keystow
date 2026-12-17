@@ -28,8 +28,12 @@ import Testing
   @Test func writesTheValueOnceAndWipesTheBufferThatItWrote() throws {
     let keys = SoftwareMacKeys()
     try withContext(keys: keys) { context, clipboard in
+      let before = ContinuousClock.now
       let outcome = try copyToClipboard(name, in: context, permit: CopyPermit())
-      #expect(outcome == CopyOutcome(name: name, changeCount: 1))
+      let after = ContinuousClock.now
+      #expect(outcome.name == name && outcome.changeCount == 1)
+      // The instant is the write's, taken on the monotonic clock after the dialog and before the call returned.
+      #expect(outcome.writtenAt >= before && outcome.writtenAt <= after)
       #expect(clipboard.writes == [true] && clipboard.counts == [1])
       #expect(clipboard.writtenBufferIsWiped)
       #expect(keys.reasons == [Protection.reasonToCopy(name)])
