@@ -191,6 +191,7 @@ keystow: removed printenv
 
 | Command                         | What it does                                                                             |
 | ------------------------------- | ---------------------------------------------------------------------------------------- |
+| `keystow`                       | at a terminal, opens [the interface](#the-interface); anywhere else, prints the usage    |
 | `keystow ls [FOLDER]`           | prints the names, one per line; `--type`, `--exposure`, `--field` and more filter them   |
 | `keystow show NAME`             | prints an item's fields, what it refers to and what refers to it                         |
 | `keystow check`                 | says where the store is, and reports what is wrong: a missing reference, an expired item |
@@ -202,6 +203,27 @@ keystow: removed printenv
 | `keystow get NAME`              | writes the value to standard output                                                      |
 
 `ls`, `show` and `check` take `--json`, and `keystow help COMMAND` has every option. [Decision 0003](docs/decisions/0003-commands.md) has the commands in full, with what each exit code means.
+
+## The interface
+
+`keystow` alone, at a terminal, opens an interface on the whole screen: the items as a tree of folders beside the selected item's fields, the items that refer to it, and what `check` finds.
+
+| Key      | What it does                                                                                         |
+| -------- | ---------------------------------------------------------------------------------------------------- |
+| `/`      | narrows the tree to the items whose names hold the text typed                                        |
+| `n`, `v` | stores a new item, or gives the item a new value, typed or pasted into a field that shows none of it |
+| `e`      | changes the item's fields, references and exposure                                                   |
+| `m`, `d` | moves the item or a folder, or removes the item after it names what refers to it                     |
+| `y`      | copies the item's value to the clipboard, after a touch                                              |
+| `o`, `c` | opens the item's `url`, or lists the problems                                                        |
+| `?`, `q` | lists every key, or leaves                                                                           |
+
+- **Each change is the command's.** The interface runs the code of `set`, `edit`, `mv` and `rm`, with their checks and their warnings, and reads the store again afterwards. Taking an item out of protection asks for a touch, as `edit` does.
+- **A value never shows.** It is typed or pasted into a field that shows neither its characters nor its length, and the interface leaves no screen that holds one. A value of several lines comes on standard input, through `keystow set`.
+- **A copy takes a touch, each time**, whatever the item's exposure, and nothing is copied where Touch ID is out of reach. The value goes on the clipboard for this Mac only, marked so that a clipboard history that honors the marks leaves it out, and keystow clears it 30 seconds later, or when the interface is left or stopped, unless something else was copied since.
+- **Anywhere else**, with a pipe or a file for standard input or output, or with `TERM` unset or `dumb`, `keystow` prints its usage as before, and so do scripts and the commands that an agent runs.
+
+[Decision 0008](docs/decisions/0008-terminal-interface.md) has all of it, with what the clipboard did where it was measured.
 
 ## Wrapped commands
 
@@ -289,15 +311,15 @@ keystow restore ~/keystow-backup.age
 
 ## Coding agents
 
-| Kind   | What it does                                                                             | Commands                                                                         |
-| ------ | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| read   | prints names and fields, never a value                                                   | `ls`, `show`, `check`, `open`, `help`                                            |
-| write  | stores, changes or removes, and never prints a value                                     | `set`, `edit`, `mv`, `rm`, `link`, `allow`, `import`, `restore`, `recover`       |
-| reveal | prints a value, writes values to a file, hands them to a process or shows a recovery key | `get`, `export`, `backup`, `rekey`, `run`, and every launch of a wrapped command |
+| Kind   | What it does                                                                             | Commands                                                                                                        |
+| ------ | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| read   | prints names and fields, never a value                                                   | `ls`, `show`, `check`, `open`, `help`                                                                           |
+| write  | stores, changes or removes, and never prints a value                                     | `set`, `edit`, `mv`, `rm`, `link`, `allow`, `import`, `restore`, `recover`                                      |
+| reveal | prints a value, writes values to a file, hands them to a process or shows a recovery key | `get`, `export`, `backup`, `rekey`, `run`, every launch of a wrapped command, and `keystow` alone at a terminal |
 
-No option moves a command to another kind, and each command has one name. A harness that runs commands for an agent can therefore allow the first kind by name, ask about the second and refuse the third.
+No option moves a command to another kind, and each command has one name. A harness that runs commands for an agent can therefore allow the first kind by name, ask about the second and refuse the third. `keystow` alone copies values at a terminal and prints its usage elsewhere, so a harness that gives its commands a terminal allows `keystow help` for the usage, and not `keystow` alone.
 
-`KEYSTOW_NO_REVEAL`, set to anything, turns the reveals off for whatever runs under it: `get`, `export`, `backup`, `rekey` and `allow` exit with 8, `run` starts nothing, and a launch passes settings and no secret. It guards against a mistake, not against a process that unsets it.
+`KEYSTOW_NO_REVEAL`, set to anything, turns the reveals off for whatever runs under it: `get`, `export`, `backup`, `rekey` and `allow` exit with 8, `run` starts nothing, a launch passes settings and no secret, and the interface copies nothing. It guards against a mistake, not against a process that unsets it.
 
 ## What keystow protects, and what it does not
 
@@ -305,6 +327,7 @@ No option moves a command to another kind, and each command has one name. A harn
 - **A protected item opens only after a touch at that moment.** What any process reads of it is the sealed value, and the login password opens nothing. A touch approves a process and not a value, so a dialog that comes when you asked for nothing is one to cancel.
 - **Whoever holds the recovery key and a sealed value opens it**, on any machine and with no finger.
 - **A locked store protects the file**: in a copy, in a backup of the disk, and while you are logged out. Other users of the Mac cannot read your items.
+- **A copied value is on the clipboard** for up to 30 seconds, where every process that runs as you can read it. Its marks ask clipboard managers to leave it out of their history, and one that ignores them keeps it; where it was measured, the clipboard history of Spotlight left a marked value out, and an iPhone nearby did not receive it. A touch approves a copy, and not the place where the value is pasted.
 - **Not covered**: code that runs as you, for unprotected items; an administrator, who can run code as you; a person who is made to touch the sensor; and a Mac whose system an attacker has changed.
 - **What runs is what your Mac compiled** from the source of a release. keystow has the signature that the linker gives it, with no Developer ID and no notarization.
 
@@ -315,6 +338,7 @@ Decisions [0002](docs/decisions/0002-keychain-storage.md) and [0006](docs/decisi
 - **Recovery on a second Mac.** The check of the Touch ID tier has one Mac stand for two: it takes the record of the keys out of a restored store, as on a Mac that never had them, and recovers there with the recovery key. `age` opens a sealed value with the recovery key and no Mac at all.
 - **An Intel Mac.** Nothing was run on one.
 - **A finger added or removed, no finger enrolled, and Touch ID locked after tries that failed.** keystow's tests run what it does then with keys of software, and not with a Secure Enclave in that state.
+- **Clipboard managers other than Spotlight's history, and macOS 26 itself for the clipboard.** What the clipboard did with a copied value was measured on macOS 27.2.1, and keystow's tests write to a clipboard of their own, never to the real one.
 
 ## Versions
 

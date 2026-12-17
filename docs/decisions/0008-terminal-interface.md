@@ -1,6 +1,6 @@
 # The interface at a terminal
 
-Settled on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76).
+Settled on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76). What its building settled, the reads and changes on threads of their own, the value row that waits for the other rows, the scrolling of long lists and reports, and how a copy that a stop or a failure overtakes is cleared, was added on 2026-12-17 in the same issue.
 
 ## Decision
 
@@ -15,7 +15,8 @@ Settled on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76).
 - **At a terminal.** `keystow` with no argument opens the interface when standard input and standard output are both terminals, and `TERM` names a terminal that has an alternate screen: it is set, and is not `dumb`, as `rekey` asks of a terminal before it shows a recovery key ([decision 0006](0006-touch-id-tier.md)).
 - **Anywhere else, the usage.** With a pipe or a file for either, or under a `TERM` that names no such terminal, `keystow` prints its usage on standard output and exits with 0. `keystow help`, `keystow --help`, `keystow -h` and `keystow --version` print what they printed, at a terminal too.
 - **How it ends.** It exits with 0 when it is left by a key, and with 1 when the terminal's settings or its size cannot be read or changed. A hangup or a termination ends keystow by its signal, after the terminal is put back and the clipboard cleared, as the prompt of `set` ends.
-- **It opens whatever the store's state.** A store that does not exist yet shows no item, and the first item that is stored creates it, as `set` does. A store that is unavailable shows no item either, and the problem that `check` would report.
+- **It opens whatever the store's state.** A store that does not exist yet shows no item, and the first item that is stored creates it, as `set` does. A store that is unavailable shows no item either, and the problem that `check` would report. A read that fails for another reason shows the store unavailable with that reason, and a reload that fails keeps what was read before and says why.
+- **It reads the store on a thread of its own**, since a read waits on the keychain and on the `security` tool that keeps the store's password, and a hangup, a termination or Control-Z has to reach the interface meanwhile. Until the first read arrives, the bottom line says that the store is being read, and only the keys that leave or stop act; on a terminal that is too small they are the only ones that act as well.
 
 ### What it shows
 
@@ -32,7 +33,7 @@ Settled on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76).
 │ !     OLD_TOKEN       token     ││ referred by  acme/web/DEPLOY                 │
 │                                 ││ created      2026-12-09 06:38                │
 ╰─────────────────────────────────╯╰──────────────────────────────────────────────╯
- / filter  n new  v value  e edit  m move  d delete  y copy  o open  c check  ? keys
+ / filter  n new  v value  e edit  m move  d remove  y copy  o open  c check  ? keys
 ```
 
 - **The top line** names the store's path, with the home directory written `~`, its state as `check` names it, `absent`, `unlocked` or `unavailable`, and how many problems `check` finds.
@@ -59,8 +60,9 @@ Settled on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76).
 | `d`                                         | removes the item, as `rm` does                                                                   |
 | `y`                                         | copies the item's value to the clipboard                                                         |
 | `r`                                         | reads the store again                                                                            |
-| `?`                                         | lists every key                                                                                  |
-| `q`                                         | leaves the interface                                                                             |
+| `?`                                         | lists every key; the arrows and the page keys scroll the list                                    |
+| Escape                                      | goes back: from the item to the tree, out of a filter, a list, a box or a form                   |
+| `q`                                         | leaves the interface, from the list of keys and the list of problems too                         |
 | Control-C                                   | leaves the interface from anywhere                                                               |
 | Control-Z                                   | stops keystow, as at a shell; `fg` brings the interface back                                     |
 
@@ -68,19 +70,21 @@ Settled on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76).
 
 - **A form for each change.** `n` shows a name, a type, an exposure, the well-known fields, any number of other fields, and a hidden field for the value. `e` shows the same but the name and the value. `v` shows a hidden field alone, `m` the new name, and `d` the item with the names of the items that refer to it, to be confirmed with `y`.
 - **Fields.** A text field takes one line. The type and the exposure are chosen with ← and →, and a new item's exposure follows its type, as `set` would give it, until it is chosen. A field holds a text or a reference, as the commands take `KEY=TEXT` and `--ref KEY=NAME`, and Control-R turns one into the other. Emptying a field removes it, as `KEY=` does.
-- **Checked as it is typed.** Each field says under it what the command would refuse it for: a name that is not valid or is taken, a field name or text that 0003 refuses, a `url` or an `expires` that is not well formed, a protected exposure in a store that cannot seal, a folder moved into itself. A form with such a field is not saved, so that a value is never typed for a change that would be refused.
-- **Saving and leaving.** Enter on the last field, or Control-S anywhere, saves. Escape leaves the form, and what was typed into its hidden field is cleared from memory.
+- **Checked as it is typed.** Each field says what the command would refuse it for: a name that is not valid or is taken, a field name or text that 0003 refuses, a `url` or an `expires` that is not well formed, a protected exposure in a store that cannot seal, with the store's own reason, which names `keystow rekey` or `keystow recover`, and for a move, an item that this version cannot read before anything about the new name, then a folder moved into itself. A name that still ends in `/`, as the folder that a new item's form starts with does, is said to be wrong only once the form is saved.
+- **A value only for a change that can pass.** A form with such a field is not saved, and its value row takes no key until every other row passes, so that a value is never typed for a change that would be refused, as `set` checks a name before it asks for a value. A save that is refused goes to the first row with a problem. `v` on a protected item in a store that cannot seal says why, and opens no form.
+- **Saving and leaving.** Enter on the last field, or Control-S anywhere, saves. Escape leaves the form, and what was typed into its hidden field is cleared from memory. An edit saved with no change closes, where `keystow edit` with nothing to change is a usage error. A text wider than its field shows the part around the cursor.
 
 ### The value
 
 - **Its field shows nothing of it.** The hidden field shows no character and no length, only whether something was typed. Backspace takes the last character off, and Control-U empties it.
-- **A paste is taken whole**, as one paste, since the interface asks the terminal for bracketed pastes. A paste whose only newline is its last character loses that newline, as on standard input. A paste of several lines is refused, as at the prompt of `set`, and the bottom line names `keystow set` with the value on standard input.
-- **Refused as by `set`.** A value that is empty, holds a NUL character or is not UTF-8 is not saved.
-- **Gone afterwards.** keystow overwrites what was typed once the change is made or the form is left.
+- **A paste is taken whole**, as one paste, since the interface asks the terminal for bracketed pastes. A paste whose only newline is its last character loses that newline, as on standard input. A paste of several lines is refused, as at the prompt of `set`, and the bottom line names `keystow set NAME`, or `keystow set --replace NAME` for a new value, with the value on standard input. A paste of more than 64 KiB is refused whole.
+- **Refused as by `set`.** A value that is empty, holds a NUL character or is not UTF-8 is not saved. Bytes that the terminal's input cannot hold as a value mark it refused until it is emptied.
+- **Gone afterwards.** The value is held as bytes in a buffer that one owner keeps and overwrites, never as a string. keystow overwrites what was typed once the change is made, when the form is left and before an ending signal ends keystow, and the copy that goes to the thread that stores it once it is stored or refused.
 
 ### After a change
 
-- **What the command would write.** A change says in the bottom line, or in a box when there are several lines, what its command writes on standard error: a warning about a reference to a missing item, about the references to a removed item, or about the references that `mv` could not rewrite, and a refusal with its reason.
+- **On a thread of its own.** A change runs on a thread of its own, as a read does, and the interface takes no key but those that leave or stop until it is done.
+- **What the command would write.** A change says in the bottom line, or in a box when there are several lines, what its command writes on standard error: a warning about a reference to a missing item, about the references to a removed item, or about the references that `mv` could not rewrite, and a refusal with its reason. A box longer than the screen scrolls with the arrows and the page keys, and says when lines are hidden.
 - **A change that stops partway** says its cause and each change that it made before, as the command does.
 - **The store is read again** after each change, and after each failure, which may have changed some items, and the selection stays on the item, under its new name after `mv`.
 - **Touch ID.** A change that opens a protected value, as `edit` does when it takes an item's protection off, shows its dialog as the command does ([decision 0006](0006-touch-id-tier.md)), and the interface says that it waits for it.
@@ -91,7 +95,9 @@ Settled on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76).
 - **A touch each time.** keystow asks with `LAContext.evaluatePolicy` and `.deviceOwnerAuthenticationWithBiometrics`, which takes a finger and no password, and gives the reason `copy the item NAME to the clipboard`, which macOS shows as `"keystow" is trying to copy the item NAME to the clipboard.` A protected item takes one dialog, the one that opens it, with that reason, as decision 0006 asks. Like every dialog of keystow, it is taken down after 60 seconds with no answer.
 - **No touch, no copy.** Where Touch ID is not in reach, as on a Mac without it or with its lid closed, where no finger is enrolled, or where Touch ID is locked after tries that failed, nothing is copied and nothing asks. The bottom line says why. A dialog that is cancelled, not answered or taken away copies nothing either.
 - **The pasteboard.** keystow writes the value as text to the general pasteboard, for this Mac only, with `NSPasteboard.ContentsOptions.currentHostOnly`, and adds, each with no data, the types `org.nspasteboard.ConcealedType`, `org.nspasteboard.TransientType` and `org.nspasteboard.AutoGeneratedType`, which ask a clipboard manager to leave the value out of its history, and `org.nspasteboard.source`, which names no application ([nspasteboard.org](https://nspasteboard.org)).
-- **Cleared 30 seconds later.** keystow notes the pasteboard's change count after it writes. 30 seconds later, when the interface is left in any way, and before Control-Z stops it, it clears the pasteboard if the change count is still the one it noted, and leaves it as it is otherwise. It never reads the pasteboard back, and puts back nothing that was there before. A second copy takes the place of the first, and its 30 seconds start then.
+- **Cleared 30 seconds later.** keystow notes the pasteboard's change count, and the moment, right after it writes. 30 seconds after the write, when the interface is left in any way, and before Control-Z stops it, it clears the pasteboard if the change count is still the one it noted, and leaves it as it is otherwise. It never reads the pasteboard back, and puts back nothing that was there before. A second copy takes the place of the first, and its 30 seconds start then.
+- **A copy that something overtakes.** A copy that still waits for its dialog when the interface is left or stopped is revoked: it asks for nothing more, and if its value was written meanwhile, keystow clears it at once. A copy whose item another process took out of `protected` between the read of its exposure and the read of its value is refused before anything is asked.
+- **A write that fails.** Preparing the pasteboard for this Mac only empties it, and no call of AppKit replaces its contents at once with that option, so a write that fails after that point leaves the clipboard empty, and the message says so. Every check that can fail comes before it.
 - **AppKit when a value is copied.** The `keystow` executable does not link AppKit. keystow loads it at the first copy and reaches `NSPasteboard` through the Objective-C runtime.
 - **Not under `KEYSTOW_NO_REVEAL`.** With the variable set and not empty, the interface opens and `y` copies nothing, and asks for nothing.
 

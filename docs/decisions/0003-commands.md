@@ -46,7 +46,7 @@ Prints the store's path, its state and every problem it finds. The state is `abs
 
 ### `open NAME` — read
 
-Opens the item's `url` in the default browser, through macOS's `open -u`, and prints nothing. Since `url` holds only an `https:` or `http:` URL, and `-u` takes it as a URL even where a file of the same name exists, `open` starts the browser and nothing else. An item with no `url` fails with 4.
+Opens the item's `url` in the default browser, through macOS's `open -u`, and prints nothing. Since `url` holds only an `https:` or `http:` URL, and `-u` takes it as a URL even where a file of the same name exists, `open` starts the browser and nothing else. What macOS's `open` itself writes is dropped, since in the interface of [decision 0008](0008-terminal-interface.md) it would land on the screen; a failure exits as before. An item with no `url` fails with 4.
 
 ### `set NAME [KEY=TEXT...]` — write
 
