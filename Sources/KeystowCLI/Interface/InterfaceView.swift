@@ -11,7 +11,10 @@ enum InterfaceView {
 
   /// The bottom line while no message and no filter takes its place.
   private static let keysLine =
-    " / filter  n new  v value  e edit  m move  d remove  o open  c check  r reload  ? keys  q quit"
+    " / filter  n new  v value  e edit  m move  d remove  y copy  o open  c check  r reload  ? keys  q quit"
+
+  /// The unit that the bottom line counts a copied value's time in.
+  private static let secondsUnit = "s"
 
   /// The bottom line until the first read of the store arrives.
   private static let readingText = " reading the store…"
@@ -293,7 +296,8 @@ enum InterfaceView {
 
   // MARK: Bottom line
 
-  /// Draws the bottom line and returns where the cursor goes, when the filter is typed.
+  /// Draws the bottom line and returns where the cursor goes, when the filter is typed. In its place, while a copy
+  /// waits for its dialog it says so, and while a copied value is held it says which, and how many seconds are left.
   private static func drawBottomLine(_ state: InterfaceState, on screen: inout Screen) -> (x: Int, y: Int)? {
     let y = screen.lines - 1
     if state.isReading {
@@ -305,12 +309,18 @@ enum InterfaceView {
       screen.put(message.text, x: 1, y: y, style: TextStyle(foreground: message.isError ? .red : nil))
       return nil
     }
-    guard state.isFiltering else {
-      screen.put(keysLine, x: 0, y: y)
-      return nil
+    guard !state.isFiltering else {
+      let end = screen.put(filterPrompt + state.filter, x: 0, y: y)
+      screen.put(filterHint, x: end, y: y, style: TextStyle(dim: true))
+      return (min(end, screen.columns - 1), y)
     }
-    let end = screen.put(filterPrompt + state.filter, x: 0, y: y)
-    screen.put(filterHint, x: end, y: y, style: TextStyle(dim: true))
-    return (min(end, screen.columns - 1), y)
+    if state.isCopying {
+      screen.put(waitingText, x: 1, y: y, style: TextStyle(dim: true))
+    } else if let held = state.held {
+      screen.put("copied \(held.name) · clears in \(state.secondsToClear) \(secondsUnit)", x: 1, y: y)
+    } else {
+      screen.put(keysLine, x: 0, y: y)
+    }
+    return nil
   }
 }

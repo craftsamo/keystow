@@ -31,7 +31,7 @@ extension InterfaceView {
   private static let savingText = "saving…"
 
   /// What the form's last line and the bottom line say while a Touch ID dialog waits.
-  private static let waitingText = "waiting for Touch ID…"
+  static let waitingText = "waiting for Touch ID…"
 
   /// What starts the text of a field that holds a reference.
   private static let referenceMark = "→ "

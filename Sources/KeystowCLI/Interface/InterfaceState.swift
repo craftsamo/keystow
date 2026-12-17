@@ -15,6 +15,8 @@ enum InterfaceEffect: Equatable, Sendable {
   case move(MoveTarget)
   /// Remove the item `name`, as `rm` does.
   case remove(ItemName)
+  /// Copy the value of the item `name` to the clipboard, after a touch of Touch ID.
+  case copy(ItemName)
 }
 
 /// What a change said, until the next key: one line for the bottom of the screen, or several, which show in a box over
@@ -97,6 +99,15 @@ struct InterfaceState {
   /// What the bottom line says when a form that edits an item asks for no change.
   private static let nothingChanged = "nothing changed"
 
+  /// What the bottom line says when `y` finds nothing selected, or a folder.
+  private static let selectToCopy = "select an item to copy its value"
+
+  /// What the bottom line says of a copy that failed with something that is not a `KeystowError`.
+  private static let uncopiedValue = "the value could not be copied"
+
+  /// What the bottom line says once the clipboard was cleared.
+  private static let clipboardCleared = "the clipboard was cleared"
+
   /// What the store held at the last load.
   private(set) var snapshot: StoreSnapshot
 
@@ -164,6 +175,20 @@ struct InterfaceState {
   /// `protected`.
   private(set) var waitsForTouchID = false
 
+  /// Why `y` copies nothing, which the loop sets from its context's environment: the refusal of a reveal under
+  /// `KEYSTOW_NO_REVEAL`. `nil` when values are revealed. The state asks no one, so that no thread starts and no dialog
+  /// comes up for a copy that is refused.
+  var copyRefusal: KeystowError?
+
+  /// Whether a copy is being made, which waits for a Touch ID dialog. It takes no key but the ones that leave or stop.
+  private(set) var isCopying = false
+
+  /// The value that is on the clipboard now, and when it is cleared, or `nil` when the interface put none there.
+  private(set) var held: HeldCopy?
+
+  /// The seconds that the bottom line says the held copy has left, as of the last `tick(at:)`.
+  private(set) var secondsToClear = 0
+
   /// The rows that fit in the tree's pane at the last key or `fit(to:)`, or `nil` before there was one.
   private var visibleRows: Int?
 
@@ -209,7 +234,7 @@ struct InterfaceState {
       default: break
       }
     }
-    if layout.isTooSmall || isReading { return leavingEffect(of: key) }
+    if layout.isTooSmall || isReading || isCopying { return leavingEffect(of: key) }
     if scrollsMessage(by: key, layout: layout) { return nil }
     message = nil
     visibleRows = layout.visibleRows
@@ -339,6 +364,45 @@ struct InterfaceState {
     form?.show(reason)
   }
 
+  /// The copy was made: the value is on the clipboard until `duration` from `now`, in place of any value that the
+  /// interface put there before, whose time is over with it. The bottom line says how long it stays.
+  mutating func finishCopy(_ outcome: CopyOutcome, at now: ContinuousClock.Instant, lasting duration: Duration) {
+    isCopying = false
+    message = nil
+    held = HeldCopy(name: outcome.name, changeCount: outcome.changeCount, clearsAt: now + duration)
+    tick(at: now)
+  }
+
+  /// The copy failed, or was refused: nothing was copied, and the bottom line says why. A value that is held stays held.
+  mutating func failCopy(_ error: any Error) {
+    isCopying = false
+    message = InterfaceMessage(text: (error as? KeystowError)?.message ?? Self.uncopiedValue, isError: true)
+  }
+
+  /// The copy that waited was revoked, as the interface stops: nothing is waited for any more, and no message is made.
+  mutating func abandonCopy() {
+    isCopying = false
+  }
+
+  /// Brings the seconds that the bottom line says the held copy has left up to `now`.
+  mutating func tick(at now: ContinuousClock.Instant) {
+    secondsToClear = held?.secondsLeft(at: now) ?? 0
+  }
+
+  /// Takes the held copy away, for the loop to clear: it is no longer shown as held.
+  mutating func release() -> HeldCopy? {
+    defer {
+      held = nil
+      secondsToClear = 0
+    }
+    return held
+  }
+
+  /// Says in the bottom line that the clipboard was cleared, which the loop asks for when its clear did clear.
+  mutating func announceCleared() {
+    message = InterfaceMessage(text: Self.clipboardCleared, isError: false)
+  }
+
   /// Closes the form, if one is open, after overwriting what was typed for the value.
   mutating func closeForm() {
     form?.wipe()
@@ -371,13 +435,14 @@ struct InterfaceState {
     return true
   }
 
-  /// What a key asks while nothing else acts, as when the terminal is too small or the store is not read yet: only the
-  /// keys that leave or stop. `q` is text while the filter is typed.
+  /// What a key asks while nothing else acts, as when the terminal is too small, the store is not read yet or a copy
+  /// waits for its dialog: only the keys that leave or stop. `q` is text while the filter is typed, and no key while a
+  /// copy waits.
   private func leavingEffect(of key: Key) -> InterfaceEffect? {
     switch key {
     case .control("c"): .quit
     case .control("z"): .suspend
-    case .character("q"): isFiltering || form != nil || removal != nil ? nil : .quit
+    case .character("q"): isFiltering || form != nil || removal != nil || isCopying ? nil : .quit
     default: nil
     }
   }
@@ -533,6 +598,26 @@ struct InterfaceState {
     }
   }
 
+  /// `y`: the effect that copies the selected item's value, or says why it cannot: values are not revealed, nothing or a
+  /// folder is selected, or this version cannot read the item. Nothing is asked of anyone before it is known that the
+  /// copy can be made.
+  private mutating func copyEffect() -> InterfaceEffect? {
+    if let copyRefusal {
+      message = InterfaceMessage(text: copyRefusal.message, isError: true)
+      return nil
+    }
+    guard case .item(let name)? = selected else {
+      message = InterfaceMessage(text: Self.selectToCopy, isError: true)
+      return nil
+    }
+    guard snapshot.items.contains(where: { $0.name == name && $0.document != nil }) else {
+      message = InterfaceMessage(text: KeystowError.unreadable(name).message, isError: true)
+      return nil
+    }
+    isCopying = true
+    return .copy(name)
+  }
+
   /// `m`: opens the form of a new name for the selected item, or a new path for the selected folder, or says that there
   /// is none.
   private mutating func openMoveForm() {
@@ -640,6 +725,7 @@ struct InterfaceState {
     case .character("e"): openEditForm()
     case .character("m"): openMoveForm()
     case .character("d"): openRemoval()
+    case .character("y"): return copyEffect()
     case .character("o"):
       if case .item(let name)? = selected { return .openURL(name) }
       message = InterfaceMessage(text: Self.selectToOpen, isError: true)

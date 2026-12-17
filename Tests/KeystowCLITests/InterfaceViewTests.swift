@@ -71,7 +71,7 @@ import Testing
         "│                                      ││                                                          │",
         "│                                      ││                                                          │",
         "╰──────────────────────────────────────╯╰──────────────────────────────────────────────────────────╯",
-        " / filter  n new  v value  e edit  m move  d remove  o open  c check  r reload  ? keys  q quit",
+        " / filter  n new  v value  e edit  m move  d remove  y copy  o open  c check  r reload  ? keys  q q…",
       ])
   }
 
@@ -189,7 +189,7 @@ import Testing
     #expect(kept.cursor == nil && kept.screen.text.contains("items (filter: tok)"))
     #expect(
       kept.screen.text.hasSuffix(
-        " / filter  n new  v value  e edit  m move  d remove  o open  c check  r reload  ? keys  q quit"))
+        " / filter  n new  v value  e edit  m move  d remove  y copy  o open  c check  r reload  ? keys  q q…"))
     press(&state, [.character("/"), .character("z")])
     #expect(lines(state, wide)[2].hasPrefix("│ no item matches"))
     #expect(InterfaceView.draw(state, size: wide, home: nil).screen.cell(x: 2, y: 2).style.dim)
@@ -234,7 +234,8 @@ import Testing
     state.message = InterfaceMessage(lines: notices.map(\.message), isError: false)
     let rows = lines(state, wide)
     #expect(
-      rows[15] == " / filter  n new  v value  e edit  m move  d remove  o open  c check  r reload  ? keys  q quit")
+      rows[15]
+        == " / filter  n new  v value  e edit  m move  d remove  y copy  o open  c check  r reload  ? keys  q q…")
     let box = rows.firstIndex { $0.contains("╭─ messages ") }!
     #expect(rows[box + 1].contains("│ " + notices[0].message))
     #expect(rows[box + 2].contains("│ " + notices[1].message) && rows[box + 3].contains("╰"))

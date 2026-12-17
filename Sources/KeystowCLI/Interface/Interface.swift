@@ -10,6 +10,9 @@ enum Interface {
   /// that is safe to show.
   private static let unreadableStore = "the store cannot be read"
 
+  /// How long a copied value stays on the clipboard before the interface clears it (decision 0008: "Copying a value").
+  static let clipboardLifetime: Duration = .seconds(30)
+
   /// Runs the interface on the terminal at `input` and `output` until a key leaves it. Throws
   /// `KeystowError.terminalNeeded` when the terminal cannot be taken (exit code 1). The store is read on a thread of
   /// its own, so the loop answers keys, signals and a change of size meanwhile, and a read that fails shows on the
@@ -19,9 +22,14 @@ enum Interface {
   /// Control-Z, as `TerminalSession.suspend` does. Before `end` is called, a form that is open is closed and what was
   /// typed for its value is overwritten, and so is the value of a change that is being made; `ending` gets the state
   /// then, for a test to look at.
+  ///
+  /// A value that is copied stays on the clipboard for `clipboardLifetime`. The clipboard is cleared, if the interface
+  /// put a value there and nothing was copied since, when the time is up, and in every way that the interface ends: a
+  /// key, an ending signal, before `end` is called, and an error, and before `stop` stops the process.
   static func run(
-    in context: Context, input: Int32, output: Int32, end: (Int32) -> Void = { TerminalEvents.end(by: $0) },
-    stop: () -> Void = TerminalSession.stopProcess, ending: (InterfaceState) -> Void = { _ in }
+    in context: Context, input: Int32, output: Int32, clipboardLifetime: Duration = Interface.clipboardLifetime,
+    end: (Int32) -> Void = { TerminalEvents.end(by: $0) }, stop: () -> Void = TerminalSession.stopProcess,
+    ending: (InterfaceState) -> Void = { _ in }
   ) throws {
     let session = try TerminalSession(input: input, output: output)
     let events = try TerminalEvents(input: input)
@@ -33,11 +41,14 @@ enum Interface {
     defer { session.putBack() }
     var loop = Loop(
       context: context, session: session, events: events,
-      renderer: Renderer(colors: !KeystowVariable.isSet(noColor, in: context.environment)), size: size)
+      renderer: Renderer(colors: !KeystowVariable.isSet(noColor, in: context.environment)), size: size,
+      clipboardLifetime: clipboardLifetime)
     defer {
       loop.decoder.discard()
       loop.state.closeForm()
       loop.storing?.wipe()
+      // Every way out that returns or throws passes here, the last of the places that clear: a key, an error.
+      loop.clearClipboard()
     }
     try loop.run(end: end, stop: stop, ending: ending)
   }
@@ -86,10 +97,14 @@ enum Interface {
     var storing: SecretBytes?
     /// Whether the next continue is the one that the interface's own stop brings, which has taken the terminal again.
     var skipsContinue = false
+    /// How long a copied value stays on the clipboard.
+    let clipboardLifetime: Duration
+    /// The permit of the copy that waits for its dialog, which the interface revokes if it is left or stopped first.
+    var copying: CopyPermit?
 
     init(
       context: Context, session: TerminalSession, events: TerminalEvents, renderer: Renderer,
-      size: TerminalSession.Size
+      size: TerminalSession.Size, clipboardLifetime: Duration
     ) {
       self.context = context
       self.session = session
@@ -97,6 +112,9 @@ enum Interface {
       mailbox = InterfaceMailbox(waking: events)
       self.renderer = renderer
       self.size = size
+      self.clipboardLifetime = clipboardLifetime
+      // Whether values are revealed is the environment's, and does not change while the interface runs.
+      do { try context.refuseWhileNotRevealing() } catch { state.copyRefusal = error as? KeystowError }
     }
 
     /// Starts reading the store, draws, and then waits for what happens and does what it asks, until a key leaves or a
@@ -105,11 +123,13 @@ enum Interface {
       startReadingStore()
       try draw()
       while true {
-        switch events.next(timeout: decoder.isWaiting ? KeyDecoder.escapeWait : nil) {
+        let (timeout, flushesOnTimeout) = waitForEvents()
+        switch events.next(timeout: timeout) {
         case .input(let bytes):
           guard try handle(decoder.feed(bytes), stop: stop) else { return }
         case .timeout:
-          guard try handle(decoder.flush(), stop: stop) else { return }
+          // The time of a held copy may be what ran out, and a lone Escape then waits for its own time.
+          if flushesOnTimeout { guard try handle(decoder.flush(), stop: stop) else { return } }
         case .resized:
           try redrawEverything()
         case .stop:
@@ -124,11 +144,13 @@ enum Interface {
             try redrawEverything()
           }
         case .end(let signal):
-          // The clipboard is cleared here, before the terminal is given back, when copying comes (decision 0008).
+          // The clipboard is cleared here, on the loop and before the terminal is given back, since no handler may call
+          // AppKit and `end` does not return (decision 0008: "Why the loop takes the signals").
           decoder.discard()
           state.closeForm()
           storing?.wipe()
           storing = nil
+          clearClipboard()
           session.putBack()
           events.release()
           ending(state)
@@ -137,8 +159,52 @@ enum Interface {
         case .wakeUp:
           for result in mailbox.takeAll() { apply(result) }
         }
+        keepTimeOfHeldCopy()
         try draw()
       }
+    }
+
+    /// How long the loop waits for an event, and whether a timeout of that wait is the Escape key's: it waits for the end
+    /// of a sequence for `escapeWait`, and for the next second of a held copy, and for neither when none is held.
+    private func waitForEvents() -> (timeout: Duration?, flushesOnTimeout: Bool) {
+      let escapeWait = decoder.isWaiting ? KeyDecoder.escapeWait : nil
+      let copyWait = state.held?.timeToNextSecond(at: .now)
+      switch (escapeWait, copyWait) {
+      case (let escape?, let copy?): return (min(escape, copy), escape <= copy)
+      case (let escape?, nil): return (escape, true)
+      case (nil, let copy?): return (copy, false)
+      case (nil, nil): return (nil, false)
+      }
+    }
+
+    /// Clears the clipboard when the time of the held copy is up, and says so, if the clear did clear; and otherwise brings
+    /// the seconds that the bottom line counts down up to date.
+    private mutating func keepTimeOfHeldCopy() {
+      guard let held = state.held else { return }
+      let now = ContinuousClock.now
+      if held.isDue(at: now) { clearHeldCopy(announcing: true) } else { state.tick(at: now) }
+    }
+
+    /// Clears the clipboard if the interface put a value there that nothing has replaced, and stops holding it: a copy
+    /// that waits for its dialog is revoked first, so that it writes nothing afterwards, and a value that it did write
+    /// is cleared as well. Every way that the interface ends or stops comes through here, on the loop and never in a
+    /// signal handler.
+    mutating func clearClipboard() {
+      if let permit = copying {
+        copying = nil
+        state.abandonCopy()
+        if let written = permit.revoke() { _ = context.clipboard().clear(ifChangeCount: written) }
+      }
+      clearHeldCopy(announcing: false)
+    }
+
+    /// Clears the clipboard if the held copy is still the clipboard's, and forgets it. With `announcing` the bottom line
+    /// says that the clipboard was cleared, when it was, and says nothing when something else had been copied meanwhile,
+    /// which is left alone.
+    private mutating func clearHeldCopy(announcing: Bool) {
+      guard let held = state.release() else { return }
+      let cleared = context.clipboard().clear(ifChangeCount: held.changeCount)
+      if announcing && cleared { state.announceCleared() }
     }
 
     /// Hands each of `keys` to the state and does what it asks. Returns false when a key leaves the interface.
@@ -159,6 +225,8 @@ enum Interface {
           startReadingStore()
         case .openURL(let name):
           try openURL(of: name)
+        case .copy(let name):
+          startCopy(name)
         case .store, .edit, .move, .remove:
           if let change = effect?.change { startChange(change) }
         }
@@ -215,6 +283,19 @@ enum Interface {
       }
     }
 
+    /// Copies the value of `name` to the clipboard on a thread of its own, which waits for the touch, writes, and posts
+    /// where the value went, or what refused it, to the mailbox. The thread wipes the buffer of the value once it wrote
+    /// it, or failed to. Its permit is the interface's to revoke, if the interface is left or stopped while it waits.
+    private mutating func startCopy(_ name: ItemName) {
+      let permit = CopyPermit()
+      copying = permit
+      let (context, mailbox) = (context, mailbox)
+      Thread.detachNewThread {
+        let outcome = Result { try copyToClipboard(name, in: context, permit: permit) }
+        permit.deliver { mailbox.post(.copied(outcome)) }
+      }
+    }
+
     /// Does what a thread's result asks. A read that fails shows its message: as the problem of an unavailable store
     /// when it was the first, and in the bottom line, over the snapshot that is kept, when it was a reload. A change
     /// that is made closes its form, and a change that fails keeps it, unless it stopped part way, and the store is read
@@ -242,6 +323,12 @@ enum Interface {
         storing = nil
         state.failChange(error)
         startReadingStore()
+      case .copied(.success(let outcome)):
+        copying = nil
+        state.finishCopy(outcome, at: .now, lasting: clipboardLifetime)
+      case .copied(.failure(let error)):
+        copying = nil
+        state.failCopy(error)
       }
     }
 
@@ -259,8 +346,8 @@ enum Interface {
     /// it continues. The SIGCONT that the stop brings finds the terminal taken already.
     private mutating func suspend(stop: () -> Void) throws {
       decoder.discard()
-      // The clipboard is cleared in `beforeStopping`, when copying comes (decision 0008).
-      try session.suspend(beforeStopping: {}, stop: stop)
+      // A process that is stopped keeps no time, so the clipboard is cleared before it stops (decision 0008).
+      try session.suspend(beforeStopping: { clearClipboard() }, stop: stop)
       skipsContinue = true
       try redrawEverything()
     }

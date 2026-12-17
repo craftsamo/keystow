@@ -60,7 +60,7 @@ extension InterfaceEffect {
       return ({ .moved(target, notices: try KeystowCLI.move(target, in: $0)) }, nil)
     case .remove(let name):
       return ({ .removed(name, notices: try KeystowCLI.remove([name], in: $0)) }, nil)
-    case .quit, .suspend, .reload, .openURL:
+    case .quit, .suspend, .reload, .openURL, .copy:
       return nil
     }
   }

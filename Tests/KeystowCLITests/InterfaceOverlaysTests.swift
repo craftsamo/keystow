@@ -47,8 +47,9 @@ import Testing
     #expect(rows[box + 15].contains("│ e                   changes the item's fields, references and exposure"))
     #expect(rows[box + 16].contains("│ m                   renames the item, or the folder with every item under it"))
     #expect(rows[box + 17].contains("│ d                   removes the item, once you confirm it"))
-    #expect(rows[box + 23].contains("│ Control-Z           stops keystow; fg brings it back"))
-    #expect(rows[box + 24] == left + "╰" + String(repeating: "─", count: 85) + "╯")
+    #expect(rows[box + 18].contains("│ y                   copies the item's value to the clipboard, after a touch"))
+    #expect(rows[box + 24].contains("│ Control-Z           stops keystow; fg brings it back"))
+    #expect(rows[box + 25] == left + "╰" + String(repeating: "─", count: 85) + "╯")
     #expect(rows[29] == " ↑ ↓ scroll  any other key closes")
     #expect(rows[0] == " keystow /tmp/keystow.keychain-db  unlocked  ! 3")
     #expect(rows[1].isEmpty)
@@ -58,11 +59,12 @@ import Testing
     let size = TerminalSession.Size(columns: 100, lines: 30)
     let text = InterfaceView.draw(state(pressing: [.character("?")], size: size), size: size, home: nil).screen.text
     for key in [
-      "Tab", "Control-C", "Control-Z", "/  ", " c ", " n ", " v ", " e ", " m ", " d ", " o ", " r ", " ? ", " q ",
+      "Tab", "Control-C", "Control-Z", "/  ", " c ", " n ", " v ", " e ", " m ", " d ", " y ", " o ", " r ", " ? ",
+      " q ",
     ] {
       #expect(text.contains(key))
     }
-    for gone in ["copy", "delete", "move ", "edit"] { #expect(!text.contains(gone)) }
+    for gone in ["delete", "move ", "edit"] { #expect(!text.contains(gone)) }
   }
 
   @Test func cutsTheListOfKeysToTheLinesThatThereAreAndScrollsIt() {
@@ -79,7 +81,7 @@ import Testing
     _ = state.handle(.end, layout: layout)
     state.limitHelpScroll(to: InterfaceView.helpLines - layout.visibleRows)
     let scrolled = lines(InterfaceView.draw(state, size: size, home: nil).screen)
-    #expect(scrolled[2].contains("│ c "))
+    #expect(scrolled[2].contains("│ n "))
     #expect(scrolled[13].contains("│ Control-Z "))
     #expect(!scrolled.joined().contains("k j"))
   }

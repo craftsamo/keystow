@@ -70,6 +70,7 @@ extension InterfaceView {
     ("e", "changes the item's fields, references and exposure"),
     ("m", "renames the item, or the folder with every item under it"),
     ("d", "removes the item, once you confirm it"),
+    ("y", "copies the item's value to the clipboard, after a touch"),
     ("o", "opens the item's url in the browser"),
     ("r", "reads the store again"),
     ("?", "lists every key"),
