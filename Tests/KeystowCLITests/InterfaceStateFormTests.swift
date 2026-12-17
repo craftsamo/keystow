@@ -6,7 +6,7 @@ import Testing
 /// The forms of the state, in the suite of `InterfaceStateTests.swift`, whose helpers they use.
 extension InterfaceStateTests {
   /// A made-up value, which no test stores anywhere that matters.
-  var madeUpValue: [UInt8] { Array("Zq7#vK9!xW2".utf8) }
+  var madeUpValue: String { "Zq7#vK9!xW2" }
 
   /// The state after `n` pressed on the first row, the folder `acme/`, with `typed` added to the name.
   func newItemForm(name typed: String = "NEW", canSeal: Bool = false) -> InterfaceState {
@@ -19,12 +19,12 @@ extension InterfaceStateTests {
   /// Types the made-up value into the form's value row.
   func typeValue(_ state: inout InterfaceState, into row: RowID = .value) {
     while let form = state.form, form.focus != row { press(&state, [.down]) }
-    press(&state, typing(String(decoding: madeUpValue, as: UTF8.self)))
+    press(&state, typing(madeUpValue))
   }
 
   /// What the effect asks to store, or `nil` when it asks for something else.
   func stored(_ effects: [InterfaceEffect]) -> (
-    name: ItemName, changes: FieldChanges, replace: Bool, value: SecretValue
+    name: ItemName, changes: FieldChanges, replace: Bool, value: SecretBytes
   )? {
     guard case .store(let name, let changes, let replace, let value)? = effects.first else { return nil }
     return (name, changes, replace, value)
@@ -81,7 +81,7 @@ extension InterfaceStateTests {
     let effects = press(&state, [.control("s")])
     let request = try #require(stored(effects))
     #expect(request.name == Fixtures.name("acme/NEW") && !request.replace && request.changes.isEmpty)
-    #expect(request.value == (try SecretValue(madeUpValue)))
+    #expect(sameBytes(request.value, madeUpValue))
     #expect(state.isSaving)
     let before = state.form?.name.text
     #expect(press(&state, typing("x") + [.escape, .control("s"), .down, .character("q")]).isEmpty)
@@ -138,10 +138,10 @@ extension InterfaceStateTests {
     var state = state()
     state.select(token)
     press(&state, [.character("v")])
-    press(&state, typing(String(decoding: madeUpValue, as: UTF8.self)))
+    press(&state, typing(madeUpValue))
     let request = try #require(stored(press(&state, [.enter])))
     #expect(request.name == token && request.replace && request.changes.isEmpty)
-    #expect(request.value == (try SecretValue(madeUpValue)))
+    #expect(sameBytes(request.value, madeUpValue))
   }
 
   @Test func escapeClosesTheFormAndControlCWipesTheValueAndControlZKeepsIt() {
@@ -165,31 +165,31 @@ extension InterfaceStateTests {
     var state = state()
     state.select(token)
     press(&state, [.character("v")])
-    press(&state, [.paste(Array("one\ntwo".utf8))])
+    press(&state, [.pasted(Array("one\ntwo".utf8))])
     #expect(state.form?.message == "a value of several lines comes on standard input: keystow set acme/web/TOKEN")
     #expect(state.form?.valueInput.isEmpty == true)
     var fresh = self.state()
     press(&fresh, [.character("n")])
     while fresh.form?.focus != .value { press(&fresh, [.down]) }
-    press(&fresh, [.paste(Array("a\nb".utf8))])
+    press(&fresh, [.pasted(Array("a\nb".utf8))])
     #expect(fresh.form?.message == "a value of several lines comes on standard input: keystow set NAME")
   }
 
   @Test func aPasteWithNoFormIsIgnoredAndOneInTheFormIsTheValue() throws {
     var state = state()
-    #expect(press(&state, [.paste(Array("text".utf8)), .pasteTooLarge, .invalid]).isEmpty)
+    #expect(press(&state, [.pasted(Array("text".utf8)), .pasteTooLarge, .invalid]).isEmpty)
     #expect(state.form == nil && state.message == nil)
     state.select(token)
-    press(&state, [.character("v"), .paste(madeUpValue)])
+    press(&state, [.character("v"), .pasted(Array(madeUpValue.utf8))])
     let request = try #require(stored(press(&state, [.control("s")])))
-    #expect(request.value == (try SecretValue(madeUpValue)))
+    #expect(sameBytes(request.value, madeUpValue))
   }
 
   @Test func theFormTakesOnlyTheKeysThatLeaveOrStopWhileTheTerminalIsTooSmall() {
     let tooSmall = InterfaceLayout(size: .init(columns: 39, lines: 24))
     var state = state()
     press(&state, [.character("n")])
-    #expect(press(&state, typing("q") + [.paste(madeUpValue), .escape], layout: tooSmall).isEmpty)
+    #expect(press(&state, typing("q") + [.pasted(Array(madeUpValue.utf8)), .escape], layout: tooSmall).isEmpty)
     #expect(state.form?.name.text == "acme/")
     #expect(press(&state, [.control("c")], layout: tooSmall) == [.quit])
   }
@@ -222,6 +222,6 @@ extension InterfaceStateTests {
     #expect(!state.isSaving && state.form?.message == "the item could not be stored")
     #expect(state.form?.valueInput.isEmpty == false)
     let request = try #require(stored(press(&state, [.control("s")])))
-    #expect(request.value == (try SecretValue(madeUpValue)) && state.isSaving)
+    #expect(sameBytes(request.value, madeUpValue) && state.isSaving)
   }
 }

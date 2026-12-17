@@ -39,9 +39,11 @@ extension SignalSuites {
         #expect(write(primary, text, text.utf8.count) == text.utf8.count)
       }
 
-      /// What the terminal shows until `marker` is in it, and as much more as follows at once.
+      /// What the terminal shows until `marker` is in it, and as much more as follows at once. A wait inside another
+      /// ends by that one's `deadline`.
       func shown(until marker: String) -> String {
-        shownText(primary, until: marker, recording: transcript) + shownText(primary, until: nil, recording: transcript)
+        shownText(primary, until: marker, recording: transcript)
+          + shownText(primary, until: nil, recording: transcript)
       }
 
       /// What the terminal shows of a full redraw that holds `marker`, asked for again until one does: the text that a
@@ -90,6 +92,7 @@ extension SignalSuites {
     /// terminal had echo back.
     func withInterface(
       _ context: Context, columns: UInt16 = 240, until marker: String = "unlocked",
+      ending: @escaping @Sendable (InterfaceState) -> Void = { _ in },
       _ body: (Driver, _ firstFrame: String) throws -> Void
     ) throws {
       try withPseudoTerminal { primary, secondary in
@@ -102,7 +105,7 @@ extension SignalSuites {
           running: BackgroundRun {
             try Interface.run(
               in: context, input: secondary, output: secondary, end: { endedBy.record($0) },
-              stop: { stops.record(settings(secondary).c_lflag & tcflag_t(ECHO) == 0 ? 0 : 1) })
+              stop: { stops.record(settings(secondary).c_lflag & tcflag_t(ECHO) == 0 ? 0 : 1) }, ending: ending)
           }, endedBy: endedBy, stops: stops, before: before)
         defer {
           if !driver.running.finished(within: 0) {
@@ -118,6 +121,7 @@ extension SignalSuites {
     func withSeededInterface(
       opened: OpenedURLs = OpenedURLs(), environment: [String: String] = [:], columns: UInt16 = 240,
       adjusting adjust: (inout Context) -> Void = { _ in },
+      ending: @escaping @Sendable (InterfaceState) -> Void = { _ in },
       _ body: (Driver, TestStore, _ firstFrame: String) throws -> Void
     ) throws {
       try withTestStore { store in
@@ -125,7 +129,7 @@ extension SignalSuites {
         stored("acme/PLAIN", ["expires=2000-01-01"], in: store)
         var context = testContext(store: store, environment: environment, opened: opened)
         adjust(&context)
-        try withInterface(context, columns: columns) { try body($0, store, $1) }
+        try withInterface(context, columns: columns, ending: ending) { try body($0, store, $1) }
       }
     }
 

@@ -147,7 +147,7 @@ import Testing
 
   @Test func aRefusedPasteIsTheMessageUntilTheNextKey() {
     var form = ItemForm(.newItem(folder: ""))
-    #expect(form.handle(.paste(Array("a\nb".utf8))) == nil)
+    #expect(form.handle(.pasted(Array("a\nb".utf8))) == nil)
     #expect(form.message == "a field holds one line")
     _ = form.handle(.character("x"))
     #expect(form.message == nil)

@@ -33,7 +33,7 @@ struct TextInput: Equatable, Sendable {
   /// before and at it; the arrows, Home, End, Control-A and Control-E move it; Control-U empties the line. A paste of one
   /// line, whose single trailing newline is dropped, inserts its text. A paste of several lines or with a control
   /// character, one that is too large and bytes that no key could be made of are refused, and the text stays as it was.
-  /// Any other key is `.ignored`.
+  /// A paste's buffer is wiped whatever is done with it. Any other key is `.ignored`.
   mutating func handle(_ key: Key) -> InputResult {
     switch key {
     case .character(let character):
@@ -69,9 +69,13 @@ struct TextInput: Equatable, Sendable {
   }
 
   /// Inserts what a paste brought: one line with no control character, and a single newline after it, which is
-  /// dropped. The bytes are text that is shown, not a hidden value, so they are not overwritten.
-  private mutating func paste(_ bytes: [UInt8]) -> InputResult {
-    guard var pasted = String(validating: bytes, as: UTF8.self) else { return .refused(Self.controlCharacterRefusal) }
+  /// dropped. The paste's buffer is wiped once it is read, as the text of a field is shown but a paste may have been
+  /// meant for a value.
+  private mutating func paste(_ bytes: SecretBytes) -> InputResult {
+    defer { bytes.wipe() }
+    guard var pasted = bytes.withBytes({ String(validating: $0, as: UTF8.self) }) else {
+      return .refused(Self.controlCharacterRefusal)
+    }
     if pasted.last?.isNewline == true { pasted.removeLast() }
     guard !pasted.contains(where: \.isNewline) else { return .refused(Self.oneLineRefusal) }
     guard !pasted.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else {

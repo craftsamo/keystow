@@ -146,7 +146,7 @@ import Testing
   @Test func aPasteInOneFeedIsOnePaste() {
     var decoder = KeyDecoder()
     let sent = csi("200~") + Array("made-up text".utf8) + csi("201~")
-    #expect(decoder.feed(sent) == [.paste(Array("made-up text".utf8))])
+    #expect(decoder.feed(sent) == [.pasted(Array("made-up text".utf8))])
     #expect(!decoder.isWaiting)
   }
 
@@ -157,26 +157,26 @@ import Testing
     #expect(decoder.feed(Array("two".utf8) + [Self.esc, 0x5B, 0x32]) == [])
     #expect(decoder.flush() == [])
     #expect(decoder.isWaiting)
-    #expect(decoder.feed(Array("01~".utf8)) == [.paste(Array("one two".utf8))])
+    #expect(decoder.feed(Array("01~".utf8)) == [.pasted(Array("one two".utf8))])
     #expect(!decoder.isWaiting)
   }
 
   @Test func aPasteKeepsWhatLooksLikeKeys() {
     var decoder = KeyDecoder()
     let body = Array("a".utf8) + csi("A") + [0x0A] + Array("b".utf8)
-    #expect(decoder.feed(csi("200~") + body + csi("201~")) == [.paste(body)])
+    #expect(decoder.feed(csi("200~") + body + csi("201~")) == [.pasted(body)])
   }
 
   @Test func anAlmostEndMarkerStaysInThePaste() {
     var decoder = KeyDecoder()
     let body = csi("20") + Array("x".utf8)
-    #expect(decoder.feed(csi("200~") + body + csi("201~")) == [.paste(body)])
+    #expect(decoder.feed(csi("200~") + body + csi("201~")) == [.pasted(body)])
   }
 
   @Test func keysBeforeAndAfterAPasteComeAround() {
     var decoder = KeyDecoder()
     let sent = Array("a".utf8) + csi("200~") + Array("b".utf8) + csi("201~") + [0x0D]
-    #expect(decoder.feed(sent) == [.character("a"), .paste(Array("b".utf8)), .enter])
+    #expect(decoder.feed(sent) == [.character("a"), .pasted(Array("b".utf8)), .enter])
   }
 
   @Test func discardLeavesTheDecoderAsNew() {
@@ -229,7 +229,7 @@ import Testing
     var decoder = KeyDecoder()
     let limit = KeyDecoder.pasteLimit
     let body = [UInt8](repeating: 0x78, count: limit)
-    #expect(decoder.feed(csi("200~") + body + csi("201~")) == [.paste(body)])
+    #expect(decoder.feed(csi("200~") + body + csi("201~")) == [.pasted(body)])
     #expect(
       decoder.feed(csi("200~") + body + [0x78] + csi("201~") + Array("a".utf8)) == [.pasteTooLarge, .character("a")])
     #expect(!decoder.isWaiting)
@@ -247,7 +247,7 @@ import Testing
     #expect(decoder.feed(Array("01~".utf8) + Array("b".utf8)) == [.pasteTooLarge, .character("b")])
     #expect(!decoder.isWaiting)
     // The next paste is a paste again.
-    #expect(decoder.feed(csi("200~") + Array("ok".utf8) + csi("201~")) == [.paste(Array("ok".utf8))])
+    #expect(decoder.feed(csi("200~") + Array("ok".utf8) + csi("201~")) == [.pasted(Array("ok".utf8))])
   }
 
   @Test func discardLeavesAPasteThatWasTooLargeAsNew() {
@@ -255,6 +255,6 @@ import Testing
     #expect(decoder.feed(csi("200~") + [UInt8](repeating: 0x78, count: KeyDecoder.pasteLimit + 1)) == [])
     decoder.discard()
     #expect(!decoder.isWaiting)
-    #expect(decoder.feed(csi("200~") + Array("ok".utf8) + csi("201~")) == [.paste(Array("ok".utf8))])
+    #expect(decoder.feed(csi("200~") + Array("ok".utf8) + csi("201~")) == [.pasted(Array("ok".utf8))])
   }
 }

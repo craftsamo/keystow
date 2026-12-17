@@ -19,7 +19,7 @@ enum Interface {
   /// Control-Z, as `TerminalSession.suspend` does.
   static func run(
     in context: Context, input: Int32, output: Int32, end: (Int32) -> Void = { TerminalEvents.end(by: $0) },
-    stop: () -> Void = TerminalSession.stopProcess
+    stop: () -> Void = TerminalSession.stopProcess, ending: (InterfaceState) -> Void = { _ in }
   ) throws {
     let session = try TerminalSession(input: input, output: output)
     let events = try TerminalEvents(input: input)
@@ -35,8 +35,9 @@ enum Interface {
     defer {
       loop.decoder.discard()
       loop.state.closeForm()
+      loop.storing?.wipe()
     }
-    try loop.run(end: end, stop: stop)
+    try loop.run(end: end, stop: stop, ending: ending)
   }
 
   /// What the bottom line says of a change that failed with something that is not a `KeystowError`.
@@ -73,6 +74,7 @@ enum Interface {
     var readsAgain = false
     /// The row to select when the read that follows a change arrives.
     var selectAfterRead: RowIdentity?
+    var storing: SecretBytes?
     /// Whether the next continue is the one that the interface's own stop brings, which has taken the terminal again.
     var skipsContinue = false
 
@@ -90,7 +92,7 @@ enum Interface {
 
     /// Starts reading the store, draws, and then waits for what happens and does what it asks, until a key leaves or a
     /// signal ends it.
-    mutating func run(end: (Int32) -> Void, stop: () -> Void) throws {
+    mutating func run(end: (Int32) -> Void, stop: () -> Void, ending: (InterfaceState) -> Void) throws {
       startReadingStore()
       try draw()
       while true {
@@ -115,8 +117,12 @@ enum Interface {
         case .end(let signal):
           // The clipboard is cleared here, before the terminal is given back, when copying comes (decision 0008).
           decoder.discard()
+          state.closeForm()
+          storing?.wipe()
+          storing = nil
           session.putBack()
           events.release()
+          ending(state)
           end(signal)
           return
         case .wakeUp:
@@ -185,15 +191,16 @@ enum Interface {
     }
 
     /// Stores the item on a thread of its own, as `set` does, and posts what came of it to the mailbox.
-    private func store(_ name: ItemName, changes: FieldChanges, replace: Bool, value: SecretValue) {
+    private mutating func store(_ name: ItemName, changes: FieldChanges, replace: Bool, value: SecretBytes) {
+      storing = value
       let (context, mailbox) = (context, mailbox)
       Thread.detachNewThread {
-        mailbox.post(
-          .stored(
-            Result {
-              let prepared = try PreparedSet.prepare(name, changes: changes, replace: replace, in: context)
-              return (name: name, notices: try prepared.write(value))
-            }))
+        let outcome = Result {
+          let prepared = try PreparedSet.prepare(name, changes: changes, replace: replace, in: context)
+          return (name: name, notices: try prepared.write(try value.secretValue()))
+        }
+        value.wipe()
+        mailbox.post(.stored(outcome))
       }
     }
 

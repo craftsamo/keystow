@@ -134,6 +134,7 @@ struct ItemForm: Sendable {
   /// other key goes to the focused row, and a refusal of it is the `message`.
   mutating func handle(_ key: Key) -> FormOutcome? {
     message = nil
+    defer { if case .paste(let pasted) = key { pasted.wipe() } }
     switch key {
     case .up, .backTab:
       move(by: -1)

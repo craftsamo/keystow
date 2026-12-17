@@ -6,7 +6,7 @@ enum InterfaceEffect: Equatable, Sendable {
   /// Open the `url` of the item, as `open` does.
   case openURL(ItemName)
   /// Store the item `name` with `changes` and `value`, as `set` does, and as `set --replace` when `replace` is true.
-  case store(name: ItemName, changes: FieldChanges, replace: Bool, value: SecretValue)
+  case store(name: ItemName, changes: FieldChanges, replace: Bool, value: SecretBytes)
 }
 
 /// A line for the bottom of the screen, until the next key.
@@ -134,6 +134,7 @@ struct InterfaceState {
   /// While a form is open its keys are the form's, after Control-C, which wipes what was typed for the value and leaves,
   /// and Control-Z, which stops and keeps the form.
   mutating func handle(_ key: Key, layout: InterfaceLayout) -> InterfaceEffect? {
+    defer { if case .paste(let pasted) = key { pasted.wipe() } }
     if key == .control("c") { form?.wipe() }
     if form == nil {
       switch key {
@@ -289,7 +290,7 @@ struct InterfaceState {
     }
     guard let name = form?.itemName, let kind = form?.kind else { return nil }
     do {
-      guard let changes = try form?.fieldChanges(), let value = try form?.valueInput.value() else { return nil }
+      guard let changes = try form?.fieldChanges(), let value = try form?.valueInput.copyOfBytes() else { return nil }
       let replace = if case .newValue = kind { true } else { false }
       isSaving = true
       return .store(name: name, changes: changes, replace: replace, value: value)

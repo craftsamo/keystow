@@ -11,7 +11,7 @@ import Testing
 
   private func pasted(_ text: String, into input: TextInput = TextInput()) -> (TextInput, InputResult) {
     var input = input
-    let result = input.handle(.paste(Array(text.utf8)))
+    let result = input.handle(.pasted(Array(text.utf8)))
     return (input, result)
   }
 
@@ -123,7 +123,7 @@ import Testing
 
   @Test func aPasteThatIsNotUTF8IsRefused() {
     var input = TextInput("keep")
-    #expect(input.handle(.paste([0x61, 0xFF])) == .refused("a field holds no control character"))
+    #expect(input.handle(.pasted([0x61, 0xFF])) == .refused("a field holds no control character"))
     #expect(input.text == "keep")
   }
 

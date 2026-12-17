@@ -9,9 +9,9 @@ enum Key: Equatable, Sendable {
   /// Control-A to Control-Z, as the lowercase letter, except the keys named above: Control-I is `tab`, Control-M and
   /// Control-J are `enter`, and Control-H is `backspace`.
   case control(Character)
-  /// What a bracketed paste brought, as bytes. Whoever receives them owns them, and they may hold a typed value: they
-  /// are overwritten when done with.
-  case paste([UInt8])
+  /// What a bracketed paste brought, in a buffer that its receiver owns. It may hold a typed value: whoever takes the
+  /// key copies what it needs and wipes the buffer, and a buffer that no one takes wipes itself when it is freed.
+  case paste(SecretBytes)
   /// A paste of more than `KeyDecoder.pasteLimit` bytes. Nothing of it is kept: what came before the limit is
   /// overwritten, and the rest is read and thrown away up to the end of the paste.
   case pasteTooLarge
@@ -44,7 +44,7 @@ struct KeyDecoder {
   /// Whether a paste has started and not ended.
   private var pasting = false
   /// What the paste in progress has brought.
-  private var pasted: [UInt8] = []
+  private var pasted = SecretBytes()
   /// Whether the paste in progress went over `pasteLimit`, and is read and thrown away up to its end.
   private var overflowing = false
   /// Whether a sequence went over `sequenceLimit`, and what is left of it, up to its last byte, is thrown away.
@@ -102,9 +102,8 @@ struct KeyDecoder {
   /// as new. The interface calls it when it ends, and before it stops on Control-Z.
   mutating func discard() {
     Self.wipe(&pending)
-    Self.wipe(&pasted)
     pending = []
-    pasted = []
+    pasted.wipe()
     pasting = false
     overflowing = false
     skippingSequence = false
@@ -275,8 +274,9 @@ struct KeyDecoder {
         overflowing = false
         emit(.pasteTooLarge)
       } else {
+        // The buffer goes to the key, and the decoder starts another.
         let whole = pasted
-        pasted = []
+        pasted = SecretBytes()
         emit(.paste(whole))
       }
       return true
@@ -288,18 +288,17 @@ struct KeyDecoder {
     return false
   }
 
-  /// Adds what a paste brought to `pasted`, unless the paste is over the limit, in which case it is overwritten and
+  /// Copies what a paste brought into `pasted`, unless the paste is over the limit, in which case it is overwritten and
   /// emptied, and nothing more is kept.
   private mutating func keep(_ bytes: ArraySlice<UInt8>) {
     guard !overflowing else { return }
     pasted.append(contentsOf: bytes)
     guard pasted.count > Self.pasteLimit else { return }
-    Self.wipe(&pasted)
-    pasted = []
+    pasted.wipe()
     overflowing = true
   }
 
-  /// Overwrites `bytes` with zeros, in a way the compiler may not drop.
+  /// Overwrites `bytes` with zeros, in a way the compiler may not drop. The array is the decoder's own.
   private static func wipe(_ bytes: inout [UInt8]) {
     bytes.withUnsafeMutableBytes { buffer in
       if let base = buffer.baseAddress { _ = memset_s(base, buffer.count, 0, buffer.count) }

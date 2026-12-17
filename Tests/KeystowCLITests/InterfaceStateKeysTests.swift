@@ -299,7 +299,7 @@ extension InterfaceStateTests {
     var state = state()
     press(&state, [.character("o")])
     #expect(state.message != nil)
-    press(&state, [.paste([0x61]), .pasteTooLarge, .invalid])
+    press(&state, [.pasted([0x61]), .pasteTooLarge, .invalid])
     #expect(state.message != nil)
     press(&state, [.down])
     #expect(state.message == nil)
