@@ -8,7 +8,7 @@ import Testing
 /// only compared, and never printed.
 @Suite struct CopyOperationTests {
   private let name = try! ItemName("acme/TOKEN")
-  private let value = "Zq7#vK9!xW2~pL4ʒǂꝏ"
+  private let value = RecordingClipboard.madeUpValue
 
   private func store(_ arguments: [String] = [], in store: TestStore, keys: SoftwareMacKeys) {
     let input = FakeInput(standardInput: Array(value.utf8))

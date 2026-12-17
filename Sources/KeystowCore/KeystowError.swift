@@ -91,6 +91,8 @@ public enum KeystowError: Error, Equatable, Sendable {
   case keysRefused
   /// A recovery key that cannot be shown or typed where the command runs.
   case terminalNeeded(reason: String)
+  /// The interface cannot write a value to the clipboard: AppKit does not load, or the pasteboard takes no value.
+  case clipboardUnavailable(reason: String)
   /// What was typed for a recovery key is none, or is not the key that was shown.
   case recoveryKeyRefused(reason: String)
   /// The store's record of its keys or its protected items changed while a command that replaces them ran.
@@ -115,7 +117,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .requiredMissing: 10
     case .notOpened, .notOpenedByRecoveryKey: 11
     case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath,
-      .keysRecordNotVerified, .terminalNeeded, .tierChanged:
+      .keysRecordNotVerified, .terminalNeeded, .clipboardUnavailable, .tierChanged:
       1
     }
   }
@@ -210,6 +212,8 @@ public enum KeystowError: Error, Equatable, Sendable {
       "this Mac's keys no longer work, as after fingers were added or removed: \(Self.recoverMakesKeys)"
     case .terminalNeeded(let reason):
       reason
+    case .clipboardUnavailable(let reason):
+      "the clipboard cannot be written to: \(reason)"
     case .recoveryKeyRefused(let reason):
       "the recovery key \(reason)"
     case .tierChanged:

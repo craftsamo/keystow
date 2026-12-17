@@ -48,6 +48,10 @@ public struct Context: Sendable {
   /// standard input and standard output, but for tests, which point it at a pseudo-terminal.
   public var interfaceTerminal: InterfaceTerminal
 
+  /// Where the interface copies a value to: the general pasteboard, once AppKit is loaded for it, but for tests, which
+  /// record what is written in its place. Nothing is loaded until a value is copied.
+  var clipboard: @Sendable () -> any Clipboard = { PasteboardClipboard.shared }
+
   public init(
     streams: any Streams, environment: Environment, input: any InputSource, outputIsTerminal: Bool,
     workingDirectory: String, directories: Directories, configuration: @escaping @Sendable () throws -> Configuration,
