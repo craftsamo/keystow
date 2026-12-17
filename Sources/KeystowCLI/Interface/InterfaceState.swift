@@ -373,9 +373,9 @@ struct InterfaceState {
   /// Whether the form has no problem. When it has one, the focus goes to the row of the first problem, whose reason
   /// shows.
   private mutating func formCanSave() -> Bool {
-    let existing = existingNames
-    guard form?.canSave(existing: existing, canSeal: canSeal) == true else {
-      form?.focusFirstProblem(existing: existing, canSeal: canSeal)
+    let (existing, unreadable) = (existingNames, unreadableNames)
+    guard form?.canSave(existing: existing, canSeal: canSeal, unreadable: unreadable) == true else {
+      form?.focusFirstProblem(existing: existing, canSeal: canSeal, unreadable: unreadable)
       return false
     }
     return true
@@ -433,6 +433,9 @@ struct InterfaceState {
 
   /// The names that the store's items have, which a form checks a new name against.
   private var existingNames: Set<ItemName> { Set(snapshot.items.map(\.name)) }
+
+  /// The names of the items that this version cannot read, which a move is refused for before anything else.
+  var unreadableNames: Set<ItemName> { Set(snapshot.items.filter { $0.document == nil }.map(\.name)) }
 
   /// `n`: opens the form of a new item, in the folder of the selected row.
   private mutating func openNewItemForm() {

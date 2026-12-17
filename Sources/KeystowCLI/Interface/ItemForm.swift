@@ -178,8 +178,8 @@ struct ItemForm: Sendable {
 
   /// Moves the focus to the first row that `problems` names, so that its reason shows. The focus stays where it is when
   /// no row has a problem.
-  mutating func focusFirstProblem(existing: Set<ItemName>, canSeal: Bool) {
-    let problems = problems(existing: existing, canSeal: canSeal)
+  mutating func focusFirstProblem(existing: Set<ItemName>, canSeal: Bool, unreadable: Set<ItemName> = []) {
+    let problems = problems(existing: existing, canSeal: canSeal, unreadable: unreadable)
     if let row = rows.first(where: { problems[$0] != nil }) { focus = row }
   }
 

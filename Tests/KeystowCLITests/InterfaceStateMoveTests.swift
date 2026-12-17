@@ -82,6 +82,27 @@ extension InterfaceStateTests {
     #expect(free.form?.problems(existing: existing, canSeal: true).isEmpty == true)
   }
 
+  @Test func anItemThatCannotBeReadIsRefusedFirstWithTheMessageThatMvGives() {
+    let old = Fixtures.name("me/OLD_TOKEN")
+    let items = Fixtures.items + [Fixtures.item(old.rawValue, isReadable: false)]
+    let snapshot = Fixtures.snapshot(items: items)
+    let (existing, message) = (Set(items.map(\.name)), KeystowError.unreadable(old).message)
+    // The form says so at once, before the name is changed, and whatever the new name is: taken, or not valid.
+    for text in [nil, "acme/web/TOKEN", "acme//X", "me/NEW"] {
+      let state = moving(.item(old), to: text, in: snapshot)
+      #expect(state.unreadableNames == [old])
+      #expect(state.form?.problems(existing: existing, canSeal: true, unreadable: [old])[.name] == message)
+    }
+    var item = moving(.item(old), to: "me/NEW", in: snapshot)
+    #expect(press(&item, [.enter]).isEmpty && !item.isSaving && item.form?.focus == .name)
+    // A folder is refused for an item in it that cannot be read; a folder that holds none is not.
+    let folder = moving(.folder(Fixtures.folder("me/")), to: "site/", in: snapshot)
+    #expect(folder.form?.problems(existing: existing, canSeal: true, unreadable: [old])[.name] == message)
+    var other = moving(.folder(Fixtures.folder("acme/")), to: "site/", in: snapshot)
+    #expect(other.form?.problems(existing: existing, canSeal: true, unreadable: [old]).isEmpty == true)
+    #expect(press(&other, [.enter]).count == 1)
+  }
+
   @Test func aSaveGivesTheMoveEffectAndTakesNoKeyUntilTheResult() throws {
     var state = moving(.item(token), to: "acme/web/API_TOKEN")
     let effect = try #require(press(&state, [.enter]).first)

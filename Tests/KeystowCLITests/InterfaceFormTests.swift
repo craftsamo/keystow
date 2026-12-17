@@ -125,8 +125,8 @@ extension SignalSuites.InterfaceTests {
     try withSeededInterface { driver, store, _ in
       driver.type("nSEALED" + String(repeating: "\t", count: 2) + Self.right + Self.right)
       driver.type(String(repeating: "\t", count: 6) + Self.madeUpValue + Self.controlS)
-      // The focus goes back to the exposure, whose reason shows: the last words of ItemForm.cannotProtectProblem.
-      #expect(driver.redrawn(until: "yet").contains("protected"))
+      // The focus goes back to the exposure, whose reason shows in the bottom line: the one that names `keystow rekey`.
+      #expect(driver.redrawn(until: "rekey").contains("protected"))
       #expect(throws: KeystowError.self) { _ = try store.open().item(ItemName("acme/SEALED")) }
       driver.type("\u{03}")
       driver.expectLeft()

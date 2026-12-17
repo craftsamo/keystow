@@ -17,10 +17,11 @@ import Testing
 
   /// The state after `keys`, pressed with `selected` selected and on the layout of `size`.
   func state(
-    _ keys: [Key], selecting selected: ItemName? = nil, canSeal: Bool = false, size: TerminalSession.Size? = nil
+    _ keys: [Key], selecting selected: ItemName? = nil, canSeal: Bool = false,
+    sealRefusal: KeystowError = .noRecoveryKey, size: TerminalSession.Size? = nil
   ) -> InterfaceState {
     var state = InterfaceState(snapshot: Fixtures.snapshot())
-    state.apply(Fixtures.snapshot(), canSeal: canSeal)
+    state.apply(Fixtures.snapshot(), canSeal: canSeal, sealRefusal: sealRefusal)
     if let selected { state.select(selected) }
     let layout = InterfaceLayout(size: size ?? self.size)
     state.fit(to: layout)
@@ -77,7 +78,8 @@ import Testing
     #expect(!lines[7].contains("│!") && lines[16] == row(" ", "", ""))
     let asked = drawn(self.state([.character("n"), .control("s")]))
     #expect(asked.lines[7].contains("│!") && asked.screen.cell(x: 15, y: 7).style.foreground == .red)
-    #expect(asked.lines[16].contains("│ " + String(KeystowError.invalidName.message.prefix(20))))
+    // The reason is too long for the frame, so it takes the bottom line, whole.
+    #expect(asked.lines[16] == row(" ", "", "") && asked.lines[23] == " " + KeystowError.invalidName.message)
   }
 
   @Test func drawsTheFormOfANewValueWithTheValueRowAlone() {
@@ -163,12 +165,20 @@ import Testing
     for piece in madeUpValue.pieces() { #expect(!lines.contains { $0.contains(piece) }) }
   }
 
+  @Test func showsInTheFrameAProblemThatFitsAndInTheBottomLineOneThatDoesNot() {
+    let taken = drawn(state([.character("n")] + typing("web/TOKEN")))
+    #expect(taken.lines[16].contains("│ acme/web/TOKEN: the item exists already") && taken.lines[23] == keysText)
+  }
+
   @Test func showsWhyAStoreThatCannotSealRefusesAProtectedExposure() {
     let keys = [Key.character("n"), .down, .down, .right, .right]
     let (_, _, lines) = drawn(state(keys))
     #expect(lines[9].contains(cells("exposure", "‹ protected ›")) && lines[9].contains("│!"))
-    #expect(lines[16].contains(ItemForm.cannotProtectProblem))
-    #expect(!drawn(state(keys, canSeal: true)).lines.joined().contains(ItemForm.cannotProtectProblem))
+    // The reason is the one that `v` gives, which names the command that makes the store able to seal.
+    #expect(lines[23] == " " + KeystowError.noRecoveryKey.message && lines[23].contains("keystow rekey"))
+    let another = drawn(state(keys, sealRefusal: .keysNotThisMacs)).lines
+    #expect(another[23].hasPrefix(" the store's keys are another Mac's") && another[23].contains("keystow recover"))
+    #expect(!drawn(state(keys, canSeal: true)).lines.joined().contains("keystow rekey"))
   }
 
   @Test func scrollsTheRowsToKeepTheFocusedOneInViewWhereThePanesAreShort() {

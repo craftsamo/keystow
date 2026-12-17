@@ -114,6 +114,18 @@ import Testing
     #expect(problems(form, canSeal: true)[.exposure] == nil)
   }
 
+  @Test func theReasonThatTheStoreCannotSealIsTheOneThatTheRefusalGives() {
+    var form = newItem()
+    form.moveFocus(to: .exposure)
+    _ = form.handle(.right)
+    _ = form.handle(.right)
+    for refusal in [KeystowError.noRecoveryKey, .keysNotThisMacs] {
+      let found = form.problems(existing: taken, canSeal: false, sealRefusal: refusal.message)
+      #expect(found[.exposure] == refusal.message)
+    }
+    #expect(form.problems(existing: taken, canSeal: true, sealRefusal: "no reason")[.exposure] == nil)
+  }
+
   @Test func anItemThatIsProtectedAlreadyNeedsNoSealer() throws {
     let current = ItemDocument(exposure: .protected, fields: [:])
     let form = ItemForm(.edit(try ItemName("acme/TOKEN"), current: current))

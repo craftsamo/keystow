@@ -61,7 +61,9 @@ extension InterfaceView {
   {
     let rows = form.rows
     let existing = Set(state.snapshot.items.map(\.name))
-    let problems = form.problems(existing: existing, canSeal: state.canSeal)
+    let problems = form.problems(
+      existing: existing, canSeal: state.canSeal, sealRefusal: state.sealRefusal.message,
+      unreadable: state.unreadableNames)
     let valueIsLocked = form.valueIsLocked(existing: existing, canSeal: state.canSeal)
     let visible = max(1, min(rows.count, layout.paneHeight - formFrameLines))
     let width = min(maximumFormWidth, screen.columns - formMargin)
@@ -69,13 +71,18 @@ extension InterfaceView {
     let (x, y) = ((screen.columns - width) / 2, layout.paneTop + (layout.paneHeight - height) / 2)
     screen.fill(x: x, y: y, width: width, height: height, style: .plain)
     screen.frame(x: x, y: y, width: width, height: height, title: formTitle(form.kind), style: .plain)
+    let lineX = x + formBorder + formPadding
+    let lineWidth = width - 2 * (formBorder + formPadding)
+    // The problem of the focused row is drawn in the frame when it fits, and otherwise in the bottom line, whole.
+    let problem = problems[form.focus]
+    let longProblem = problem.flatMap { CellWidth.of($0) > lineWidth ? $0 : nil }
     let bottom = screen.lines - 1
     screen.fill(x: 0, y: bottom, width: screen.columns, height: 1, style: .plain)
     // What the last key was refused for, or what the store refused the change for, is a line of its own, which the keys
     // give way to, so that it shows whole.
     if state.waitsForTouchID {
       screen.put(waitingText, x: 1, y: bottom, style: TextStyle(dim: true))
-    } else if let message = form.message {
+    } else if let message = form.message ?? longProblem {
       screen.put(message, x: 1, y: bottom, style: TextStyle(foreground: .red))
     } else {
       screen.put(formKeys(of: form.kind), x: 0, y: bottom)
@@ -100,16 +107,13 @@ extension InterfaceView {
         of: row, in: form, isLocked: valueIsLocked, at: inputX, y: rowY, width: inputWidth, on: &screen)
       if row == form.focus, let cursorX { cursor = (cursorX, rowY) }
     }
-    let lineStyle = TextStyle(foreground: .red)
-    let lineX = x + formBorder + formPadding
-    let lineWidth = width - 2 * (formBorder + formPadding)
     if state.isSaving {
       let text = state.waitsForTouchID ? waitingText : savingText
       screen.put(text, x: lineX, y: y + height - 2, width: lineWidth, style: TextStyle(dim: true))
       return nil
     }
-    if let text = problems[form.focus] {
-      screen.put(text, x: lineX, y: y + height - 2, width: lineWidth, style: lineStyle)
+    if let problem, longProblem == nil {
+      screen.put(problem, x: lineX, y: y + height - 2, width: lineWidth, style: TextStyle(foreground: .red))
     }
     return cursor
   }
