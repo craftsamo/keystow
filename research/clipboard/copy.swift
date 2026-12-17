@@ -5,6 +5,8 @@
 // Built with `swiftc -O -swift-version 6 -parse-as-library`, since it is a single file with an entry point.
 // Usage: copy copy                (writes a made-up value with the marks; prints the change counts and the time)
 //        copy marked-plain        (the same form of value, with no marks and not kept on this Mac)
+//        copy copy|marked-plain --hold SECONDS   (as above, and then stays alive in the main run loop for SECONDS,
+//                                                 as the interface does after a copy; SIGTERM ends it early)
 //        copy types               (the type names on the first item of the pasteboard, one per line, no data)
 //        copy clear-if COUNT      (clears the pasteboard only when its change count is COUNT)
 //        copy other               (writes plain text, as a copy that the person makes meanwhile)
@@ -96,8 +98,12 @@ enum Runtime {
   }
 }
 
-/// A made-up value: the same form on every run, with eight random hexadecimal digits.
-func madeUpValue() -> String { String(format: "not-a-real-value-%08x", UInt32.random(in: .min ... .max)) }
+/// The prefix of every made-up value.
+let valuePrefix = "not-a-real-value-"
+
+/// The tag of a made-up value, which is what follows the prefix: `kind` and four random hexadecimal digits. It is no
+/// secret, and it tells the values of two writes apart.
+func madeUpTag(kind: String) -> String { "\(kind)-" + String(format: "%04x", UInt16.random(in: .min ... .max)) }
 
 @main
 enum Copy {
@@ -121,9 +127,15 @@ enum Copy {
     let start = DispatchTime.now().uptimeNanoseconds
     let pasteboard = generalPasteboard()
     let before = Runtime.integer(pasteboard, "changeCount")
-    if marked { _ = Runtime.integer(pasteboard, "prepareForNewContentsWithOptions:", currentHostOnly) }
+    if marked {
+      _ = Runtime.integer(pasteboard, "prepareForNewContentsWithOptions:", currentHostOnly)
+    } else {
+      // writeObjects: fails with no `clearContents` or `prepareForNewContentsWithOptions:` before it.
+      _ = Runtime.integer(pasteboard, "clearContents")
+    }
     let item = Runtime.make("NSPasteboardItem")
-    _ = Runtime.flag(item, "setString:forType:", madeUpValue() as NSString, plainTextType as NSString)
+    let tag = madeUpTag(kind: marked ? "marked" : "plain")
+    _ = Runtime.flag(item, "setString:forType:", (valuePrefix + tag) as NSString, plainTextType as NSString)
     if marked {
       for type in markTypes { _ = Runtime.flag(item, "setData:forType:", NSData(), type as NSString) }
     }
@@ -134,6 +146,7 @@ enum Copy {
     say("change count before: \(before)")
     say("change count after: \(after)")
     say("took \(milliseconds(since: start)), the load of AppKit included")
+    say("tag: \(tag)")
     say("count=\(after)")
   }
 
@@ -164,13 +177,32 @@ enum Copy {
     return "refused: \(refusal?.domain ?? "no error") \(refusal?.code ?? 0)"
   }
 
+  /// Keeps the process alive for `seconds` in the main run loop, as the interface stays alive after a copy, so that a
+  /// pasteboard client that wants the data of the write can ask for it. SIGTERM ends it early, by its default action.
+  static func hold(for seconds: Double) {
+    signal(SIGTERM, SIG_DFL)
+    // A run loop with no source returns at once, so it is given a port that never gets a message.
+    RunLoop.main.add(Port(), forMode: .default)
+    let end = Date(timeIntervalSinceNow: seconds)
+    while Date() < end { RunLoop.main.run(mode: .default, before: end) }
+  }
+
   static func main() {
-    let arguments = Array(CommandLine.arguments.dropFirst())
+    var arguments = Array(CommandLine.arguments.dropFirst())
+    var holdSeconds: Double?
+    if arguments.count == 3, ["copy", "marked-plain"].contains(arguments[0]), arguments[1] == "--hold",
+      let seconds = Double(arguments[2])
+    {
+      holdSeconds = seconds
+      arguments = [arguments[0]]
+    }
     switch (arguments.first, arguments.count) {
     case ("copy", 1):
       write(marked: true)
+      if let seconds = holdSeconds { hold(for: seconds) }
     case ("marked-plain", 1):
       write(marked: false)
+      if let seconds = holdSeconds { hold(for: seconds) }
     case ("types", 1):
       let pasteboard = generalPasteboard()
       if let items = Runtime.object(pasteboard, "pasteboardItems") as? [AnyObject], let first = items.first,
@@ -197,7 +229,7 @@ enum Copy {
     case ("approve", 1):
       say(approve())
     default:
-      say("usage: copy copy | marked-plain | types | clear-if COUNT | other | touchid | approve")
+      say("usage: copy copy|marked-plain [--hold SECONDS] | types | clear-if COUNT | other | touchid | approve")
       exit(2)
     }
   }

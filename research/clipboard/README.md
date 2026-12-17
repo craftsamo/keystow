@@ -14,9 +14,18 @@ A probe, for decision 0008 of [#76](https://github.com/craftsamo/keystow/issues/
 4. copies a value, then something else, and clears at the first change count, which has to leave the pasteboard alone;
 5. times the three programs with `spawnbench`.
 
-Each expectation of steps 3 and 4 is printed as `ok: …` or `NOT AS EXPECTED: …`. The probe prints how long the first copy took, with the load of AppKit in it, and which way of writing it used. It never prints the value.
+Each expectation of steps 3 and 4 is printed as `ok: …` or `NOT AS EXPECTED: …`. The probe prints how long the first copy took, with the load of AppKit in it, and which way of writing it used. It never prints the value, only its tag. A value is `not-a-real-value-` followed by its tag, which is `marked` or `plain` and four random hexadecimal digits, so that every write can be told from the one before.
 
-The guided part is for a person at the Mac. It asks for a touch and for a cancel of the Touch ID dialog, and asks whether Spotlight's clipboard history and Universal Clipboard show a value with the marks and one without. The answers are written to `build/results.txt`.
+The guided part is for a person at the Mac. It asks for a touch and for a cancel of the Touch ID dialog, and asks whether Spotlight's clipboard history and Universal Clipboard show a value with the marks and one without.
+
+- For Spotlight it writes the plain value first and then the marked one, and asks after each whether an entry ending in its tag shows.
+- For Universal Clipboard it writes something else first, then the plain value, and asks the person to type what follows `not-a-real-value-` in what the other device pasted. It does the same again for the marked value. A device pastes the last thing that was advertised to it, so the something else keeps an earlier value with the same prefix from being what arrives. A typed tag that equals the written one means the value arrived; for the marked value that means `NSPasteboardContentsCurrentHostOnly` did not keep it on this Mac.
+
+In the Spotlight and Universal Clipboard steps the writing program stays running while the person looks (`copy --hold 120`, started in the background and stopped after the answer). keystow's interface stays alive for 30 seconds after a copy, and a program that exits right after it writes may not be treated as an ordinary copy: a clipboard client can ask the writer for its data, and a run loop that serves such requests is what keeps that possible. The results of these steps carry `held` after the tag.
+
+The answers are written to `build/results.txt`, which each run replaces, and shown at the end.
+
+What the person is told and asked is in English. A file that is given with `--texts` replaces any of it, for a person who reads another language: a line of it is `NAME=TEXT`, for the names that the script has at its top, and an empty line or a line that begins with `#` says nothing. `%tag%`, `%seconds%` and `%file%` in a text stand for the tag of the value just written, the seconds to paste in and the path of the results file. The answers stay `y`, `n`, `skip` and `none`, and the typed tag. The lines written to the results and the `ok:` and `NOT AS EXPECTED:` verdicts stay as they are.
 
 The probe replaces what the clipboard holds, and clears it before it exits, in every mode. It touches no keychain, and every value is made up.
 
@@ -29,4 +38,7 @@ research/clipboard/run.zsh                # warns first, and waits for Return
 research/clipboard/run.zsh --yes          # without waiting; 600 starts of each program
 research/clipboard/run.zsh --yes 1000     # or as many starts as given
 research/clipboard/run.zsh guided         # adds the guided part, with two Touch ID dialogs
+research/clipboard/run.zsh guided-only    # the guided part alone, to run it again quickly
+research/clipboard/run.zsh guided-clipboard   # only the Spotlight and Universal Clipboard steps, with no Touch ID
+research/clipboard/run.zsh --texts FILE guided-only   # with what the person is told and asked taken from FILE
 ```
