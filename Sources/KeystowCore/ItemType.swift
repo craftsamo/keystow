@@ -36,14 +36,27 @@ public struct SecretValue: Equatable, Sendable, CustomStringConvertible, CustomD
   /// The value's bytes.
   public let data: [UInt8]
 
-  /// Checks `data`: not empty, no NUL character, valid UTF-8.
+  /// Checks `data`: not empty, no NUL character, valid UTF-8. The bytes are checked as they are, and no String is made
+  /// of them.
   public init(_ data: [UInt8]) throws {
     guard !data.isEmpty else { throw KeystowError.valueRefused(reason: "is empty") }
     guard !data.contains(0) else { throw KeystowError.valueRefused(reason: "holds a NUL character") }
-    guard String(validating: data, as: UTF8.self) != nil else {
-      throw KeystowError.valueRefused(reason: "is not UTF-8")
-    }
+    guard Self.isValidUTF8(data) else { throw KeystowError.valueRefused(reason: "is not UTF-8") }
     self.data = data
+  }
+
+  /// Whether `bytes` are well-formed UTF-8: no malformed or overlong sequence, no surrogate, nothing over U+10FFFF, and
+  /// no sequence that ends too soon. Empty bytes are.
+  public static func isValidUTF8(_ bytes: some Sequence<UInt8>) -> Bool {
+    var iterator = bytes.makeIterator()
+    var parser = Unicode.UTF8.ForwardParser()
+    while true {
+      switch parser.parseScalar(from: &iterator) {
+      case .valid: continue
+      case .error: return false
+      case .emptyInput: return true
+      }
+    }
   }
 
   public var description: String { "<value>" }
