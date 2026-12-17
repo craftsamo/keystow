@@ -163,7 +163,7 @@ nonisolated(unsafe) private var alternateScreenDescriptor: Int32 = -1
 /// What clears the alternate screen and brings the terminal's main screen back, as it was.
 private let mainScreen: StaticString = "\u{1B}[2J\u{1B}[?1049l"
 
-private func isIgnored(_ action: sigaction) -> Bool {
+func isIgnored(_ action: sigaction) -> Bool {
   unsafeBitCast(action.__sigaction_u.__sa_handler, to: Int.self) == 1
 }
 
