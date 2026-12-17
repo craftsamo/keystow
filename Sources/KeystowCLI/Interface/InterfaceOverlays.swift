@@ -1,0 +1,107 @@
+/// The parts of the interface that cover the tree and the item, or the whole screen (decision 0008): the list of keys,
+/// the list of problems, and the message that the terminal is too small.
+extension InterfaceView {
+  /// What a terminal that is too small shows.
+  private static let tooSmallText = "the terminal is too small"
+
+  /// The bottom line while the list of keys shows.
+  private static let helpClosesText = " any key closes this"
+
+  /// The bottom line while the list of problems shows.
+  private static let problemsKeysText = " enter go to the item  esc close"
+
+  /// What a problem's line starts with, which the list of problems leaves out.
+  private static let problemPrefix = "problem: "
+
+  /// The gap between the two columns of the list of keys.
+  private static let columnGap = 2
+
+  /// The blank cells between a box's frame and its text, on each side.
+  private static let margin = 1
+
+  /// The least width of a box, so that its title shows.
+  private static let minimumOverlayWidth = 20
+
+  /// The lines of a box's frame, its top and its bottom.
+  private static let boxFrameLines = 2
+
+  /// Each key that works now, and what it does.
+  private static let keys: [(key: String, does: String)] = [
+    ("↑ ↓  k j", "moves in the tree, or in the item"),
+    ("Page Up  Page Down", "moves by a page"),
+    ("Home  End", "goes to the top, or the bottom"),
+    ("→  l", "opens a folder"),
+    ("←  h", "closes a folder, or goes to the folder above"),
+    ("Tab", "goes between the tree and the item"),
+    ("/", "narrows the tree to the names that hold the text"),
+    ("c", "lists the problems that check finds"),
+    ("o", "opens the item's url in the browser"),
+    ("r", "reads the store again"),
+    ("?", "lists every key"),
+    ("q", "leaves the interface"),
+    ("Control-C", "leaves the interface from anywhere"),
+    ("Control-Z", "stops keystow; fg brings it back"),
+  ]
+
+  /// The screen of a terminal that is too small: nothing but the message, in the middle.
+  static func drawTooSmall(on screen: inout Screen) {
+    screen.fill(x: 0, y: 0, width: screen.columns, height: screen.lines, style: .plain)
+    let width = min(CellWidth.of(tooSmallText), screen.columns)
+    screen.put(tooSmallText, x: (screen.columns - width) / 2, y: screen.lines / 2, width: width)
+  }
+
+  /// The overlay of `state`, over the panes, and the bottom line that goes with it.
+  static func drawOverlay(_ state: InterfaceState, on screen: inout Screen, layout: InterfaceLayout) {
+    let bottom = screen.lines - 1
+    screen.fill(x: 0, y: bottom, width: screen.columns, height: 1, style: .plain)
+    switch state.overlay {
+    case .help?:
+      let rows = keys.map { ($0.key, $0.does) }
+      drawBox(title: "keys", rows: rows, selected: nil, on: &screen, layout: layout)
+      screen.put(helpClosesText, x: 0, y: bottom)
+    case .problems(let selected)?:
+      let rows = state.snapshot.problems.map { problem -> (String, String) in
+        let line = problem.line
+        return (line.hasPrefix(problemPrefix) ? String(line.dropFirst(problemPrefix.count)) : line, "")
+      }
+      drawBox(title: "problems", rows: rows, selected: selected, on: &screen, layout: layout)
+      screen.put(problemsKeysText, x: 0, y: bottom)
+    case nil:
+      break
+    }
+  }
+
+  /// A frame in the middle of the panes that lists `rows`: a text, and where the second is not empty, a second text in
+  /// a column of its own. The row `selected` is drawn in reverse. Rows that do not fit are cut off at the bottom, or at
+  /// the top when the selected one would not show.
+  private static func drawBox(
+    title: String, rows: [(String, String)], selected: Int?, on screen: inout Screen, layout: InterfaceLayout
+  ) {
+    let firstWidth = rows.map { CellWidth.of($0.0) }.max() ?? 0
+    let hasSecond = rows.contains { !$0.1.isEmpty }
+    let secondWidth = rows.map { CellWidth.of($0.1) }.max() ?? 0
+    let contentWidth = firstWidth + (hasSecond ? columnGap + secondWidth : 0)
+    let width = min(screen.columns, max(minimumOverlayWidth, contentWidth + 2 * (margin + 1)))
+    let visible = max(0, min(rows.count, layout.visibleRows))
+    let height = visible + boxFrameLines
+    let x = (screen.columns - width) / 2
+    let y = layout.paneTop + (layout.paneHeight - height) / 2
+    screen.fill(x: x, y: y, width: width, height: height, style: .plain)
+    screen.frame(x: x, y: y, width: width, height: height, title: title, style: .plain)
+    let top = max(0, min((selected ?? 0) - visible + 1, rows.count - visible))
+    let innerWidth = width - 2
+    for line in 0..<visible {
+      let index = top + line
+      let row = y + 1 + line
+      var style = TextStyle.plain
+      if index == selected {
+        style.reverse = true
+        screen.fill(x: x + 1, y: row, width: innerWidth, height: 1, style: style)
+      }
+      let used = screen.put(rows[index].0, x: x + 1 + margin, y: row, width: innerWidth - 2 * margin, style: style)
+      guard hasSecond else { continue }
+      let secondX = x + 1 + margin + max(used, firstWidth) + columnGap
+      screen.put(rows[index].1, x: secondX, y: row, width: x + 1 + innerWidth - margin - secondX, style: style)
+    }
+  }
+}

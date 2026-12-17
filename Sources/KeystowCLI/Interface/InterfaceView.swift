@@ -263,10 +263,3 @@ enum InterfaceView {
     return (min(end, screen.columns - 1), y)
   }
 }
-
-// These two stand in for the overlays and the too-small screen, which InterfaceOverlays.swift draws.
-extension InterfaceView {
-  static func drawOverlay(_ state: InterfaceState, on screen: inout Screen, layout: InterfaceLayout) {}
-
-  static func drawTooSmall(on screen: inout Screen) {}
-}
