@@ -158,7 +158,8 @@ extension SignalSuites.InterfaceTests {
       // The item appears after the interface read the store, so that the form does not know it.
       stored("acme/RACE", in: store)
       driver.type("nRACE" + String(repeating: "\t", count: 8) + Self.madeUpValue + Self.controlS)
-      #expect(driver.redrawn(until: "already").contains("ctrl-s"))
+      // What the store refused for takes the place of the keys in the bottom line, and the form's frame stays.
+      #expect(driver.redrawn(until: "already").contains("╭─"))
       #expect(holds("not-a-real-token", in: store, of: "acme/RACE"), "the value differs")
       driver.type("\u{1B}")
       #expect(driver.redrawn(until: "filter").contains("reload"))
