@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 import Testing
 
 @testable import KeystowCLI
@@ -71,7 +72,7 @@ extension SignalSuites {
       }
     }
 
-    @Test func severalSignalsComeOutOneAtATimeInTheOrderTheyArrived() throws {
+    @Test func severalSignalsComeOutOneAtATimeEndingFirstThenBeforeTheWakeUpAndTheInput() throws {
       try withPseudoTerminal { primary, secondary in
         makeRaw(secondary)
         let events = try TerminalEvents(input: secondary)
@@ -80,12 +81,49 @@ extension SignalSuites {
         events.wake()
         TerminalEvents.deliver(SIGWINCH)
         TerminalEvents.deliver(SIGCONT)
+        TerminalEvents.deliver(SIGTSTP)
         TerminalEvents.deliver(SIGTERM)
-        #expect(events.next(timeout: .seconds(5)) == .resized)
-        #expect(events.next(timeout: .seconds(5)) == .continued)
+        TerminalEvents.deliver(SIGWINCH)
         #expect(events.next(timeout: .seconds(5)) == .end(signal: SIGTERM))
+        #expect(events.next(timeout: .seconds(5)) == .stop)
+        #expect(events.next(timeout: .seconds(5)) == .continued)
+        // A signal that came twice before it was taken counts once.
+        #expect(events.next(timeout: .seconds(5)) == .resized)
         #expect(events.next(timeout: .seconds(5)) == .wakeUp)
         #expect(events.next(timeout: .seconds(5)) == .input([UInt8(ascii: "x")]))
+        #expect(events.next(timeout: .milliseconds(20)) == .timeout)
+      }
+    }
+
+    @Test func anEndingSignalIsNotLostWhenThePipeIsFull() throws {
+      try withPseudoTerminal { _, secondary in
+        let events = try TerminalEvents(input: secondary)
+        defer { events.release() }
+        // The pipe holds a few thousand bytes, and nothing reads it.
+        for _ in 0..<200_000 { TerminalEvents.deliver(SIGWINCH) }
+        TerminalEvents.deliver(SIGTERM)
+        #expect(events.next(timeout: .seconds(5)) == .end(signal: SIGTERM))
+        #expect(events.next(timeout: .seconds(5)) == .resized)
+        #expect(events.next(timeout: .milliseconds(20)) == .timeout)
+      }
+    }
+
+    @Test func aDeadlineThatHasPassedTimesOutAtOnce() throws {
+      try withPseudoTerminal { _, secondary in
+        let events = try TerminalEvents(input: secondary)
+        defer { events.release() }
+        // A negative timeout is a deadline in the past, which `poll` must never be given as a negative number.
+        for timeout in [Duration.milliseconds(-500), .seconds(-3), .zero] {
+          let answer = Mutex<TerminalEvent?>(nil)
+          let done = DispatchSemaphore(value: 0)
+          Thread.detachNewThread {
+            let event = events.next(timeout: timeout)
+            answer.withLock { $0 = event }
+            done.signal()
+          }
+          #expect(done.wait(timeout: .now() + 5) == .success)
+          #expect(answer.withLock { $0 } == .timeout)
+        }
       }
     }
 

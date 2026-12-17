@@ -22,9 +22,10 @@ enum TerminalEvent: Equatable, Sendable {
   case timeout
 }
 
-/// Installs handlers for SIGWINCH, SIGTSTP, SIGCONT, SIGHUP, SIGTERM, SIGINT and SIGQUIT that only write the signal's
-/// number to a pipe, as a handler may, and waits on the terminal, that pipe and a wake-up pipe with `poll(2)`. The loop
-/// of the interface does what the signals ask, so that it can clear the clipboard first, which a handler may not.
+/// Installs handlers for SIGWINCH, SIGTSTP, SIGCONT, SIGHUP, SIGTERM, SIGINT and SIGQUIT that only set the signal's flag
+/// and write a byte to a pipe, as a handler may, and waits on the terminal, that pipe and a wake-up pipe with
+/// `poll(2)`. The flag is what says that a signal came, so that none is lost when the pipe is full. The loop of the
+/// interface does what the signals ask, so that it can clear the clipboard first, which a handler may not.
 ///
 /// Only one `TerminalEvents` may be live, from `init` to `release()`, because the handlers are the process's: a second
 /// one stops the program with a precondition failure.
@@ -32,7 +33,7 @@ final class TerminalEvents: @unchecked Sendable {
   /// The most that one `.input` holds.
   static let readSize = 4096
 
-  /// How many bytes of wake-ups `drainWakeUps()` reads at a time.
+  /// How many bytes `drainWakeUps()` and `drainSignalPipe()` read at a time.
   private static let wakeDrainSize = 64
 
   /// The signals that end the interface; one that the process ignores stays ignored.
@@ -83,6 +84,8 @@ final class TerminalEvents: @unchecked Sendable {
     signalsWrite = signals.write
     wakeRead = wake.read
     wakeWrite = wake.write
+    // The flags are made here, before a handler can read them, so that the handler allocates nothing.
+    pendingSignals.initialize(repeating: 0, count: Int(NSIG))
     signalPipeWriteEnd = signals.write
     var previousActions: [Int32: sigaction] = [:]
     for signalNumber in Self.taken + Self.ending {
@@ -99,18 +102,28 @@ final class TerminalEvents: @unchecked Sendable {
     self.previousActions = previousActions
   }
 
-  /// What a handler does: writes the signal's number to the pipe, and nothing else. It is safe in a signal handler: it
-  /// allocates nothing, takes no lock and leaves `errno` as it was.
+  /// What a handler does: sets the signal's flag, which is where the loop learns of it, and writes one byte to the pipe
+  /// to wake the loop, if the pipe has room: a full pipe is already waking it, so that nothing is lost when it has
+  /// none. It is safe in a signal handler: it allocates nothing, takes no lock and leaves `errno` as it was.
+  ///
+  /// A handler that began before `release()` took the descriptor away may still write to it after it is closed, which
+  /// is a window of a few instructions, and one byte, in a process that has just stopped taking signals.
   static func deliver(_ signalNumber: Int32) {
     let saved = errno
-    var byte = UInt8(truncatingIfNeeded: signalNumber)
-    _ = Darwin.write(signalPipeWriteEnd, &byte, 1)
+    if signalNumber > 0, signalNumber < NSIG { pendingSignals[Int(signalNumber)] = 1 }
+    let descriptor = signalPipeWriteEnd
+    if descriptor >= 0 {
+      var byte = UInt8(truncatingIfNeeded: signalNumber)
+      _ = Darwin.write(descriptor, &byte, 1)
+    }
     errno = saved
   }
 
-  /// The next event. Several signals that wait come out one per call, in the order they arrived, and before the
-  /// wake-up and the input. `.timeout` when nothing comes within `timeout`; `nil` waits as long as it takes. A
-  /// signal that interrupts the wait does not shorten it.
+  /// The next event. The signals that wait come out one per call, and before the wake-up and the input, in this order,
+  /// whatever the order they arrived in: the ending signals (SIGHUP, SIGTERM, SIGINT, SIGQUIT), then a stop, a
+  /// continue and a change of size. A signal that comes again before the loop has taken it counts once. `.timeout`
+  /// when nothing comes within `timeout`, which is `nil` to wait as long as it takes. A signal that interrupts the
+  /// wait does not shorten it.
   func next(timeout: Duration?) -> TerminalEvent {
     let deadline = timeout.map { ContinuousClock.now + $0 }
     var waiting = [
@@ -119,13 +132,17 @@ final class TerminalEvents: @unchecked Sendable {
       pollfd(fd: input, events: Int16(POLLIN), revents: 0),
     ]
     while true {
-      let ready = poll(&waiting, nfds_t(waiting.count), Self.milliseconds(until: deadline))
+      if let event = takePendingSignal() { return event }
+      let ready = poll(&waiting, nfds_t(waiting.count), PollTimeout.milliseconds(until: deadline))
       if ready < 0 {
         if errno == EINTR || errno == EAGAIN { continue }
         return .end(signal: SIGHUP)
       }
       if ready == 0 { return .timeout }
-      if waiting[0].revents & Int16(POLLIN) != 0, let event = nextSignal() { return event }
+      if waiting[0].revents & Int16(POLLIN) != 0 {
+        drainSignalPipe()
+        continue
+      }
       if waiting[1].revents & Int16(POLLIN) != 0 {
         drainWakeUps()
         return .wakeUp
@@ -144,7 +161,8 @@ final class TerminalEvents: @unchecked Sendable {
     }
   }
 
-  /// Puts back the actions that were there before, and closes the pipes. Safe to call twice.
+  /// Puts back the actions that were there before, then takes the pipe away from the handlers, and closes the pipes.
+  /// Safe to call twice.
   func release() {
     released.withLock { released in
       guard !released else { return }
@@ -195,29 +213,26 @@ final class TerminalEvents: @unchecked Sendable {
     return (ends[0], ends[1])
   }
 
-  /// How long `poll` waits for a deadline, in whole milliseconds rounded up; -1 for none.
-  private static func milliseconds(until deadline: ContinuousClock.Instant?) -> Int32 {
-    guard let deadline else { return -1 }
-    let (seconds, attoseconds) = (deadline - ContinuousClock.now).components
-    guard seconds >= 0 else { return 0 }
-    let attosecondsPerMillisecond: Int64 = 1_000_000_000_000_000
-    let milliseconds =
-      seconds.multipliedReportingOverflow(by: 1000).partialValue
-      + (attoseconds + attosecondsPerMillisecond - 1) / attosecondsPerMillisecond
-    return Int32(clamping: milliseconds)
+  /// The event of the first signal whose flag is set, in the order `next(timeout:)` names, and clears that flag. A
+  /// signal that comes between reading the flag and clearing it counts with the one that is reported, which the loop
+  /// loses nothing by: it reads the size and takes the terminal after the event, not before.
+  private func takePendingSignal() -> TerminalEvent? {
+    for signalNumber in Self.ending + [SIGTSTP, SIGCONT, SIGWINCH] where pendingSignals[Int(signalNumber)] != 0 {
+      pendingSignals[Int(signalNumber)] = 0
+      switch signalNumber {
+      case SIGTSTP: return .stop
+      case SIGCONT: return .continued
+      case SIGWINCH: return .resized
+      default: return .end(signal: signalNumber)
+      }
+    }
+    return nil
   }
 
-  /// The event of the first signal waiting; `nil` when none waits, or it is one that nothing here asks for.
-  private func nextSignal() -> TerminalEvent? {
-    var byte: UInt8 = 0
-    guard read(signalsRead, &byte, 1) == 1 else { return nil }
-    switch Int32(byte) {
-    case SIGWINCH: return .resized
-    case SIGTSTP: return .stop
-    case SIGCONT: return .continued
-    case let signalNumber where Self.ending.contains(signalNumber): return .end(signal: signalNumber)
-    default: return nil
-    }
+  /// Reads the bytes that the handlers wrote, which only woke the loop: the flags say what came.
+  private func drainSignalPipe() {
+    var buffer = [UInt8](repeating: 0, count: Self.wakeDrainSize)
+    while read(signalsRead, &buffer, buffer.count) > 0 {}
   }
 
   /// Reads the bytes of the wake-ups that wait, so that several of them make one event.
@@ -243,5 +258,10 @@ final class TerminalEvents: @unchecked Sendable {
 }
 
 /// The write end of the pipe that the signal handler writes to, and -1 when there is none. Read in a handler, so it is
-/// plain and set only while `TerminalEvents` is live.
+/// plain and set only while `TerminalEvents` is live; `release()` sets it to -1 before it closes the pipe.
 nonisolated(unsafe) private var signalPipeWriteEnd: Int32 = -1
+
+/// One flag for each signal, set by the handler and cleared by the loop, so that an ending signal is never lost when the
+/// pipe is full. Made once and never freed, so a handler that is late reads memory that is there; `init` sets the flags
+/// to 0, before a handler is installed.
+nonisolated(unsafe) private let pendingSignals = UnsafeMutablePointer<Int32>.allocate(capacity: Int(NSIG))
