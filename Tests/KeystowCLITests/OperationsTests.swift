@@ -256,4 +256,147 @@ import Testing
       #expect(after == before && still == sealed)
     }
   }
+
+  @Test func moveTargetIsTwoItemsOrTwoFoldersAndNeverAFolderInsideItself() throws {
+    let items = try MoveTarget.parse(old: "a", new: "b/c")
+    guard let (from, to) = items.item, items.folder == nil else {
+      Issue.record("expected an item target")
+      return
+    }
+    #expect(from.rawValue == "a" && to.rawValue == "b/c")
+    let folders = try MoveTarget.parse(old: "a/", new: "b/")
+    guard let (oldFolder, newFolder) = folders.folder, folders.item == nil else {
+      Issue.record("expected a folder target")
+      return
+    }
+    #expect(oldFolder == (try Folder("a/")))
+    #expect(newFolder == (try Folder("b/")))
+    let mixed = KeystowError.invalidUsage(
+      reason: "mv renames an item to an item, or a folder to a folder ending in /")
+    #expect(throws: mixed) { try MoveTarget.parse(old: "a", new: "b/") }
+    #expect(throws: mixed) { try MoveTarget.parse(old: "a/", new: "b") }
+    let inside = KeystowError.invalidUsage(reason: "a folder cannot move into itself or a folder inside it")
+    #expect(throws: inside) { try MoveTarget.parse(old: "a/", new: "a/b/") }
+    #expect(throws: inside) { try MoveTarget.parse(old: "a/", new: "a/") }
+  }
+
+  @Test func moveRenamesAnItemAndRewritesTheReferencesToItWithoutANotice() throws {
+    try withTestStore { store throws in
+      stored("me/email", in: store)
+      stored("a", ["--ref", "account=me/email"], in: store)
+      let target = try MoveTarget.parse(old: "me/email", new: "people/me/email")
+      #expect(try move(target, in: testContext(store: store)).isEmpty)
+      let opened = try store.open()
+      #expect(try opened.items().map(\.name.rawValue) == ["a", "people/me/email"])
+      #expect(try opened.value(of: ItemName("people/me/email")) == value(token))
+      #expect(
+        try opened.item(ItemName("a")).document?.fields[FieldKey("account")]
+          == .reference(try ItemName("people/me/email")))
+    }
+  }
+
+  @Test func moveRenamesEveryItemUnderAFolder() throws {
+    try withTestStore { store throws in
+      stored("acme/web/TOKEN", in: store)
+      stored("acme/db/URL", in: store)
+      stored("acme", in: store)
+      let target = try MoveTarget.parse(old: "acme/", new: "corp/")
+      #expect(try move(target, in: testContext(store: store)).isEmpty)
+      #expect(try store.open().items().map(\.name.rawValue) == ["acme", "corp/db/URL", "corp/web/TOKEN"])
+    }
+  }
+
+  @Test func moveToANameThatIsTakenThrowsAndChangesNothing() throws {
+    try withTestStore { store throws in
+      stored("a", in: store)
+      stored("b", in: store)
+      let target = try MoveTarget.parse(old: "a", new: "b")
+      #expect(throws: KeystowError.alreadyExists(try ItemName("b"))) { try move(target, in: testContext(store: store)) }
+      #expect(try store.open().items().map(\.name.rawValue) == ["a", "b"])
+    }
+  }
+
+  @Test func moveNoticesTheItemsThatThisVersionCannotRead() throws {
+    try withTestStore { store throws in
+      stored("a", in: store)
+      try store.addItemOfALaterFormat("later")
+      let target = try MoveTarget.parse(old: "a", new: "b")
+      #expect(try move(target, in: testContext(store: store)) == [.unreadableItemsMayReferToOldNames(count: 1)])
+      #expect(try store.open().items().map(\.name.rawValue) == ["b", "later"])
+    }
+  }
+
+  @Test func removeOfAMissingNameThrowsAndRemovesNothing() throws {
+    try withTestStore { store throws in
+      stored("a", in: store)
+      let missing = try ItemName("missing")
+      #expect(throws: KeystowError.notFound(missing)) {
+        try remove([try ItemName("a"), missing], in: testContext(store: store))
+      }
+      #expect(try store.open().items().map(\.name.rawValue) == ["a"])
+    }
+  }
+
+  @Test func removeNoticesAnItemThatReferredToWhatWasRemoved() throws {
+    try withTestStore { store throws in
+      stored("me/email", in: store)
+      stored("a", ["--ref", "account=me/email"], in: store)
+      stored("b", in: store)
+      let notices = try remove([try ItemName("me/email")], in: testContext(store: store))
+      #expect(
+        notices == [
+          .removedReference(
+            item: try ItemName("a"), field: try FieldKey("account"), target: try ItemName("me/email"))
+        ])
+      #expect(try store.open().items().map(\.name.rawValue) == ["a", "b"])
+      #expect(try remove([try ItemName("b")], in: testContext(store: store)).isEmpty)
+    }
+  }
+
+  @Test func removeTakesANameGivenTwiceOnceInTheOrderOfItsFirstMention() throws {
+    try withTestStore { store throws in
+      stored("a", in: store)
+      stored("b", in: store)
+      stored("c", in: store)
+      let names = try ["b", "a", "b", "a"].map { try ItemName($0) }
+      #expect(try remove(names, in: testContext(store: store)).isEmpty)
+      #expect(try store.open().items().map(\.name.rawValue) == ["c"])
+    }
+  }
+
+  @Test func theNoticesAndChangesOfMoveAndRemoveSayWhatTheyAlwaysSaid() throws {
+    let a = try ItemName("a")
+    let b = try ItemName("b")
+    let field = try FieldKey("account")
+    #expect(
+      Notice.removedReference(item: a, field: field, target: b).message
+        == "warning: a: field account refers to b, which was removed")
+    #expect(
+      Notice.unreadableItemsMayReferToOldNames(count: 2).message
+        == "warning: 2 item(s) this version cannot read may still refer to the old names")
+    #expect(CompletedChange.renamed(from: a, to: b).description == "a was renamed to b")
+    #expect(CompletedChange.referencesRewritten(in: a).description == "the references in a were rewritten")
+    #expect(CompletedChange.removed(a).description == "a was removed")
+  }
+
+  // A failure part way cannot be made against a real keychain without a seam in the store, so a `PartialFailure` is
+  // tested through its reporting only.
+  @Test func aPartialFailureIsReportedAsTheStringFormIs() throws {
+    let a = try ItemName("a")
+    let b = try ItemName("b")
+    let cause = KeystowError.storeUnavailable(reason: "the test made it fail")
+    let changes: [CompletedChange] = [.renamed(from: a, to: b), .referencesRewritten(in: b), .removed(a)]
+    let streams = CapturedStreams()
+    reportPartialFailure(PartialFailure(cause: cause, changes: changes), to: streams)
+    let expected = CapturedStreams()
+    reportPartialFailure(cause, changes: changes.map(\.description), to: expected)
+    #expect(streams.output.isEmpty)
+    #expect(streams.error == expected.error)
+    #expect(
+      streams.error.hasSuffix(
+        "keystow: before the failure, a was renamed to b\n"
+          + "keystow: before the failure, the references in b were rewritten\n"
+          + "keystow: before the failure, a was removed\n"))
+    #expect(streams.error.hasPrefix("keystow: \(cause.message)\n"))
+  }
 }
