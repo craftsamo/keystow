@@ -7,6 +7,13 @@ import KeystowCore
 /// A value is written as one `NSPasteboardItem` that holds the text, and the four types that ask a clipboard manager to
 /// leave it out, each with no data, after `prepareForNewContentsWithOptions:` with the option that keeps it on this Mac.
 ///
+/// Every check that can fail is made before `prepareForNewContentsWithOptions:`, which clears the pasteboard: the text,
+/// the item and its marks are made first. A write that still fails after it, when `writeObjects:` says no, leaves the
+/// clipboard empty: what was on it is not put back, and the value is not on it. No AppKit call replaces the contents of
+/// the pasteboard in one step and keeps them to this Mac, which only `prepareForNewContentsWithOptions:` does, and
+/// `clearContents` and `writeObjects:` alone would not, so that is how far the failure can be kept from the clipboard.
+/// The error says that the clipboard was emptied.
+///
 /// Of a value, what keystow cannot overwrite is left behind: the `NSString` that is made from the bytes and the item
 /// that holds it, which are freed when the write ends and not overwritten, and the copies that AppKit and the pasteboard
 /// server make while the value is on the pasteboard, and for as long as they keep them after it is cleared.
@@ -42,9 +49,12 @@ final class PasteboardClipboard: Clipboard, @unchecked Sendable {
     "org.nspasteboard.source",
   ]
 
-  /// The value of `NSPasteboardContentsCurrentHostOnly`: what is written stays on this Mac and does not go to Universal
-  /// Clipboard.
-  private static let currentHostOnly = 1
+  /// The value of `NSPasteboardContentsCurrentHostOnly`, an `NSPasteboardContentsOptions` and so an `NSUInteger`: what is
+  /// written stays on this Mac and does not go to Universal Clipboard.
+  private static let currentHostOnly: UInt = 1
+
+  /// What the error says of a write that failed after the pasteboard was cleared.
+  private static let emptiedReason = "the pasteboard took no value, and the clipboard was emptied"
 
   /// The pasteboard and the messages that reach it, once AppKit is loaded.
   private struct Loaded {
@@ -66,7 +76,7 @@ final class PasteboardClipboard: Clipboard, @unchecked Sendable {
         _ = pasteboard.messages.integer(
           pasteboard.pasteboard, Self.prepareForNewContents, Self.currentHostOnly)
         guard pasteboard.messages.flag(pasteboard.pasteboard, Self.writeObjects, [item] as NSArray) else {
-          throw Self.refusal("the pasteboard took no value")
+          throw Self.refusal(Self.emptiedReason)
         }
         return pasteboard.messages.integer(pasteboard.pasteboard, Self.changeCount)
       }

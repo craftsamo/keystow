@@ -16,18 +16,25 @@ import Testing
     #expect(messages.object(list, "firstObject") as? String == "not-a-real-first")
     #expect(messages.flag(list, "containsObject:", "not-a-real-second" as NSString))
     #expect(!messages.flag(list, "containsObject:", "another" as NSString))
-    // The encoding of UTF-8, 4: the message takes an integer and returns one, as `prepareForNewContentsWithOptions:` does.
-    #expect(
-      messages.integer("héllo" as NSString, "lengthOfBytesUsingEncoding:", Int(String.Encoding.utf8.rawValue)) == 6)
+    // The encoding of UTF-8, 4, is an `NSUInteger`: the message takes one and returns one, as
+    // `prepareForNewContentsWithOptions:` does with its options.
+    #expect(messages.integer("héllo" as NSString, "lengthOfBytesUsingEncoding:", String.Encoding.utf8.rawValue) == 6)
   }
 
-  @Test func sendsAMessageWithTwoObjectArguments() throws {
+  /// A class with the one shape that Foundation has no selector for: a BOOL that two objects are asked for, which is
+  /// whether they are the same object.
+  private final class Probe: NSObject {
+    @objc(isFirst:theSameAsSecond:) func isFirst(_ first: AnyObject, theSameAs second: AnyObject) -> Bool {
+      first === second
+    }
+  }
+
+  @Test func sendsAMessageWithTwoObjectArgumentsThatReturnsAFlag() throws {
     let messages = try messages()
-    let dictionary = NSMutableDictionary()
-    let (key, value) = ("not-a-real-key" as NSString, "not-a-real-value" as NSString)
-    // `setObject:forKey:` returns nothing, and the message that it is sent as returns a flag that is not read.
-    _ = messages.flag(dictionary, "setObject:forKey:", value, key)
-    #expect(dictionary.count == 1)
+    let probe = Probe()
+    let (first, second) = (NSObject(), NSObject())
+    #expect(messages.flag(probe, "isFirst:theSameAsSecond:", first, first))
+    #expect(!messages.flag(probe, "isFirst:theSameAsSecond:", first, second))
   }
 
   @Test func makesAnObjectThatIsFreedWhenSwiftLetsGoOfIt() throws {

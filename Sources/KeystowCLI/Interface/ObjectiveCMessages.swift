@@ -31,9 +31,10 @@ struct ObjectiveCMessages {
     return unsafeBitCast(msgSend, to: Call.self)(target, sel_registerName(name))
   }
 
-  /// A message with one integer argument that returns an integer, as `prepareForNewContentsWithOptions:` does.
-  func integer(_ target: AnyObject, _ name: String, _ argument: Int) -> Int {
-    typealias Call = @convention(c) (AnyObject, Selector, Int) -> Int
+  /// A message with one unsigned integer argument that returns an integer, as `prepareForNewContentsWithOptions:` does,
+  /// whose options are an `NSUInteger` and whose result is the change count, an `NSInteger`.
+  func integer(_ target: AnyObject, _ name: String, _ argument: UInt) -> Int {
+    typealias Call = @convention(c) (AnyObject, Selector, UInt) -> Int
     return unsafeBitCast(msgSend, to: Call.self)(target, sel_registerName(name), argument)
   }
 
