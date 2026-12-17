@@ -274,6 +274,27 @@ import Testing
     #expect(!waiting.lines.joined().contains("saving"))
   }
 
+  @Test func drawsTheFormOfAMoveAsOneRowWithItsOwnKeys() {
+    let (_, cursor, lines) = drawn(state([.character("m")], selecting: token))
+    let left = String(repeating: " ", count: 14)
+    #expect(
+      Array(lines[10...13]) == [
+        left + "╭─ move acme/web/TOKEN " + String(repeating: "─", count: 48) + "╮",
+        row(" ", "name", "acme/web/TOKEN"),
+        row(" ", "", ""),
+        left + "╰" + String(repeating: "─", count: 70) + "╯",
+      ])
+    #expect(cursor?.x == inputX + 14 && cursor?.y == 11 && lines[23] == " enter save  esc cancel")
+    // A name that is taken shows at once, as the problem of the row, and the same name once a save is asked for.
+    let taken = state([.character("m"), .control("u")] + typing("acme/web/DATABASE_URL"), selecting: token)
+    let refused = drawn(taken)
+    #expect(refused.lines[11].contains("│!") && refused.screen.cell(x: 15, y: 11).style.foreground == .red)
+    #expect(refused.lines[12].contains("│ acme/web/DATABASE_URL: the item exists already"))
+    let same = drawn(state([.character("m"), .control("s")], selecting: token))
+    #expect(same.lines[11].contains("│!") && same.lines[12].contains("│ the name is the same"))
+    #expect(drawn(state([.character("m")])).lines[10].contains("╭─ move acme/ "))
+  }
+
   @Test func cutsTheKeysOfTheBottomLineToTheWidth() {
     let tight = TerminalSession.Size(columns: 40, lines: 12)
     let lines = drawn(state([.character("n")], size: tight), size: tight).lines

@@ -15,6 +15,11 @@ struct ItemForm: Sendable {
     /// The fields and exposure of an item that exists, as `current` holds them: every row but the name and the value.
     /// Emptying a field removes it.
     case edit(ItemName, current: ItemDocument)
+    /// A new name for an item that exists: the name row alone, which starts as the item's name.
+    case moveItem(ItemName)
+    /// A new path for a folder: the name row alone, which starts as the folder's path and its `/`. Every item in the
+    /// folder moves with it.
+    case moveFolder(Folder)
   }
 
   /// The well-known fields that have a row of their own, in the order of the rows: all but `type`.
@@ -60,6 +65,10 @@ struct ItemForm: Sendable {
       name = TextInput(folder.isEmpty ? "" : folder + "/")
     case .newValue:
       break
+    case .moveItem(let item):
+      name = TextInput(item.rawValue)
+    case .moveFolder(let folder):
+      name = TextInput(folder.description)
     case .edit(_, let current):
       type = current.type
       exposure = current.exposure
@@ -85,6 +94,7 @@ struct ItemForm: Sendable {
     case .newItem: return [.name] + fieldRows + [.value]
     case .newValue: return [.value]
     case .edit: return fieldRows
+    case .moveItem, .moveFolder: return [.name]
     }
   }
 
@@ -95,11 +105,12 @@ struct ItemForm: Sendable {
   }
 
   /// The name of the item the change is for: the name typed for a new item, when it is valid, and the item's own
-  /// otherwise.
+  /// otherwise. A folder has none.
   var itemName: ItemName? {
     switch kind {
     case .newItem: try? ItemName(name.text)
-    case .newValue(let item), .edit(let item, _): item
+    case .newValue(let item), .edit(let item, _), .moveItem(let item): item
+    case .moveFolder: nil
     }
   }
 

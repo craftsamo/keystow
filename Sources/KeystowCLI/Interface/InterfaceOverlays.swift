@@ -45,6 +45,7 @@ extension InterfaceView {
     ("n", "stores a new item"),
     ("v", "gives the item a new value"),
     ("e", "changes the item's fields, references and exposure"),
+    ("m", "renames the item, or the folder with every item under it"),
     ("o", "opens the item's url in the browser"),
     ("r", "reads the store again"),
     ("?", "lists every key"),

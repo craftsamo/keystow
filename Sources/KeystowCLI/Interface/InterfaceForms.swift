@@ -24,6 +24,9 @@ extension InterfaceView {
   /// The bottom line while a form is open.
   private static let formKeysText = " enter next  ctrl-s save  ctrl-r reference  esc cancel"
 
+  /// The bottom line while the form of a move is open.
+  private static let moveKeysText = " enter save  esc cancel"
+
   /// What the form's last line says while the change is made.
   private static let savingText = "saving…"
 
@@ -75,7 +78,7 @@ extension InterfaceView {
     } else if let message = form.message {
       screen.put(message, x: 1, y: bottom, style: TextStyle(foreground: .red))
     } else {
-      screen.put(formKeysText, x: 0, y: bottom)
+      screen.put(formKeys(of: form.kind), x: 0, y: bottom)
     }
     let focused = rows.firstIndex(of: form.focus) ?? 0
     let top = max(0, min(focused - visible + 1, rows.count - visible))
@@ -111,12 +114,22 @@ extension InterfaceView {
     return cursor
   }
 
+  /// What the bottom line says while a form is open.
+  private static func formKeys(of kind: ItemForm.Kind) -> String {
+    switch kind {
+    case .newItem, .newValue, .edit: formKeysText
+    case .moveItem, .moveFolder: moveKeysText
+    }
+  }
+
   /// The title of a form's frame.
   private static func formTitle(_ kind: ItemForm.Kind) -> String {
     switch kind {
     case .newItem: "new item"
     case .newValue(let name): "new value for \(name)"
     case .edit(let name, _): "edit \(name)"
+    case .moveItem(let name): "move \(name)"
+    case .moveFolder(let folder): "move \(folder)"
     }
   }
 

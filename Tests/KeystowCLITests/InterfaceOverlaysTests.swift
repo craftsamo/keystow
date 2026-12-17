@@ -45,8 +45,9 @@ import Testing
     #expect(rows[box + 13].contains("│ n                   stores a new item"))
     #expect(rows[box + 14].contains("│ v                   gives the item a new value"))
     #expect(rows[box + 15].contains("│ e                   changes the item's fields, references and exposure"))
-    #expect(rows[box + 21].contains("│ Control-Z           stops keystow; fg brings it back"))
-    #expect(rows[box + 22] == left + "╰" + String(repeating: "─", count: 85) + "╯")
+    #expect(rows[box + 16].contains("│ m                   renames the item, or the folder with every item under it"))
+    #expect(rows[box + 22].contains("│ Control-Z           stops keystow; fg brings it back"))
+    #expect(rows[box + 23] == left + "╰" + String(repeating: "─", count: 85) + "╯")
     #expect(rows[29] == " ↑ ↓ scroll  any other key closes")
     #expect(rows[0] == " keystow /tmp/keystow.keychain-db  unlocked  ! 3")
     #expect(rows[1].isEmpty)
@@ -56,7 +57,7 @@ import Testing
     let size = TerminalSession.Size(columns: 100, lines: 30)
     let text = InterfaceView.draw(state(pressing: [.character("?")], size: size), size: size, home: nil).screen.text
     for key in [
-      "Tab", "Control-C", "Control-Z", "/  ", " c ", " n ", " v ", " e ", " o ", " r ", " ? ", " q ",
+      "Tab", "Control-C", "Control-Z", "/  ", " c ", " n ", " v ", " e ", " m ", " o ", " r ", " ? ", " q ",
     ] {
       #expect(text.contains(key))
     }
@@ -77,7 +78,7 @@ import Testing
     _ = state.handle(.end, layout: layout)
     state.limitHelpScroll(to: InterfaceView.helpLines - layout.visibleRows)
     let scrolled = lines(InterfaceView.draw(state, size: size, home: nil).screen)
-    #expect(scrolled[2].contains("│ /  then Enter"))
+    #expect(scrolled[2].contains("│ /  then Escape"))
     #expect(scrolled[13].contains("│ Control-Z "))
     #expect(!scrolled.joined().contains("k j"))
   }

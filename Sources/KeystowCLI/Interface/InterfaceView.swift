@@ -11,7 +11,7 @@ enum InterfaceView {
 
   /// The bottom line while no message and no filter takes its place.
   private static let keysLine =
-    " / filter  n new  v value  e edit  o open  c check  r reload  ? keys  q quit"
+    " / filter  n new  v value  e edit  m move  o open  c check  r reload  ? keys  q quit"
 
   /// The bottom line until the first read of the store arrives.
   private static let readingText = " reading the store…"

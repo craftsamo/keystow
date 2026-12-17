@@ -11,6 +11,8 @@ enum InterfaceEffect: Equatable, Sendable {
   case store(name: ItemName, changes: FieldChanges, replace: Bool, value: SecretBytes)
   /// Change the fields and exposure of the item `name`, as `edit` does.
   case edit(name: ItemName, changes: FieldChanges)
+  /// Rename an item, or a folder and every item in it, and rewrite the references to them, as `mv` does.
+  case move(MoveTarget)
 }
 
 /// What a change said, until the next key: one line for the bottom of the screen, or several, which show in a box over
@@ -71,6 +73,9 @@ struct InterfaceState {
 
   /// What a form says of a change that failed with something that is not a `KeystowError`.
   private static let unchangedItem = "the item could not be changed"
+
+  /// What the bottom line says when `m` finds nothing selected.
+  private static let selectToMove = "select an item or a folder to move it"
 
   /// What the bottom line says when a form that edits an item asks for no change.
   private static let nothingChanged = "nothing changed"
@@ -323,8 +328,28 @@ struct InterfaceState {
       closeForm()
       return nil
     case .save:
-      if case .edit = form?.kind { return editEffect() }
-      return storeEffect()
+      switch form?.kind {
+      case .edit?: return editEffect()
+      case .moveItem?, .moveFolder?: return moveEffect()
+      default: return storeEffect()
+      }
+    }
+  }
+
+  /// What moves what the form's move names, or `nil` when the form has a problem.
+  private mutating func moveEffect() -> InterfaceEffect? {
+    let existing = existingNames
+    guard form?.canSave(existing: existing, canSeal: canSeal) == true else {
+      form?.focusFirstProblem(existing: existing, canSeal: canSeal)
+      return nil
+    }
+    do {
+      guard let target = try form?.moveTarget() else { return nil }
+      isSaving = true
+      return .move(target)
+    } catch {
+      form?.show((error as? KeystowError)?.message ?? Self.unchangedItem)
+      return nil
     }
   }
 
@@ -417,6 +442,16 @@ struct InterfaceState {
       return
     }
     form = ItemForm(.edit(name, current: document))
+  }
+
+  /// `m`: opens the form of a new name for the selected item, or a new path for the selected folder, or says that there
+  /// is none.
+  private mutating func openMoveForm() {
+    switch selected {
+    case .item(let name)?: form = ItemForm(.moveItem(name))
+    case .folder(let folder)?: form = ItemForm(.moveFolder(folder))
+    case nil: message = InterfaceMessage(text: Self.selectToMove, isError: true)
+    }
   }
 
   /// A key while `overlay` is shown. `q` leaves the interface from either list.
@@ -514,6 +549,7 @@ struct InterfaceState {
     case .character("n"): openNewItemForm()
     case .character("v"): openNewValueForm()
     case .character("e"): openEditForm()
+    case .character("m"): openMoveForm()
     case .character("o"):
       if case .item(let name)? = selected { return .openURL(name) }
       message = InterfaceMessage(text: "select an item to open its url", isError: true)

@@ -1,8 +1,8 @@
 import KeystowCore
 
 /// What `mv` renames: an item to an item, or a folder to a folder (decision 0003).
-struct MoveTarget {
-  private enum Kind {
+struct MoveTarget: Equatable {
+  private enum Kind: Equatable {
     case item(from: ItemName, to: ItemName)
     case folder(from: Folder, to: Folder)
   }

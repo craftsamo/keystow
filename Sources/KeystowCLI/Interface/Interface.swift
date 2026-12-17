@@ -159,7 +159,7 @@ enum Interface {
           startReadingStore()
         case .openURL(let name):
           try openURL(of: name)
-        case .store, .edit:
+        case .store, .edit, .move:
           if let change = effect?.change { startChange(change) }
         }
       }

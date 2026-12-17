@@ -16,6 +16,15 @@ struct ChangeOutcome: Sendable {
       select: .item(name), notices: notices, done: replace ? "gave \(name) a new value" : "stored \(name)")
   }
 
+  /// What `target` moved: the selection follows the item or the folder to its new name.
+  static func moved(_ target: MoveTarget, notices: [Notice]) -> ChangeOutcome {
+    if let item = target.item {
+      return ChangeOutcome(select: .item(item.to), notices: notices, done: "moved \(item.from) to \(item.to)")
+    }
+    guard let folder = target.folder else { return ChangeOutcome(select: nil, notices: notices, done: "moved") }
+    return ChangeOutcome(select: .folder(folder.to), notices: notices, done: "moved \(folder.from) to \(folder.to)")
+  }
+
   /// An item whose fields or exposure were changed.
   static func edited(_ name: ItemName, notices: [Notice]) -> ChangeOutcome {
     ChangeOutcome(select: .item(name), notices: notices, done: "edited \(name)")
@@ -41,6 +50,8 @@ extension InterfaceEffect {
       )
     case .edit(let name, let changes):
       return ({ .edited(name, notices: try KeystowCLI.edit(name, changes: changes, in: $0)) }, nil)
+    case .move(let target):
+      return ({ .moved(target, notices: try KeystowCLI.move(target, in: $0)) }, nil)
     case .quit, .suspend, .reload, .openURL:
       return nil
     }

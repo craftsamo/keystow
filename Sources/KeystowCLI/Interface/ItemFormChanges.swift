@@ -24,6 +24,16 @@ struct FormFieldEntry {
 }
 
 extension ItemForm {
+  /// The move that a form of an item or a folder asks for, as `mv` checks its command line: the old name or path, and
+  /// what the name row holds. `nil` for a form that moves nothing. Throws what `mv` would refuse.
+  func moveTarget() throws -> MoveTarget? {
+    switch kind {
+    case .moveItem(let item): try MoveTarget.parse(old: item.rawValue, new: name.text)
+    case .moveFolder(let folder): try MoveTarget.parse(old: folder.description, new: name.text)
+    case .newItem, .newValue, .edit: nil
+    }
+  }
+
   /// Every field the form has, the type first, then the well-known fields, then the free-form ones.
   var fieldEntries: [FormFieldEntry] {
     let typeEntry = FormFieldEntry(
@@ -48,7 +58,7 @@ extension ItemForm {
     switch kind {
     case .newItem:
       exposure = exposureIsDefault ? nil : self.exposure
-    case .newValue:
+    case .newValue, .moveItem, .moveFolder:
       break
     case .edit(_, let document):
       current = document.fields

@@ -4,6 +4,9 @@ extension ItemForm {
   /// Why a protected exposure is refused in a store that cannot seal.
   static let cannotProtectProblem = "this store cannot protect a value yet"
 
+  /// Why a move that keeps the name is refused.
+  static let sameNameProblem = "the name is the same"
+
   /// What each row would be refused for, as the commands would refuse it (decision 0008: "Checked as it is typed"), one
   /// reason for each row that has one. `existing` holds the names that items have, and `canSeal` says whether the store
   /// can protect a value. An empty name, a name that ends in `/` and an empty value are reported once the form has asked
@@ -37,6 +40,7 @@ extension ItemForm {
     if case .newItem = kind, let problem = nameProblem(existing: existing, reportsEmpty: reportsEmpty) {
       problems[.name] = problem
     }
+    if let problem = moveProblem(existing: existing, reportsEmpty: reportsEmpty) { problems[.name] = problem }
     if exposure == .protected, !canSeal, !isProtectedAlready {
       problems[.exposure] = Self.cannotProtectProblem
     }
@@ -47,10 +51,42 @@ extension ItemForm {
       } else if valueInput.isEmpty, reportsEmpty {
         problems[.value] = KeystowError.valueRefused(reason: "is empty").message
       }
-    case .edit:
+    case .edit, .moveItem, .moveFolder:
       break
     }
     return problems
+  }
+
+  /// Why `mv` would refuse the name that the row holds, for a form that moves. Nothing is said of an unchanged name, or
+  /// of one that is empty or ends in `/` where an item is moved, until save is asked for: they are how the form starts,
+  /// or not finished. The refusals are those of `MoveTarget.parse`, and a new name, or a name in the moved folder's new
+  /// place, that an item has already.
+  private func moveProblem(existing: Set<ItemName>, reportsEmpty: Bool) -> String? {
+    let old: String
+    var movesItem = false
+    switch kind {
+    case .moveItem(let item): (old, movesItem) = (item.rawValue, true)
+    case .moveFolder(let folder): old = folder.description
+    case .newItem, .newValue, .edit: return nil
+    }
+    let new = name.text
+    if new == old { return reportsEmpty ? Self.sameNameProblem : nil }
+    if new.isEmpty || (movesItem && new.hasSuffix("/")), !reportsEmpty { return nil }
+    do {
+      let target = try MoveTarget.parse(old: old, new: new)
+      var moves: [(from: ItemName, to: ItemName)] = target.item.map { [$0] } ?? []
+      if let folder = target.folder {
+        moves = existing.filter { folder.from.contains($0) }.sorted().compactMap { name in
+          (try? folder.from.rename(name, to: folder.to)).map { (name, $0) }
+        }
+      }
+      let moving = Set(moves.map(\.from))
+      return moves.first { existing.contains($0.to) && !moving.contains($0.to) }.map {
+        KeystowError.alreadyExists($0.to).message
+      }
+    } catch {
+      return Self.message(of: error)
+    }
   }
 
   private var isProtectedAlready: Bool {
