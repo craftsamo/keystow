@@ -15,6 +15,12 @@ import Testing
     #expect(run(["set", name.rawValue] + arguments, store: store, input: input, keys: keys).code == 0)
   }
 
+  /// Whether the item `name` holds the made-up value, which is compared here, so that a failure says only that it does
+  /// not.
+  private func holdsValue(in store: TestStore, of name: ItemName) -> Bool {
+    (try? store.open().value(of: name)).map { sameBytes($0, value) } ?? false
+  }
+
   private func changes(_ assignments: [String] = [], references: [String] = [], exposure: String? = nil) throws
     -> FieldChanges
   {
@@ -34,7 +40,7 @@ import Testing
       #expect(change.secret === buffer)
       let outcome = try change.work(testContext(store: store))
       #expect(outcome.select == .item(name) && outcome.notices.isEmpty && outcome.done == "stored acme/TOKEN")
-      #expect(try store.open().value(of: name).data == Array(value.utf8))
+      #expect(holdsValue(in: store, of: name))
       let again = InterfaceEffect.store(name: name, changes: try changes(), replace: true, value: buffer)
       #expect(try again.change?.work(testContext(store: store)).done == "gave acme/TOKEN a new value")
     }
@@ -54,7 +60,7 @@ import Testing
         ])
       let fields = try store.open().item(name).document?.fields
       #expect(fields?[FieldKey(.description)] == .text("a note") && fields?[FieldKey(.account)] != nil)
-      #expect(try store.open().value(of: name).data == Array(value.utf8))
+      #expect(holdsValue(in: store, of: name))
     }
   }
 
@@ -70,7 +76,7 @@ import Testing
       keys.answer = .approved
       _ = try change.work(testContext(store: store, keys: keys))
       #expect(try store.open().item(name).document?.exposure == .inject)
-      #expect(try store.open().value(of: name).data == Array(value.utf8))
+      #expect(holdsValue(in: store, of: name))
       #expect(keys.reasons == [Protection.reasonToUnprotect(name), Protection.reasonToUnprotect(name)])
     }
   }
@@ -93,7 +99,7 @@ import Testing
       #expect(moved.select == .folder(try Folder("site/")) && moved.done == "moved acme/ to site/")
       let names = try store.open().items().map(\.name.rawValue)
       #expect(names == ["later/ITEM", "site/NEW", "site/OTHER"])
-      #expect(try store.open().value(of: ItemName("site/NEW")).data == Array(value.utf8))
+      #expect(holdsValue(in: store, of: try ItemName("site/NEW")))
       let taken = try MoveTarget.parse(old: "site/NEW", new: "site/OTHER")
       #expect(throws: KeystowError.alreadyExists(try ItemName("site/OTHER"))) {
         try InterfaceEffect.move(taken).change?.work(context)
