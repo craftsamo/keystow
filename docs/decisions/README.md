@@ -11,3 +11,4 @@ Each record here holds one decision about keystow's design: what was decided, wh
 | [0005 Import and backups](0005-import-and-backups.md)                            | [#17](https://github.com/craftsamo/keystow/issues/17) |
 | [0006 The Touch ID tier](0006-touch-id-tier.md)                                  | [#13](https://github.com/craftsamo/keystow/issues/13) |
 | [0007 License, distribution and versioning](0007-license-and-distribution.md)    | [#14](https://github.com/craftsamo/keystow/issues/14) |
+| [0008 The interface at a terminal](0008-terminal-interface.md)                   | [#76](https://github.com/craftsamo/keystow/issues/76) |
