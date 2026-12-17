@@ -6,13 +6,28 @@ enum InterfaceEffect: Equatable, Sendable {
   /// Open the `url` of the item, as `open` does.
   case openURL(ItemName)
   /// Store the item `name` with `changes` and `value`, as `set` does, and as `set --replace` when `replace` is true.
+  /// `value` is a copy that the form made for the change, in a buffer that whoever stores owns and wipes: the form keeps
+  /// its own, for a change that fails.
   case store(name: ItemName, changes: FieldChanges, replace: Bool, value: SecretBytes)
 }
 
-/// A line for the bottom of the screen, until the next key.
+/// What a change said, until the next key: one line for the bottom of the screen, or several, which show in a box over
+/// the panes.
 struct InterfaceMessage: Equatable, Sendable {
-  var text: String
+  var lines: [String]
   var isError: Bool
+
+  init(lines: [String], isError: Bool) {
+    self.lines = lines
+    self.isError = isError
+  }
+
+  init(text: String, isError: Bool) {
+    self.init(lines: [text], isError: isError)
+  }
+
+  /// The message as one line.
+  var text: String { lines.joined(separator: "; ") }
 }
 
 extension StoreProblem {
@@ -92,6 +107,9 @@ struct InterfaceState {
   /// Whether the store can seal a protected value, as the last read of it found.
   private(set) var canSeal = false
 
+  /// Why the store cannot seal, as `set` would refuse: what the last read found when `canSeal` is false.
+  private(set) var sealRefusal = KeystowError.noRecoveryKey
+
   /// The form that covers the tree and the item, and takes the keys until it is closed; `nil` when none is open.
   private(set) var form: ItemForm?
 
@@ -134,8 +152,9 @@ struct InterfaceState {
   /// While a form is open its keys are the form's, after Control-C, which wipes what was typed for the value and leaves,
   /// and Control-Z, which stops and keeps the form.
   mutating func handle(_ key: Key, layout: InterfaceLayout) -> InterfaceEffect? {
-    defer { if case .paste(let pasted) = key { pasted.wipe() } }
     if key == .control("c") { form?.wipe() }
+    // A paste that the state does not use, or that the form does not take, leaves a buffer that may hold a value.
+    defer { if case .paste(let pasted) = key { pasted.wipe() } }
     if form == nil {
       switch key {
       case .paste, .pasteTooLarge, .invalid: return nil
@@ -167,10 +186,14 @@ struct InterfaceState {
 
   /// Takes a new snapshot after a reload. The selection stays on the same row, or on `renamed` when it is given and
   /// exists, or goes to the nearest row before it that is still there. Open folders that no longer exist are dropped.
-  /// `canSeal` says whether the store can protect a value, which the forms check.
-  mutating func apply(_ snapshot: StoreSnapshot, canSeal: Bool = false, selecting renamed: RowIdentity? = nil) {
+  /// `canSeal` says whether the store can protect a value, which the forms check, and `sealRefusal` why not.
+  mutating func apply(
+    _ snapshot: StoreSnapshot, canSeal: Bool = false, sealRefusal: KeystowError = .noRecoveryKey,
+    selecting renamed: RowIdentity? = nil
+  ) {
     isReading = false
     self.canSeal = canSeal
+    self.sealRefusal = sealRefusal
     let oldRows = self.rows
     let oldIndex = selectedRow(in: oldRows)
     self.snapshot = snapshot
@@ -227,18 +250,18 @@ struct InterfaceState {
   }
 
   /// The change of the form was made: closes the form, overwriting what was typed for the value, and says what came of
-  /// it, which is the warnings that the command would write, or else what was done to the item `name`.
+  /// it, which is the warnings that the command would write, a line for each, or else what was done to the item `name`.
   mutating func finishStoring(_ name: ItemName, notices: [Notice]) {
-    let text: String
+    let lines: [String]
     if !notices.isEmpty {
-      text = notices.map(\.message).joined(separator: "; ")
+      lines = notices.map(\.message)
     } else if case .newValue? = form?.kind {
-      text = "gave \(name) a new value"
+      lines = ["gave \(name) a new value"]
     } else {
-      text = "stored \(name)"
+      lines = ["stored \(name)"]
     }
     closeForm()
-    message = InterfaceMessage(text: text, isError: false)
+    message = InterfaceMessage(lines: lines, isError: false)
   }
 
   /// The change of the form was refused or failed: the form stays open with what was typed, and says why.
@@ -270,7 +293,8 @@ struct InterfaceState {
   /// A key while the form is open. The form takes it, unless the change is being made. A form that asks to be saved is
   /// saved when it has no problem, and otherwise goes to the row of its first problem, whose reason shows.
   private mutating func handleForm(_ key: Key) -> InterfaceEffect? {
-    guard !isSaving, let outcome = form?.handle(key) else { return nil }
+    let (existing, canSeal) = (existingNames, canSeal)
+    guard !isSaving, let outcome = form?.handle(key, existing: existing, canSeal: canSeal) else { return nil }
     switch outcome {
     case .cancel:
       closeForm()
@@ -283,7 +307,7 @@ struct InterfaceState {
   /// What stores the form's item, or `nil` when the form has a problem. The form is not copied, so that what was typed
   /// for the value has no other copy that its wipe would miss.
   private mutating func storeEffect() -> InterfaceEffect? {
-    let existing = Set(snapshot.items.map(\.name))
+    let existing = existingNames
     guard form?.canSave(existing: existing, canSeal: canSeal) == true else {
       form?.focusFirstProblem(existing: existing, canSeal: canSeal)
       return nil
@@ -299,6 +323,9 @@ struct InterfaceState {
       return nil
     }
   }
+
+  /// The names that the store's items have, which a form checks a new name against.
+  private var existingNames: Set<ItemName> { Set(snapshot.items.map(\.name)) }
 
   /// `n`: opens the form of a new item, in the folder of the selected row.
   private mutating func openNewItemForm() {
@@ -319,6 +346,12 @@ struct InterfaceState {
     }
     guard snapshot.items.contains(where: { $0.name == name && $0.document != nil }) else {
       message = InterfaceMessage(text: KeystowError.unreadable(name).message, isError: true)
+      return
+    }
+    let isProtected = snapshot.items.first { $0.name == name }?.document?.exposure == .protected
+    guard canSeal || !isProtected else {
+      // `set --replace` seals the new value, so it would be refused for the same reason.
+      message = InterfaceMessage(text: sealRefusal.message, isError: true)
       return
     }
     form = ItemForm(.newValue(name))

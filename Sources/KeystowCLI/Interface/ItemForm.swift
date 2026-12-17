@@ -1,7 +1,8 @@
 import KeystowCore
 
 /// The form of one change to the store, a list of rows with one of them focused, changed by keys alone (decision 0008:
-/// "Forms"). It touches no terminal and no store. What it holds of a value is a `HiddenInput`, which shows no byte of it.
+/// "Forms"). It touches no terminal and no store. What it holds of a value is a `HiddenInput`, which shows no byte of it,
+/// and whose buffer a copy of the form shares until one of them changes it.
 ///
 /// Control-C and Control-Z are not its keys: the interface takes them before the form sees a key.
 struct ItemForm: Sendable {
@@ -132,8 +133,12 @@ struct ItemForm: Sendable {
   /// on the row for that, and asks to save on the last row; Control-S asks to save from any row, and Escape asks to
   /// cancel. Control-R turns a field's text into a reference and back. Left and Right choose a type or an exposure. Any
   /// other key goes to the focused row, and a refusal of it is the `message`.
-  mutating func handle(_ key: Key) -> FormOutcome? {
+  ///
+  /// `existing` and `canSeal` are what `problems` checks against. While a row other than the value has a problem, the
+  /// value row takes no key (`valueIsLocked`), so that a value is never typed for a change that would be refused.
+  mutating func handle(_ key: Key, existing: Set<ItemName> = [], canSeal: Bool = true) -> FormOutcome? {
     message = nil
+    // A row that does not take a paste leaves its buffer, which may hold a value: it is wiped here.
     defer { if case .paste(let pasted) = key { pasted.wipe() } }
     switch key {
     case .up, .backTab:
@@ -155,7 +160,7 @@ struct ItemForm: Sendable {
     case .control("r"):
       toggleKind()
     default:
-      if case .refused(let reason) = edit(key) { message = reason }
+      if case .refused(let reason) = edit(key, existing: existing, canSeal: canSeal) { message = reason }
     }
     return nil
   }
@@ -215,7 +220,7 @@ struct ItemForm: Sendable {
   }
 
   /// Gives `key` to the focused row.
-  private mutating func edit(_ key: Key) -> InputResult {
+  private mutating func edit(_ key: Key, existing: Set<ItemName>, canSeal: Bool) -> InputResult {
     switch focus {
     case .name:
       return name.handle(key)
@@ -242,9 +247,13 @@ struct ItemForm: Sendable {
     case .addField:
       return .ignored
     case .value:
+      guard !valueIsLocked(existing: existing, canSeal: canSeal) else { return .ignored }
       let result = valueInput.handle(key)
       guard case .refused(let reason) = result else { return result }
-      return .refused(reason.replacing("NAME", with: itemName?.rawValue ?? "NAME"))
+      // The command that takes a value of several lines: `set` with the item's name, and `--replace` for an item that
+      // has a value already.
+      let command = if case .newValue = kind { "set --replace " } else { "set " }
+      return .refused(reason.replacing("set NAME", with: command + (itemName?.rawValue ?? "NAME")))
     }
   }
 

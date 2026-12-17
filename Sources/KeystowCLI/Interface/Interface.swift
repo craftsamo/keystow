@@ -16,7 +16,9 @@ enum Interface {
   /// screen and ends nothing. The terminal is given back, and the signals are released, whichever way it ends. An
   /// ending signal puts the terminal back and then calls `end(signal)` (by default `TerminalEvents.end(by:)`, which ends
   /// the process by the signal); when `end` returns, as a test's does, `run` returns. `stop` stops the process for
-  /// Control-Z, as `TerminalSession.suspend` does.
+  /// Control-Z, as `TerminalSession.suspend` does. Before `end` is called, a form that is open is closed and what was
+  /// typed for its value is overwritten, and so is the value of a change that is being made; `ending` gets the state
+  /// then, for a test to look at.
   static func run(
     in context: Context, input: Int32, output: Int32, end: (Int32) -> Void = { TerminalEvents.end(by: $0) },
     stop: () -> Void = TerminalSession.stopProcess, ending: (InterfaceState) -> Void = { _ in }
@@ -48,11 +50,19 @@ enum Interface {
     try StoreSnapshot.read(in: context, today: { CheckCommand.today() })
   }
 
-  /// Whether the store of `context` can seal a protected value (decision 0006). It asks for no Touch ID, and a store
-  /// that cannot be asked cannot seal.
-  private static func canSeal(in context: Context) -> Bool {
-    guard let store = try? context.makeStore() else { return false }
-    return (try? context.protection(of: store).sealer()) != nil
+  /// Why the store of `context` cannot seal a protected value (decision 0006), as `set` would refuse it, or `nil` when it
+  /// can. It asks for no Touch ID. A store that cannot be asked, or a failure of another kind, is the lack of a
+  /// recovery key.
+  private static func sealRefusal(in context: Context) -> KeystowError? {
+    guard let store = try? context.makeStore() else { return .noRecoveryKey }
+    do {
+      _ = try context.protection(of: store).sealer()
+      return nil
+    } catch let error as KeystowError {
+      return error
+    } catch {
+      return .noRecoveryKey
+    }
   }
 
   /// What the loop holds between one event and the next.
@@ -74,6 +84,8 @@ enum Interface {
     var readsAgain = false
     /// The row to select when the read that follows a change arrives.
     var selectAfterRead: RowIdentity?
+    /// The value of the change that is being made, which the thread that makes it wipes, and an ending signal wipes at
+    /// once if it comes first.
     var storing: SecretBytes?
     /// Whether the next continue is the one that the interface's own stop brings, which has taken the terminal again.
     var skipsContinue = false
@@ -170,9 +182,9 @@ enum Interface {
       let (context, mailbox) = (context, mailbox)
       Thread.detachNewThread {
         let snapshot = Result { try Interface.readSnapshot(in: context) }
-        var canSeal = false
-        if case .success(let read) = snapshot, read.state == .unlocked { canSeal = Interface.canSeal(in: context) }
-        mailbox.post(.snapshot(snapshot, canSeal: canSeal))
+        var refusal: KeystowError? = .noRecoveryKey
+        if case .success(let read) = snapshot, read.state == .unlocked { refusal = Interface.sealRefusal(in: context) }
+        mailbox.post(.snapshot(snapshot, sealRefusal: refusal))
       }
     }
 
@@ -190,11 +202,15 @@ enum Interface {
       return selectAfterRead
     }
 
-    /// Stores the item on a thread of its own, as `set` does, and posts what came of it to the mailbox.
+    /// Stores the item on a thread of its own, as `set` does, and posts what came of it to the mailbox. The thread owns
+    /// `value` from here: it wipes it when it is done, whether the item was stored or not.
     private mutating func store(_ name: ItemName, changes: FieldChanges, replace: Bool, value: SecretBytes) {
       storing = value
       let (context, mailbox) = (context, mailbox)
       Thread.detachNewThread {
+        // The value that `write` takes is made and let go of inside this closure. It is a copy with storage of its own,
+        // so that the wipe below, which comes once the closure has ended, overwrites the one storage that `value` owns
+        // and leaves no other reference to it.
         let outcome = Result {
           let prepared = try PreparedSet.prepare(name, changes: changes, replace: replace, in: context)
           return (name: name, notices: try prepared.write(try value.secretValue()))
@@ -210,8 +226,9 @@ enum Interface {
     /// as a failure may have changed some of it.
     private mutating func apply(_ result: BackgroundResult) {
       switch result {
-      case .snapshot(.success(let snapshot), let canSeal):
-        state.apply(snapshot, canSeal: canSeal, selecting: endRead())
+      case .snapshot(.success(let snapshot), let refusal):
+        state.apply(
+          snapshot, canSeal: refusal == nil, sealRefusal: refusal ?? .noRecoveryKey, selecting: endRead())
       case .snapshot(.failure(let error), _):
         endRead()
         let message = (error as? KeystowError)?.message ?? Interface.unreadableStore
@@ -223,9 +240,11 @@ enum Interface {
           state.message = InterfaceMessage(text: message, isError: true)
         }
       case .stored(.success(let stored)):
+        storing = nil
         state.finishStoring(stored.name, notices: stored.notices)
         startReadingStore(selecting: .item(stored.name))
       case .stored(.failure(let error)):
+        storing = nil
         state.failStoring((error as? KeystowError)?.message ?? Interface.unstorableItem)
         startReadingStore()
       }

@@ -67,6 +67,31 @@ extension InterfaceStateTests {
     #expect(state.form?.kind == .newValue(token) && state.form?.focus == .value)
   }
 
+  @Test func vOnAProtectedItemOpensNoFormWhereTheStoreCannotSealAndSaysWhy() {
+    let sealed = StoredItem(
+      name: Fixtures.name("acme/SEALED"), document: ItemDocument(exposure: .protected), created: nil, modified: nil)
+    let snapshot = Fixtures.snapshot(items: Fixtures.items + [sealed])
+    var state = InterfaceState(snapshot: snapshot)
+    state.select(sealed.name)
+    press(&state, [.character("v")])
+    #expect(state.form == nil)
+    #expect(state.message == InterfaceMessage(text: KeystowError.noRecoveryKey.message, isError: true))
+    // The reason is the one that the read found.
+    state.apply(snapshot, canSeal: false, sealRefusal: .keysNotThisMacs)
+    press(&state, [.character("v")])
+    #expect(
+      state.form == nil && state.message == InterfaceMessage(text: KeystowError.keysNotThisMacs.message, isError: true))
+    // A store that can seal, and an item that is not protected, open the form.
+    state.select(token)
+    press(&state, [.character("v")])
+    #expect(state.form?.kind == .newValue(token))
+    press(&state, [.escape])
+    state.apply(snapshot, canSeal: true)
+    state.select(sealed.name)
+    press(&state, [.character("v")])
+    #expect(state.form?.kind == .newValue(sealed.name))
+  }
+
   @Test func theKeysGoToTheFormWhileItIsOpen() {
     var state = state()
     press(&state, [.character("n")])
@@ -148,7 +173,7 @@ extension InterfaceStateTests {
     var state = newItemForm()
     typeValue(&state)
     #expect(press(&state, [.escape]).isEmpty && state.form == nil && state.message == nil)
-    press(&state, [.character("n")])
+    state = newItemForm()
     typeValue(&state)
     #expect(press(&state, [.control("z")]) == [.suspend])
     #expect(state.form?.valueInput.isEmpty == false)
@@ -166,13 +191,31 @@ extension InterfaceStateTests {
     state.select(token)
     press(&state, [.character("v")])
     press(&state, [.pasted(Array("one\ntwo".utf8))])
-    #expect(state.form?.message == "a value of several lines comes on standard input: keystow set acme/web/TOKEN")
+    let several = "a value of several lines comes on standard input: keystow set"
+    #expect(state.form?.message == several + " --replace acme/web/TOKEN")
     #expect(state.form?.valueInput.isEmpty == true)
-    var fresh = self.state()
-    press(&fresh, [.character("n")])
-    while fresh.form?.focus != .value { press(&fresh, [.down]) }
-    press(&fresh, [.pasted(Array("a\nb".utf8))])
-    #expect(fresh.form?.message == "a value of several lines comes on standard input: keystow set NAME")
+    var fresh = newItemForm()
+    press(&fresh, Array(repeating: .down, count: 8) + [.pasted(Array("a\nb".utf8))])
+    #expect(fresh.form?.message == several + " acme/NEW")
+  }
+
+  @Test func theValueTakesNoKeyWhileAnotherRowHasAProblemOrTheNameIsNotFinished() {
+    // The folder's prefill is no name yet.
+    var state = state()
+    press(&state, [.character("n")])
+    typeValue(&state)
+    #expect(state.form?.focus == .value && state.form?.valueInput.isEmpty == true)
+    #expect(press(&state, [.pasted(madeUpValue)]).isEmpty && state.form?.valueInput.isEmpty == true)
+    press(&state, [.control("s")])
+    #expect(state.form?.focus == .name && !state.isSaving)
+    // A name that is taken is a problem as well, and the value stays as it was typed, until the name is changed.
+    press(&state, typing("web/DATABASE_URL"))
+    #expect(state.form?.problems(existing: Set(Fixtures.items.map(\.name)), canSeal: false)[.name] != nil)
+    typeValue(&state)
+    #expect(state.form?.valueInput.isEmpty == true)
+    press(&state, Array(repeating: .up, count: 8) + [.control("u")] + typing("NEW"))
+    typeValue(&state)
+    #expect(state.form?.valueInput.isEmpty == false)
   }
 
   @Test func aPasteWithNoFormIsIgnoredAndOneInTheFormIsTheValue() throws {
@@ -211,7 +254,8 @@ extension InterfaceStateTests {
       .unreadableItemsMayReferToOldNames(count: 2),
     ]
     replaced.finishStoring(token, notices: notices)
-    #expect(replaced.message == InterfaceMessage(text: notices.map(\.message).joined(separator: "; "), isError: false))
+    // One notice on each line.
+    #expect(replaced.message == InterfaceMessage(lines: notices.map(\.message), isError: false))
   }
 
   @Test func aChangeThatFailsKeepsTheFormWithItsValueAndSaysWhy() throws {

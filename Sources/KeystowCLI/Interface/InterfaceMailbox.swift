@@ -4,8 +4,9 @@ import Synchronization
 /// What work on another thread hands to the loop of the interface. The loop applies it when it wakes up: a later layer
 /// that waits for Touch ID adds a case, and posts it the same way.
 enum BackgroundResult: Sendable {
-  /// A read of the store, as `StoreSnapshot.read` ended, and whether the store can seal a protected value.
-  case snapshot(Result<StoreSnapshot, any Error>, canSeal: Bool)
+  /// A read of the store, as `StoreSnapshot.read` ended, and why the store cannot seal a protected value, or `nil` when
+  /// it can.
+  case snapshot(Result<StoreSnapshot, any Error>, sealRefusal: KeystowError?)
   /// A change that stores an item: the item's name and the warnings that the command would write, or what refused it.
   case stored(Result<(name: ItemName, notices: [Notice]), any Error>)
 }

@@ -24,6 +24,14 @@ extension ItemForm {
     problems(existing: existing, canSeal: canSeal, reportsEmpty: true).isEmpty
   }
 
+  /// Whether the row of the value takes no key: a row other than the value has a problem, or the name is not finished
+  /// (empty, or a folder's prefill that ends in `/`), so that a value is never typed for a change that would be
+  /// refused. A form with no value row has none to lock.
+  func valueIsLocked(existing: Set<ItemName>, canSeal: Bool) -> Bool {
+    rows.contains(.value)
+      && problems(existing: existing, canSeal: canSeal, reportsEmpty: true).keys.contains { $0 != .value }
+  }
+
   private func problems(existing: Set<ItemName>, canSeal: Bool, reportsEmpty: Bool) -> [RowID: String] {
     var problems = fieldProblems()
     if case .newItem = kind, let problem = nameProblem(existing: existing, reportsEmpty: reportsEmpty) {

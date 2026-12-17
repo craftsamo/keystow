@@ -82,6 +82,7 @@ enum InterfaceView {
     if layout.isSideBySide || !state.showsItem { drawTree(state, layout: layout, on: &screen) }
     if layout.isSideBySide || state.showsItem { drawItem(state, layout: layout, on: &screen) }
     let cursor = drawBottomLine(state, on: &screen)
+    if let message = state.message, message.lines.count > 1 { drawMessageBox(message, on: &screen, layout: layout) }
     return (screen, cursor)
   }
 
@@ -292,7 +293,8 @@ enum InterfaceView {
       screen.put(readingText, x: 0, y: y, style: TextStyle(dim: true))
       return nil
     }
-    if let message = state.message {
+    // A message of several lines is a box over the panes, and the keys stay in the bottom line.
+    if let message = state.message, message.lines.count == 1 {
       screen.put(message.text, x: 1, y: y, style: TextStyle(foreground: message.isError ? .red : nil))
       return nil
     }

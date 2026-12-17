@@ -1,5 +1,5 @@
 /// The parts of the interface that cover the tree and the item, or the whole screen (decision 0008): the list of keys,
-/// the list of problems, and the message that the terminal is too small.
+/// the list of problems, a message of several lines, and the message that the terminal is too small.
 extension InterfaceView {
   /// What a terminal that is too small shows.
   private static let tooSmallText = "the terminal is too small"
@@ -12,6 +12,9 @@ extension InterfaceView {
 
   /// What a problem's line starts with, which the list of problems leaves out.
   private static let problemPrefix = "problem: "
+
+  /// The title of the box that a message of several lines shows in.
+  private static let messageBoxTitle = "messages"
 
   /// The gap between the two columns of the list of keys.
   private static let columnGap = 2
@@ -78,6 +81,14 @@ extension InterfaceView {
     case nil:
       break
     }
+  }
+
+  /// The box over the panes that says what a change said in several lines, one on each line: the lines that fit, cut to
+  /// the width of the box. It stays until the next key.
+  static func drawMessageBox(_ message: InterfaceMessage, on screen: inout Screen, layout: InterfaceLayout) {
+    drawBox(
+      title: messageBoxTitle, rows: message.lines.map { ($0, "") }, selected: nil, offset: 0, on: &screen,
+      layout: layout)
   }
 
   /// A frame in the middle of the panes that lists `rows`: a text, and where the second is not empty, a second text in

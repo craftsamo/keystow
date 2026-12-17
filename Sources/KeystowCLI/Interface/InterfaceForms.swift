@@ -33,6 +33,9 @@ extension InterfaceView {
   /// What marks the side of a text field's text that is cut.
   private static let cutMark = "…"
 
+  /// What the row of the value says while it takes no key, as another row has a problem.
+  private static let lockedValueText = "fix the rows above first"
+
   /// What the row of the value says when something was typed.
   private static let typedText = "typed"
 
@@ -51,7 +54,9 @@ extension InterfaceView {
     -> (x: Int, y: Int)?
   {
     let rows = form.rows
-    let problems = form.problems(existing: Set(state.snapshot.items.map(\.name)), canSeal: state.canSeal)
+    let existing = Set(state.snapshot.items.map(\.name))
+    let problems = form.problems(existing: existing, canSeal: state.canSeal)
+    let valueIsLocked = form.valueIsLocked(existing: existing, canSeal: state.canSeal)
     let visible = max(1, min(rows.count, layout.paneHeight - formFrameLines))
     let width = min(maximumFormWidth, screen.columns - formMargin)
     let height = visible + formFrameLines
@@ -60,7 +65,13 @@ extension InterfaceView {
     screen.frame(x: x, y: y, width: width, height: height, title: formTitle(form.kind), style: .plain)
     let bottom = screen.lines - 1
     screen.fill(x: 0, y: bottom, width: screen.columns, height: 1, style: .plain)
-    screen.put(formKeysText, x: 0, y: bottom)
+    // What the last key was refused for, or what the store refused the change for, is a line of its own, which the keys
+    // give way to, so that it shows whole.
+    if let message = form.message {
+      screen.put(message, x: 1, y: bottom, style: TextStyle(foreground: .red))
+    } else {
+      screen.put(formKeysText, x: 0, y: bottom)
+    }
     let focused = rows.firstIndex(of: form.focus) ?? 0
     let top = max(0, min(focused - visible + 1, rows.count - visible))
     let inputX = x + formBorder + formPadding + keyColumnWidth
@@ -77,7 +88,8 @@ extension InterfaceView {
       screen.put(
         formLabel(of: row, in: form), x: x + formBorder + formPadding, y: rowY, width: keyColumnWidth - 1,
         style: label)
-      let cursorX = drawInput(of: row, in: form, at: inputX, y: rowY, width: inputWidth, on: &screen)
+      let cursorX = drawInput(
+        of: row, in: form, isLocked: valueIsLocked, at: inputX, y: rowY, width: inputWidth, on: &screen)
       if row == form.focus, let cursorX { cursor = (cursorX, rowY) }
     }
     let lineStyle = TextStyle(foreground: .red)
@@ -87,7 +99,7 @@ extension InterfaceView {
       screen.put(savingText, x: lineX, y: y + height - 2, width: lineWidth, style: TextStyle(dim: true))
       return nil
     }
-    if let text = problems[form.focus] ?? form.message {
+    if let text = problems[form.focus] {
       screen.put(text, x: lineX, y: y + height - 2, width: lineWidth, style: lineStyle)
     }
     return cursor
@@ -120,7 +132,8 @@ extension InterfaceView {
   /// The input of a row, from column `x` on line `y` in at most `width` cells. Returns the column where the cursor goes
   /// when the row is focused, which is `nil` for a row that holds no text.
   private static func drawInput(
-    of row: RowID, in form: ItemForm, at x: Int, y: Int, width: Int, on screen: inout Screen
+    of row: RowID, in form: ItemForm, isLocked valueIsLocked: Bool, at x: Int, y: Int, width: Int,
+    on screen: inout Screen
   ) -> Int? {
     let isFocused = row == form.focus
     switch row {
@@ -134,6 +147,10 @@ extension InterfaceView {
     case .addField:
       screen.put(addFieldText, x: x, y: y, width: width, style: TextStyle(dim: true))
     case .value:
+      guard !valueIsLocked else {
+        screen.put(lockedValueText, x: x, y: y, width: width, style: TextStyle(dim: true))
+        return nil
+      }
       let used =
         form.valueInput.isEmpty ? 0 : screen.put(typedText, x: x, y: y, width: width, style: TextStyle(dim: true))
       return x + used

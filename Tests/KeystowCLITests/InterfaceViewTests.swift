@@ -223,6 +223,25 @@ import Testing
     #expect(rows[11] == " no such url" && drawn.cell(x: 1, y: 11).style.foreground == .red)
   }
 
+  @Test func showsAMessageOfSeveralLinesInABoxOverThePanesAndTheKeysInTheBottomLine() {
+    var state = state(selecting: token)
+    let notices = [
+      Notice.missingReference(item: token, field: FieldKey(.account), target: Fixtures.name("me/work")),
+      .unreadableItemsMayReferToOldNames(count: 2),
+    ]
+    state.message = InterfaceMessage(lines: notices.map(\.message), isError: false)
+    let rows = lines(state, wide)
+    #expect(rows[15] == " / filter  n new  v value  o open  c check  r reload  ? keys  q quit")
+    let box = rows.firstIndex { $0.contains("╭─ messages ") }!
+    #expect(rows[box + 1].contains("│ " + notices[0].message))
+    #expect(rows[box + 2].contains("│ " + notices[1].message) && rows[box + 3].contains("╰"))
+    #expect(rows[box + 1].contains("warning: acme/web/TOKEN: field account refers to me/work, which does not exist"))
+    // One line stays in the bottom line, with no box.
+    state.message = InterfaceMessage(lines: [notices[0].message], isError: false)
+    let single = lines(state, wide)
+    #expect(single[15] == " " + notices[0].message && !single.joined().contains("messages"))
+  }
+
   @Test func skipsTheLinesTheItemIsScrolledByAndCountsThem() {
     var state = state(selecting: token)
     #expect(InterfaceView.itemLines(state) == 9)

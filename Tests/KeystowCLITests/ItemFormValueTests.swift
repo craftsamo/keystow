@@ -9,18 +9,41 @@ import Testing
   @Test func aPasteOfSeveralLinesNamesTheCommandWithTheItemsName() throws {
     var form = ItemForm(.newValue(try ItemName("acme/TOKEN")))
     _ = form.handle(.pasted(severalLines))
-    #expect(form.message == "a value of several lines comes on standard input: keystow set acme/TOKEN")
+    #expect(form.message == "a value of several lines comes on standard input: keystow set --replace acme/TOKEN")
   }
 
-  @Test func aNewItemWithNoValidNameLeavesNAMEInTheMessage() {
-    var form = ItemForm(.newItem(folder: ""))
+  @Test func aNewItemNamesItsOwnNameInTheMessage() {
+    var form = ItemForm(.newItem(folder: "acme"))
+    form.fill(.name, with: "NEW")
     form.moveFocus(to: .value)
     _ = form.handle(.pasted(severalLines))
-    #expect(form.message == "a value of several lines comes on standard input: keystow set NAME")
+    #expect(form.message == "a value of several lines comes on standard input: keystow set acme/NEW")
+  }
+
+  @Test func theValueTakesNoKeyWhileTheNameIsNotFinishedOrARowHasAProblem() {
+    var form = ItemForm(.newItem(folder: "acme"))
+    #expect(form.valueIsLocked(existing: [], canSeal: true))
+    form.moveFocus(to: .value)
+    #expect(form.handle(.pasted(severalLines)) == nil)
+    form.typeText("not-a-real-value")
+    #expect(form.valueInput.isEmpty && form.message == nil)
+    form.fill(.name, with: "NEW")
+    #expect(!form.valueIsLocked(existing: [], canSeal: true))
+    // A protected exposure that the store cannot seal is a problem too.
+    form.moveFocus(to: .exposure)
+    _ = form.handle(.right)
+    _ = form.handle(.right)
+    #expect(form.valueIsLocked(existing: [], canSeal: false) && !form.valueIsLocked(existing: [], canSeal: true))
+    form.moveFocus(to: .value)
+    _ = form.handle(.character("a"), existing: [], canSeal: false)
+    #expect(form.valueInput.isEmpty)
+    _ = form.handle(.character("a"), existing: [], canSeal: true)
+    #expect(!form.valueInput.isEmpty)
   }
 
   @Test func theValueAppearsInNoStringTheFormExposes() {
     var form = ItemForm(.newItem(folder: "acme"))
+    form.fill(.name, with: "NEW")
     form.fill(.value, with: "not-a-real-value-4417")
     _ = form.handle(.pasted(Array("-more-fake-bytes".utf8)))
     _ = form.handle(.pasted(severalLines))
@@ -35,7 +58,7 @@ import Testing
   @Test func takeValueGivesTheValueOnceAndOverwritesIt() throws {
     var form = ItemForm(.newValue(try ItemName("acme/TOKEN")))
     form.typeText("not-a-real-value")
-    #expect(try form.takeValue().data == Array("not-a-real-value".utf8))
+    #expect(sameBytes(try form.takeValue(), "not-a-real-value"))
     #expect(form.valueInput.isEmpty)
     #expect(throws: KeystowError.valueRefused(reason: "is empty")) { try form.takeValue() }
   }

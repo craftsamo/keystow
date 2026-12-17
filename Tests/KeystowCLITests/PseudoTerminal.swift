@@ -74,12 +74,16 @@ final class Transcript: Sendable {
 }
 
 /// What the primary side shows, read until `marker` appears or the terminal stays quiet for a while, and for at most
-/// `shownTextLimit` in all. What is read is added to `transcript`.
-func shownText(_ primary: Int32, until marker: String?, recording transcript: Transcript? = nil) -> String {
+/// `shownTextLimit` in all, or until `outerDeadline` when that is sooner: a wait inside another wait ends with the
+/// outer one. What is read is added to `transcript`.
+func shownText(
+  _ primary: Int32, until marker: String?, recording transcript: Transcript? = nil,
+  by outerDeadline: ContinuousClock.Instant? = nil
+) -> String {
   var shown: [UInt8] = []
   var buffer = [UInt8](repeating: 0, count: 1024)
   var waiting = pollfd(fd: primary, events: Int16(POLLIN), revents: 0)
-  let deadline = ContinuousClock.now + shownTextLimit
+  let deadline = min(ContinuousClock.now + shownTextLimit, outerDeadline ?? .now + shownTextLimit)
   while true {
     let remaining = PollTimeout.milliseconds(until: deadline)
     guard remaining > 0, poll(&waiting, 1, marker == nil ? min(quietWait, remaining) : remaining) > 0 else { break }

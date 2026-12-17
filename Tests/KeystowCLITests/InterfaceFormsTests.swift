@@ -10,7 +10,7 @@ import Testing
   /// 100×24: the frame of a form of a new item has 12 lines, from line 6, and starts at column 14.
   let size = TerminalSession.Size(columns: 100, lines: 24)
   let token = Fixtures.name("acme/web/TOKEN")
-  let madeUpValue = "Zq7#vK9!xW2"
+  let madeUpValue = "Zq7#vK9!xW2ʒǂꝏ"
   let keysText = " enter next  ctrl-s save  ctrl-r reference  esc cancel"
   /// The column of the first input of a form of a new item at `size`.
   let inputX = 14 + 2 + 13
@@ -31,7 +31,7 @@ import Testing
   func typing(_ text: String) -> [Key] { text.map { .character($0) } }
 
   /// The keys that open the form of a new item and move to its value row.
-  var toTheValue: [Key] { [.character("n")] + Array(repeating: .down, count: 8) }
+  var toTheValue: [Key] { [.character("n")] + typing("NEW") + Array(repeating: .down, count: 8) }
 
   func drawn(_ state: InterfaceState, size: TerminalSession.Size? = nil) -> (
     screen: Screen, cursor: (x: Int, y: Int)?, lines: [String]
@@ -67,7 +67,7 @@ import Testing
         row(" ", "account", ""),
         row(" ", "expires", ""),
         row(" ", "add field", "+ add a field"),
-        row(" ", "value", ""),
+        row(" ", "value", "fix the rows above first"),
         row(" ", "", ""),
         left + "╰" + String(repeating: "─", count: 70) + "╯",
       ] + Array(repeating: "", count: 5) + [keysText])
@@ -151,6 +151,7 @@ import Testing
     let shown = drawn(typed).lines
     #expect(shown.joined().contains("typed"))
     for piece in madeUpValue.pieces() { #expect(!shown.contains { $0.contains(piece) }) }
+    for letter in "ʒǂꝏ" { #expect(!shown.contains { $0.contains(letter) }) }
   }
 
   @Test func showsSavingInPlaceOfTheProblemAndPutsTheCursorNowhere() {
@@ -226,6 +227,31 @@ import Testing
     let (_, cursor, lines) = drawn(state(toTheUrl + typing(wide)))
     #expect(lines[11].contains(cells("url", "…" + String(repeating: "あ", count: 26))))
     #expect(cursor?.x == inputX + 53)
+  }
+
+  @Test func saysInDimThatTheValueTakesNoKeyUntilTheOtherRowsPass() {
+    let locked = state([.character("n")] + Array(repeating: .down, count: 8))
+    let (screen, cursor, lines) = drawn(locked)
+    #expect(lines[15].contains(cells("value", "fix the rows above first")) && cursor == nil)
+    #expect(screen.cell(x: inputX, y: 15).style.dim)
+    let open = drawn(state([.character("n")] + typing("NEW") + Array(repeating: .down, count: 8)))
+    #expect(!open.lines.joined().contains("fix the rows") && open.cursor?.x == inputX && open.cursor?.y == 15)
+  }
+
+  @Test func showsWhatTheLastKeyWasRefusedForOnTheBottomLineWholeAndInRed() {
+    let refused = state([.character("v"), .pasted("a\nb")], selecting: token)
+    let (screen, _, lines) = drawn(refused)
+    let text = "a value of several lines comes on standard input: keystow set --replace acme/web/TOKEN"
+    #expect(lines[23] == " " + text && screen.cell(x: 1, y: 23).style.foreground == .red)
+    // It is not in the frame, whose last line is for the problem of the row.
+    #expect(!lines[1...22].joined().contains("several"))
+    let narrow = TerminalSession.Size(columns: 44, lines: 12)
+    let cut = drawn(state([.character("v"), .pasted("a\nb")], selecting: token, size: narrow), size: narrow).lines
+    #expect(cut[11] == " " + String(text.prefix(42)) + "…")
+    // The keys come back with the next key.
+    var next = refused
+    _ = next.handle(.character("a"), layout: InterfaceLayout(size: size))
+    #expect(drawn(next).lines[23] == keysText)
   }
 
   @Test func cutsTheKeysOfTheBottomLineToTheWidth() {

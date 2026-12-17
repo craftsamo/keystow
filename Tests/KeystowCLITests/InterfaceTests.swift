@@ -41,17 +41,18 @@ extension SignalSuites {
 
       /// What the terminal shows until `marker` is in it, and as much more as follows at once. A wait inside another
       /// ends by that one's `deadline`.
-      func shown(until marker: String) -> String {
-        shownText(primary, until: marker, recording: transcript)
-          + shownText(primary, until: nil, recording: transcript)
+      func shown(until marker: String, by deadline: ContinuousClock.Instant? = nil) -> String {
+        shownText(primary, until: marker, recording: transcript, by: deadline)
+          + shownText(primary, until: nil, recording: transcript, by: deadline)
       }
 
       /// What the terminal shows of a full redraw that holds `marker`, asked for again until one does: the text that a
       /// frame writes in place of another is not whole, and a signal comes before a key that waits.
-      func redrawn(until marker: String) -> String {
+      func redrawn(until marker: String, by deadline: ContinuousClock.Instant? = nil) -> String {
         for _ in 0..<50 {
+          if let deadline, ContinuousClock.now >= deadline { break }
           TerminalEvents.deliver(SIGWINCH)
-          let text = shownText(primary, until: nil, recording: transcript)
+          let text = shownText(primary, until: nil, recording: transcript, by: deadline)
           if text.contains(marker) { return text }
         }
         return ""
@@ -330,12 +331,18 @@ extension SignalSuites {
   }
 }
 
-/// Tells whether `condition` holds within five seconds.
-func eventually(_ condition: () -> Bool) -> Bool {
+/// Tells whether `condition` holds within five seconds. It is given the deadline, which a wait inside it passes on so
+/// that it ends with this one.
+func eventuallyBy(_ condition: (ContinuousClock.Instant) -> Bool) -> Bool {
   let deadline = ContinuousClock.now + .seconds(5)
-  while !condition() {
+  while !condition(deadline) {
     guard ContinuousClock.now < deadline else { return false }
     usleep(10_000)
   }
   return true
+}
+
+/// Tells whether `condition` holds within five seconds.
+func eventually(_ condition: () -> Bool) -> Bool {
+  eventuallyBy { _ in condition() }
 }
