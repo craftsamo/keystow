@@ -77,6 +77,25 @@ extension SignalSuites {
       }
     }
 
+    @Test func takesAgainWhatIsTakenAlready() throws {
+      try withPseudoTerminal { primary, secondary in
+        let before = settings(secondary)
+        let session = try TerminalSession(input: secondary, output: secondary)
+        try session.take()
+        #expect(shownText(primary, until: nil) == TerminalSession.takeSequence)
+        // What a shell may do to a process that it stopped.
+        var cooked = before
+        cooked.c_lflag |= tcflag_t(ECHO | ICANON)
+        #expect(tcsetattr(secondary, TCSANOW, &cooked) == 0)
+        try session.takeAgain()
+        #expect(settings(secondary).c_lflag & tcflag_t(ECHO | ICANON) == 0)
+        #expect(shownText(primary, until: nil) == TerminalSession.takeSequence)
+        session.putBack()
+        #expect(settings(secondary).c_lflag == before.c_lflag)
+        #expect(shownText(primary, until: nil) == TerminalSession.putBackSequence)
+      }
+    }
+
     @Test func readsTheSizeOfTheWindow() throws {
       try withPseudoTerminal { primary, secondary in
         var window = winsize(ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0)

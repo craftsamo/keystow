@@ -1,4 +1,6 @@
 import Darwin
+import Foundation
+import Synchronization
 
 @testable import KeystowCLI
 
@@ -17,6 +19,31 @@ func withPseudoTerminal(_ body: (_ primary: Int32, _ secondary: Int32) throws ->
     close(secondary)
   }
   try body(primary, secondary)
+}
+
+/// Runs `body` on a thread of its own, so that a test can type to what it runs and still give up on it: every wait for it
+/// is bounded.
+final class BackgroundRun<Value: Sendable>: Sendable {
+  private let done = DispatchSemaphore(value: 0)
+  private let outcome = Mutex<Result<Value, any Error>?>(nil)
+
+  init(_ body: @escaping @Sendable () throws -> Value) {
+    Thread.detachNewThread { [self] in
+      let result = Result { try body() }
+      outcome.withLock { $0 = result }
+      done.signal()
+    }
+  }
+
+  /// Tells whether `body` returned or threw within `seconds`; it may be asked again.
+  func finished(within seconds: Double = 5) -> Bool {
+    guard done.wait(timeout: .now() + seconds) == .success else { return false }
+    done.signal()
+    return true
+  }
+
+  /// What `body` returned or threw, or `nil` while it runs.
+  var result: Result<Value, any Error>? { outcome.withLock { $0 } }
 }
 
 /// Types `text`'s first `count` bytes on the primary side, and returns what was written.

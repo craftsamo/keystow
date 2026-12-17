@@ -55,6 +55,15 @@ final class TerminalSession {
   /// the terminal is then put back as `init` read it, as far as it can be.
   func take() throws {
     guard !taken else { return }
+    try takeAgain()
+  }
+
+  /// Takes the terminal as `take()` does, even when it is taken already. A process that was stopped by SIGSTOP, which
+  /// nothing can catch, comes back to a terminal that the shell may have changed meanwhile, in its settings and in
+  /// the screen it shows, so the loop applies the raw mode and the take sequence again after a continue. Throws as
+  /// `take()` does; a terminal whose settings cannot be changed keeps what it was, and one that cannot be written to
+  /// is left, and is no longer taken.
+  func takeAgain() throws {
     var raw = saved
     raw.c_lflag &= ~tcflag_t(ECHO | ECHONL | ICANON | ISIG | IEXTEN)
     raw.c_iflag &= ~tcflag_t(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | INPCK | IXON | IXOFF)
@@ -73,6 +82,7 @@ final class TerminalSession {
     }
     tcflush(input, TCIFLUSH)
     guard write(Self.takeSequence) else {
+      taken = false
       leave()
       throw KeystowError.terminalNeeded(reason: "the terminal cannot be written to")
     }
