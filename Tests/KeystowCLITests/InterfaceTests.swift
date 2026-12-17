@@ -50,15 +50,25 @@ extension SignalSuites {
       }
 
       /// What the terminal shows of a full redraw that holds `marker`, asked for again until one does: the text that a
-      /// frame writes in place of another is not whole, and a signal comes before a key that waits.
+      /// frame writes in place of another is not whole, and a signal comes before a key that waits, so the redraw that
+      /// a signal asks for can be followed by a frame for the key.
       func redrawn(until marker: String, by deadline: ContinuousClock.Instant? = nil) -> String {
         for _ in 0..<50 {
           if let deadline, ContinuousClock.now >= deadline { break }
           TerminalEvents.deliver(SIGWINCH)
           let text = shownText(primary, until: nil, recording: transcript, by: deadline)
-          if text.contains(marker) { return text }
+          if let redraw = Self.lastRedraw(in: text), redraw.contains(marker) { return redraw }
         }
         return ""
+      }
+
+      /// The full redraw that `text` ends with, from its last clear of the screen, or nil when `text` has none or another
+      /// frame follows it: every frame ends where it shows or hides the cursor.
+      static func lastRedraw(in text: String) -> String? {
+        guard let clear = text.range(of: "\u{1B}[2J", options: .backwards) else { return nil }
+        let redraw = text[clear.lowerBound...]
+        let ends = ["\u{1B}[?25h", "\u{1B}[?25l"].compactMap { redraw.range(of: $0)?.upperBound }
+        return ends.min() == redraw.endIndex ? String(redraw) : nil
       }
 
       /// Checks that the interface returned, ended by `signals`, with the terminal given back.
