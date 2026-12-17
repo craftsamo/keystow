@@ -109,9 +109,12 @@ final class CopyPermit: Sendable {
 func copyToClipboard(_ name: ItemName, in context: Context, permit: CopyPermit) throws -> CopyOutcome {
   let value = try copiedValue(of: name, in: context, beforeAsking: permit.check)
   defer { value.wipe() }
+  // The clipboard is found before the permit is asked, so that the worker is at the same place whether or not it was
+  // revoked meanwhile.
+  let clipboard = context.clipboard()
   var writtenAt = ContinuousClock.now
   let changeCount = try permit.write {
-    let count = try context.clipboard().write(value)
+    let count = try clipboard.write(value)
     writtenAt = .now
     return count
   }

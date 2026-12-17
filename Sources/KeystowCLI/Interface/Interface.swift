@@ -73,8 +73,10 @@ enum Interface {
     }
   }
 
-  /// What the loop holds between one event and the next.
-  private struct Loop {
+  /// What the loop holds between one event and the next. It is not private so that a test can make one over a
+  /// pseudo-terminal, post to its mailbox and call `suspend(stop:)`, `applyQueuedResults()` and `keepTimeOfHeldCopy()`
+  /// at the moment that it names, which no keys typed to the running interface can fix.
+  struct Loop {
     let context: Context
     let session: TerminalSession
     let events: TerminalEvents
@@ -157,7 +159,7 @@ enum Interface {
           end(signal)
           return
         case .wakeUp:
-          for result in mailbox.takeAll() { apply(result) }
+          applyQueuedResults()
         }
         keepTimeOfHeldCopy()
         try draw()
@@ -179,7 +181,7 @@ enum Interface {
 
     /// Clears the clipboard when the time of the held copy is up, and says so, if the clear did clear; and otherwise brings
     /// the seconds that the bottom line counts down up to date.
-    private mutating func keepTimeOfHeldCopy() {
+    mutating func keepTimeOfHeldCopy() {
       guard let held = state.held else { return }
       let now = ContinuousClock.now
       if held.isDue(at: now) { clearHeldCopy(announcing: true) } else { state.tick(at: now) }
@@ -196,6 +198,19 @@ enum Interface {
         if let written = permit.revoke() { _ = context.clipboard().clear(ifChangeCount: written) }
       }
       clearHeldCopy(announcing: false)
+    }
+
+    /// What has to be done before the process stops: the clipboard is cleared, and a result of a copy that was already in
+    /// the mailbox is taken, so that it is cleared by its count if it is the one that the permit just revoked, and no
+    /// "copied" line, for a value that is no longer there, shows when the process continues.
+    mutating func clearBeforeStopping() {
+      clearClipboard()
+      applyQueuedResults()
+    }
+
+    /// Does what each result that the threads left in the mailbox asks, oldest first.
+    mutating func applyQueuedResults() {
+      for result in mailbox.takeAll() { apply(result) }
     }
 
     /// Clears the clipboard if the held copy is still the clipboard's, and forgets it. With `announcing` the bottom line
@@ -292,7 +307,7 @@ enum Interface {
       let (context, mailbox) = (context, mailbox)
       Thread.detachNewThread {
         let outcome = Result { try copyToClipboard(name, in: context, permit: permit) }
-        permit.deliver { mailbox.post(.copied(outcome)) }
+        permit.deliver { mailbox.post(.copied(permit, outcome)) }
       }
     }
 
@@ -323,12 +338,19 @@ enum Interface {
         storing = nil
         state.failChange(error)
         startReadingStore()
-      case .copied(.success(let outcome)):
+      case .copied(let permit, let outcome):
+        guard permit === copying else {
+          // The copy was revoked after it posted this, as the interface was stopped, and may have been replaced by
+          // another since: it is not held, and what it wrote is cleared by its count, which does nothing to what has
+          // been written to the clipboard since.
+          if case .success(let written) = outcome { _ = context.clipboard().clear(ifChangeCount: written.changeCount) }
+          return
+        }
         copying = nil
-        state.finishCopy(outcome, at: .now, lasting: clipboardLifetime)
-      case .copied(.failure(let error)):
-        copying = nil
-        state.failCopy(error)
+        switch outcome {
+        case .success(let written): state.finishCopy(written, at: .now, lasting: clipboardLifetime)
+        case .failure(let error): state.failCopy(error)
+        }
       }
     }
 
@@ -344,10 +366,10 @@ enum Interface {
 
     /// Control-Z, or SIGTSTP from another process: stops the process with the terminal put back, and draws anew after
     /// it continues. The SIGCONT that the stop brings finds the terminal taken already.
-    private mutating func suspend(stop: () -> Void) throws {
+    mutating func suspend(stop: () -> Void) throws {
       decoder.discard()
       // A process that is stopped keeps no time, so the clipboard is cleared before it stops (decision 0008).
-      try session.suspend(beforeStopping: { clearClipboard() }, stop: stop)
+      try session.suspend(beforeStopping: { clearBeforeStopping() }, stop: stop)
       skipsContinue = true
       try redrawEverything()
     }

@@ -9,8 +9,10 @@ enum BackgroundResult: Sendable {
   /// A change of the store, as its command ended: what it came to, or what refused it. A `PartialFailure` is a failure
   /// that changed something before it stopped.
   case changed(Result<ChangeOutcome, any Error>)
-  /// A copy of a value to the clipboard, as the thread that made it ended: where it was written, or what refused it.
-  case copied(Result<CopyOutcome, any Error>)
+  /// A copy of a value to the clipboard, as the thread that made it ended: where it was written, or what refused it. The
+  /// permit is the copy's identity: the loop applies a result only while it is the permit of the copy that it waits for,
+  /// and a result of a copy that was revoked meanwhile, which was posted before it was revoked, is not one.
+  case copied(CopyPermit, Result<CopyOutcome, any Error>)
 }
 
 /// Where threads other than the loop's leave their results. A post wakes the loop, which takes everything that waits

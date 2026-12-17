@@ -1,4 +1,5 @@
 import Darwin
+import Dispatch
 import KeystowCore
 import KeystowTestSupport
 import Testing
@@ -9,6 +10,9 @@ import Testing
 /// made-up values: what is copied, when the clipboard is cleared, and that the value is never drawn. A full redraw has
 /// no blank cells in it, since the blanks are not drawn, so what is looked for in it is one word at a time; the exact
 /// line is the view's tests'.
+///
+/// What no key can fix, such as a result that is in the mailbox at the moment of a stop, is tried on a loop that these
+/// tests make and call themselves, in `InterfaceCopyStopTests.swift`.
 extension SignalSuites.InterfaceTests {
   /// The item that is copied, which is the first in the folder, and a second one after it, whose value is another's.
   private static let copiedName = "acme/COPIED"
@@ -24,7 +28,7 @@ extension SignalSuites.InterfaceTests {
   private func withCopying(
     lifetime: Duration = Interface.clipboardLifetime, environment: [String: String] = [:],
     keys: SoftwareMacKeys = SoftwareMacKeys(), gate: GatedMacKeys? = nil, protectsTheItem: Bool = false,
-    _ body: (Driver, RecordingClipboard) throws -> Void
+    atTheWrite reached: DispatchSemaphore? = nil, _ body: (Driver, RecordingClipboard) throws -> Void
   ) throws {
     try withTestStore { store in
       try setUpTier(of: store, keys: keys)
@@ -34,7 +38,11 @@ extension SignalSuites.InterfaceTests {
       stored(Self.otherName, in: store)
       let clipboard = RecordingClipboard(expecting: Self.madeUpValue)
       var context = testContext(store: store, environment: environment, keys: keys)
-      context.clipboard = { clipboard }
+      // The worker finds the clipboard when it is about to ask its permit to write, whether or not it was revoked.
+      context.clipboard = {
+        reached?.signal()
+        return clipboard
+      }
       if let gate { context.macKeys = { gate } }
       try withInterface(context, clipboardLifetime: lifetime, clipboard: clipboard) { driver, _ in
         try body(driver, clipboard)
@@ -167,7 +175,9 @@ extension SignalSuites.InterfaceTests {
   @Test func aSecondCopyTakesTheFirstOnesPlaceAndOnlyItIsCleared() throws {
     try withCopying { driver, clipboard in
       driver.type(Self.selectCopied + "y")
-      #expect(eventually { clipboard.counts == [1] })
+      // The first copy is held, which its countdown line says, before the second one is asked for.
+      #expect(showsTheHeldCopy(driver))
+      #expect(clipboard.counts == [1])
       driver.type("jy")
       #expect(eventually { clipboard.counts == [1, 2] })
       #expect(showsTheHeldCopy(driver))
@@ -237,15 +247,18 @@ extension SignalSuites.InterfaceTests {
   @Test func writesNothingWhereTheInterfaceIsLeftWhileTheDialogWaits() throws {
     let gate = GatedMacKeys(SoftwareMacKeys())
     defer { gate.release() }
-    try withCopying(gate: gate) { driver, clipboard in
+    let atTheWrite = DispatchSemaphore(value: 0)
+    try withCopying(gate: gate, atTheWrite: atTheWrite) { driver, clipboard in
       driver.type(Self.selectCopied + "y")
       #expect(gate.waitUntilAsked())
       #expect(driver.redrawn(until: "waiting").contains("Touch"))
       driver.type("\u{03}")
       driver.expectLeft()
-      // The approval comes after the interface was left, and the copy that waited for it was revoked.
+      // The approval comes after the interface was left, and the copy that waited for it was revoked. The worker is let go
+      // of, and the wait is for it to reach its write, which is bounded: the instant after it, it is told that it was
+      // revoked, which the test of the worker alone (`InterfaceCopyTests`) joins the thread to see.
       gate.release()
-      usleep(300_000)
+      #expect(atTheWrite.wait(timeout: .now() + 5) == .success, "the worker never reached its write")
       #expect(clipboard.writes.isEmpty && clipboard.clears.isEmpty)
     }
   }

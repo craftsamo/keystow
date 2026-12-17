@@ -76,6 +76,29 @@ import Testing
     }
   }
 
+  @Test func aCopyRevokedWhileItsDialogWaitsWritesNothingWhenTheDialogIsApprovedLater() throws {
+    let gate = GatedMacKeys(SoftwareMacKeys())
+    defer { gate.release() }
+    try withContext { context, clipboard in
+      var context = context
+      context.macKeys = { gate }
+      let permit = CopyPermit()
+      let (name, held) = (name, context)
+      let worker = BackgroundRun { try copyToClipboard(name, in: held, permit: permit) }
+      #expect(gate.waitUntilAsked())
+      #expect(permit.revoke() == nil)
+      gate.release()
+      // The thread of the worker is joined, within a bound: it has ended, and nothing was written.
+      #expect(worker.finished())
+      guard case .failure(let error)? = worker.result else {
+        Issue.record("the worker did not end with a failure")
+        return
+      }
+      #expect(error is CopyPermit.Revoked)
+      #expect(clipboard.writes.isEmpty)
+    }
+  }
+
   @Test func givesTheCountOfAWriteThatCameBeforeTheRevoking() throws {
     try withContext { context, clipboard in
       let permit = CopyPermit()
