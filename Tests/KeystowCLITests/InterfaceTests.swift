@@ -13,18 +13,18 @@ extension SignalSuites {
   /// items, and types on the primary side. A test that fails to end the interface has it ended by a hangup, so that the
   /// next test finds the signals free. No signal is sent to the process: they arrive through `TerminalEvents.deliver`.
   @Suite struct InterfaceTests {
-    private static let url = "https://example.com/tokens"
+    static let url = "https://example.com/tokens"
 
     /// The numbers that what a test injects was called with: the signals of `end`, and for `stop` whether the terminal
     /// had echo back at that moment.
-    private final class Calls: Sendable {
+    final class Calls: Sendable {
       private let numbers = Mutex<[Int32]>([])
       var value: [Int32] { numbers.withLock { $0 } }
       func record(_ number: Int32) { numbers.withLock { $0.append(number) } }
     }
 
     /// The interface that runs, and what a test types to it and reads from it.
-    private struct Driver {
+    struct Driver {
       let primary: Int32
       let secondary: Int32
       let running: BackgroundRun<Void>
@@ -32,6 +32,8 @@ extension SignalSuites {
       let stops: Calls
       /// The terminal's settings before the interface took it.
       let before: termios
+      /// Every byte that the interface wrote and the test read, through this driver.
+      let transcript = Transcript()
 
       func type(_ text: String) {
         #expect(write(primary, text, text.utf8.count) == text.utf8.count)
@@ -39,7 +41,7 @@ extension SignalSuites {
 
       /// What the terminal shows until `marker` is in it, and as much more as follows at once.
       func shown(until marker: String) -> String {
-        shownText(primary, until: marker) + shownText(primary, until: nil)
+        shownText(primary, until: marker, recording: transcript) + shownText(primary, until: nil, recording: transcript)
       }
 
       /// What the terminal shows of a full redraw that holds `marker`, asked for again until one does: the text that a
@@ -47,7 +49,7 @@ extension SignalSuites {
       func redrawn(until marker: String) -> String {
         for _ in 0..<50 {
           TerminalEvents.deliver(SIGWINCH)
-          let text = shownText(primary, until: nil)
+          let text = shownText(primary, until: nil, recording: transcript)
           if text.contains(marker) { return text }
         }
         return ""
@@ -58,13 +60,13 @@ extension SignalSuites {
         #expect(running.finished())
         if case .failure(let error)? = running.result { Issue.record(error) }
         #expect(settings(secondary).c_lflag == before.c_lflag)
-        #expect(shownText(primary, until: nil).hasSuffix(TerminalSession.putBackSequence))
+        #expect(shownText(primary, until: nil, recording: transcript).hasSuffix(TerminalSession.putBackSequence))
         #expect(endedBy.value == signals)
       }
     }
 
     /// Stores `name` with the made-up value and `arguments`.
-    private func stored(_ name: String, _ arguments: [String] = [], in store: TestStore) {
+    func stored(_ name: String, _ arguments: [String] = [], in store: TestStore) {
       let input = FakeInput(standardInput: Array("not-a-real-token".utf8))
       #expect(run(["set", name] + arguments, store: store, input: input).code == 0)
     }
@@ -86,7 +88,7 @@ extension SignalSuites {
     /// Runs the interface in `context` on a new pseudo-terminal of `columns` and 20 lines, and calls `body` once the
     /// screen shows `marker`. What stops the process for Control-Z, which a test never does, only records whether the
     /// terminal had echo back.
-    private func withInterface(
+    func withInterface(
       _ context: Context, columns: UInt16 = 240, until marker: String = "unlocked",
       _ body: (Driver, _ firstFrame: String) throws -> Void
     ) throws {
@@ -113,7 +115,7 @@ extension SignalSuites {
     }
 
     /// Two items in the folder `acme/`, the first with a url and the second expired. `adjust` changes the context.
-    private func withSeededInterface(
+    func withSeededInterface(
       opened: OpenedURLs = OpenedURLs(), environment: [String: String] = [:], columns: UInt16 = 240,
       adjusting adjust: (inout Context) -> Void = { _ in },
       _ body: (Driver, TestStore, _ firstFrame: String) throws -> Void
@@ -325,7 +327,7 @@ extension SignalSuites {
 }
 
 /// Tells whether `condition` holds within five seconds.
-private func eventually(_ condition: () -> Bool) -> Bool {
+func eventually(_ condition: () -> Bool) -> Bool {
   let deadline = ContinuousClock.now + .seconds(5)
   while !condition() {
     guard ContinuousClock.now < deadline else { return false }

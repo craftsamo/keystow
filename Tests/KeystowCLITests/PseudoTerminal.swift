@@ -64,9 +64,18 @@ private let shownTextLimit: Duration = .seconds(5)
 /// How long a terminal that shows no marker must stay quiet for `shownText` to be done with it.
 private let quietWait: Int32 = 100
 
+/// Every byte that was read from a terminal's primary side, in order: what a test scans for what must never be written.
+final class Transcript: Sendable {
+  private let bytes = Mutex<[UInt8]>([])
+
+  var value: [UInt8] { bytes.withLock { $0 } }
+
+  func record(_ read: ArraySlice<UInt8>) { bytes.withLock { $0 += read } }
+}
+
 /// What the primary side shows, read until `marker` appears or the terminal stays quiet for a while, and for at most
-/// `shownTextLimit` in all.
-func shownText(_ primary: Int32, until marker: String?) -> String {
+/// `shownTextLimit` in all. What is read is added to `transcript`.
+func shownText(_ primary: Int32, until marker: String?, recording transcript: Transcript? = nil) -> String {
   var shown: [UInt8] = []
   var buffer = [UInt8](repeating: 0, count: 1024)
   var waiting = pollfd(fd: primary, events: Int16(POLLIN), revents: 0)
@@ -77,6 +86,7 @@ func shownText(_ primary: Int32, until marker: String?) -> String {
     let count = read(primary, &buffer, buffer.count)
     guard count > 0 else { break }
     shown += buffer[0..<count]
+    transcript?.record(buffer[0..<count])
     if let marker, String(decoding: shown, as: UTF8.self).contains(marker) { break }
   }
   return String(decoding: shown, as: UTF8.self)
