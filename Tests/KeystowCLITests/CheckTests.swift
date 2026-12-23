@@ -1,6 +1,7 @@
 import Foundation
 import KeystowCore
 import KeystowTestSupport
+import Security
 import Testing
 
 @testable import KeystowCLI
@@ -146,6 +147,46 @@ import Testing
         let parsed = try document(json.output)
         #expect((parsed["store"] as? [String: String])?["state"] == "unavailable")
         #expect(parsed["problems"] as? [[String: String]] == [["kind": "store-unavailable"]])
+      }
+    }
+  }
+
+  @Test func reportsFirstThatAnOpenStoresPasswordIsNoLongerKept() throws {
+    try withTestStore { store throws in
+      stored("a", ["expires=2000-01-01"], in: store)
+      try withThrowawayKeychain { empty throws in
+        let otherKeeper = try SecurityToolPasswordKeeper(keychainPath: empty.path)
+        let check = run(["check"], store: store, keeper: otherKeeper)
+        #expect(check.code == 9)
+        #expect(
+          check.output.split(separator: "\n").map(String.init) == [
+            "store: \(store.path) (unlocked)",
+            "problem: run keystow backup now: the login keychain no longer keeps the store's password, so nothing opens "
+              + "the store once it is locked, as logging out does; then move \(store.path) away and run keystow restore, "
+              + "which makes a new store",
+            "problem: a: expired on 2000-01-01",
+          ])
+        let json = run(["check", "--json"], store: store, keeper: otherKeeper)
+        #expect(json.code == 9)
+        let parsed = try document(json.output)
+        #expect((parsed["store"] as? [String: String])?["state"] == "unlocked")
+        #expect(
+          parsed["problems"] as? [[String: String]] == [
+            ["kind": "password-lost"], ["kind": "expired", "item": "a", "expires": "2000-01-01"],
+          ])
+      }
+    }
+  }
+
+  @Test func takesAKeeperThatCannotBeAskedForNoProofThatThePasswordIsLost() throws {
+    try withTestStore { store throws in
+      stored("a", in: store)
+      try withThrowawayKeychain { locked throws in
+        let otherKeeper = try SecurityToolPasswordKeeper(keychainPath: locked.path)
+        #expect(SecKeychainLock(locked.keychain) == errSecSuccess)
+        let check = run(["check"], store: store, keeper: otherKeeper)
+        #expect(check.code == 0)
+        #expect(check.output == "store: \(store.path) (unlocked)\nno problems found\n")
       }
     }
   }

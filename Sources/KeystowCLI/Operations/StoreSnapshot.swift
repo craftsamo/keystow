@@ -3,6 +3,7 @@ import KeystowCore
 /// What `check` reports: one problem of the store, or of one item in it (decision 0003).
 enum StoreProblem {
   case storeUnavailable(reason: String)
+  case passwordLost(path: String)
   case missingReference(item: ItemName, field: FieldKey, target: ItemName)
   case expired(item: ItemName, expires: String)
   case unreadable(item: ItemName)
@@ -11,6 +12,7 @@ enum StoreProblem {
   var object: [String: Any] {
     switch self {
     case .storeUnavailable: ["kind": "store-unavailable"]
+    case .passwordLost: ["kind": "password-lost"]
     case .missingReference(let item, let field, let target):
       ["kind": "missing-reference", "item": item.rawValue, "field": field.rawValue, "target": target.rawValue]
     case .expired(let item, let expires): ["kind": "expired", "item": item.rawValue, "expires": expires]
@@ -22,6 +24,7 @@ enum StoreProblem {
   var line: String {
     switch self {
     case .storeUnavailable(let reason): "problem: \(reason)"
+    case .passwordLost(let path): "problem: \(KeystowError.passwordLost(path: path).message)"
     case .missingReference(let item, let field, let target):
       "problem: \(item): field \(field) refers to \(target), which does not exist"
     case .expired(let item, let expires): "problem: \(item): expired on \(expires)"
@@ -43,7 +46,7 @@ enum StoreProblem {
 
   /// The problems of `items`, in the order of their names: an item this version cannot read, a reference to a
   /// missing item, an item whose `expires` date is before `today`, and a protected item among `unopenable`, which
-  /// this Mac's keys do not open.
+  /// this Mac's keys do not open. The problems of the store itself are not among them.
   static func found(
     in items: [StoredItem], unopenable: [ItemName: Protection.Unopenable] = [:], today: String
   ) -> [StoreProblem] {
@@ -62,8 +65,8 @@ enum StoreProblem {
   }
 }
 
-/// The store as `check` finds it: its path, whether it opened, every item in it, and every problem. It writes to no
-/// stream and asks for no Touch ID (decision 0003).
+/// The store as `check` finds it: its path, whether it opened, every item in it, and every problem, first that an open
+/// store has lost its password. It writes to no stream and asks for no Touch ID (decision 0003).
 struct StoreSnapshot {
   /// Whether the store is there, and whether it opened.
   enum State: String {
@@ -90,9 +93,10 @@ struct StoreSnapshot {
       }
       let items = try store.items()
       let unopenable = try context.protection(of: store).unopenable(among: items)
+      let lost: [StoreProblem] = try store.hasLostItsPassword() ? [.passwordLost(path: path)] : []
       return StoreSnapshot(
         path: path, state: .unlocked, items: items,
-        problems: StoreProblem.found(in: items, unopenable: unopenable, today: today()))
+        problems: lost + StoreProblem.found(in: items, unopenable: unopenable, today: today()))
     } catch let error as KeystowError {
       // A store that cannot be opened is the problem check reports, not a failure of check.
       guard case .storeUnavailable = error else { throw error }
