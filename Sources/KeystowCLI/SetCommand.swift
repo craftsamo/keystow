@@ -45,6 +45,10 @@ func readValue(for name: ItemName, _ context: Context) throws -> SecretValue {
     case .severalLines:
       throw KeystowError.valueRefused(
         reason: "came as several lines at the prompt; a value with several lines comes on standard input")
+    case .controlCharacter:
+      throw KeystowError.valueRefused(
+        reason: "came with a control character at the prompt, such as an arrow key adds; "
+          + "a value that holds one comes on standard input")
     }
   }
   return try SecretValue(readStandardInput(context))

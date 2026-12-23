@@ -125,6 +125,20 @@ import Testing
     }
   }
 
+  @Test func refusesALineThatHoldsAControlCharacterAtThePrompt() throws {
+    try withTestStore { store in
+      let result = run(["set", "a"], store: store, input: FakeInput(prompts: [.controlCharacter]))
+      #expect(result.code == 6 && result.output.isEmpty)
+      let message: String = """
+        keystow: the value came with a control character at the prompt, such as an arrow key adds; \
+        a value that holds one comes on standard input
+
+        """
+      #expect(result.error == message)
+      #expect(run(["get", "a"], store: store).code == 4)
+    }
+  }
+
   @Test func warnsAboutAReferenceToAMissingItemOnlyWhenItWritesIt() throws {
     try withTestStore { store in
       let set = run(["set", "a", "--ref", "account=me/email"], store: store, input: piped(token))

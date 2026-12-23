@@ -3,10 +3,15 @@ import KeystowCore
 
 /// A prompt on the terminal that does not echo what is typed (decision 0003).
 ///
+/// keystow reads the bytes as they come and edits the line itself, with the keys that the terminal's settings name:
+/// macOS holds at most 1,024 bytes of a line that the terminal edits, and drops the rest, Return included. A line that
+/// holds a control character other than a tab, as an arrow key adds, is refused. Control-Z takes back what was typed
+/// before it, as on a terminal that edits the line.
+///
 /// Echo is off from before the prompt is written until the terminal is put back. Control-C, Control-\, a hangup or a
-/// termination puts the terminal back before ending keystow by the signal, and Control-Z and background reads wait
-/// until the prompt is done, so the terminal is never left without echo. After the line, whatever else arrives, as the
-/// rest of a paste does, is read and discarded with echo still off, so the shell never runs it.
+/// termination puts the terminal back before ending keystow by the signal, and the stop that Control-Z asks for and
+/// background reads wait until the prompt is done, so the terminal is never left without echo. After the line, whatever
+/// else arrives, as the rest of a paste does, is read and discarded with echo still off, so the shell never runs it.
 enum TerminalPrompt {
   /// How long the input must stay quiet after the line, in the tenths of a second that the terminal counts: a paste
   /// arrives in quick chunks.
@@ -14,6 +19,9 @@ enum TerminalPrompt {
 
   /// What takes a terminal to its alternate screen, cleared and with the cursor at its top, as a pager does.
   static let alternateScreen = "\u{1B}[?1049h\u{1B}[2J\u{1B}[H"
+
+  /// Why a prompt cannot be shown on a terminal that does not take the settings that the prompt reads with.
+  private static let settingsNotChanged = "the terminal's settings cannot be changed"
 
   /// Asks on the process's terminal, `/dev/tty`, or on standard input and standard error when it has none. With a
   /// `text`, it shows the text and the prompt on the terminal's alternate screen, and takes that screen away once it
@@ -28,10 +36,12 @@ enum TerminalPrompt {
   }
 
   /// Asks on the terminal `input`, writing the prompt to `output`, and `text` before it on the alternate screen when
-  /// there is one.
-  static func ask(_ message: String, showing text: String? = nil, reading input: Int32, writing output: Int32) throws
-    -> PromptAnswer
-  {
+  /// there is one. `stop` is called for each Control-Z, and sends what the terminal would: SIGTSTP to keystow's
+  /// process group, which is the one in the foreground.
+  static func ask(
+    _ message: String, showing text: String? = nil, reading input: Int32, writing output: Int32,
+    stoppingWith stop: () -> Void = { _ = kill(0, SIGTSTP) }
+  ) throws -> PromptAnswer {
     // A text that is shown once goes to a terminal and nowhere else, and standard error may be a file.
     guard text == nil || isatty(output) == 1 else {
       throw KeystowError.promptUnavailable(
@@ -44,13 +54,26 @@ enum TerminalPrompt {
     let signals = SignalGuard(terminal: input, settings: saved)
     defer { signals.release() }
     var quiet = saved
-    quiet.c_lflag &= ~tcflag_t(ECHO | ECHONL)
+    // Control-C and Control-\ still send their signals, and Return still arrives as a line feed. Without the extended
+    // keys, the terminal does not act on Control-V, Control-O or Control-Y itself.
+    quiet.c_lflag &= ~tcflag_t(ECHO | ECHONL | ICANON | IEXTEN)
+    withUnsafeMutableBytes(of: &quiet.c_cc) { characters in
+      // A read waits for a byte.
+      characters[Int(VMIN)] = 1
+      characters[Int(VTIME)] = 0
+      // Control-Z arrives as a byte, so that keystow knows what was typed before it. A terminal that edits the line
+      // drops that, and a part of a value must not be taken for the whole.
+      characters[Int(VSUSP)] = EditingKeys.turnedOff
+    }
     var applied = termios()
     // The settings change at once rather than after the output drains, which a terminal nobody reads would never do;
     // anything typed before the prompt is discarded.
     guard tcsetattr(input, TCSANOW, &quiet) == 0, tcgetattr(input, &applied) == 0,
       applied.c_lflag & tcflag_t(ECHO) == 0
     else { throw KeystowError.promptUnavailable(reason: "echo cannot be turned off") }
+    guard applied.c_lflag & tcflag_t(ICANON) == 0 else {
+      throw KeystowError.promptUnavailable(reason: settingsNotChanged)
+    }
     tcflush(input, TCIFLUSH)
     if let text {
       // From here until the screen is taken away, a signal that ends keystow takes it away first. What takes it away
@@ -62,43 +85,80 @@ enum TerminalPrompt {
     // The alternate screen goes with whatever ends the prompt: its answer, or an error.
     defer { leaveAlternateScreen() }
     write(output, message)
-    let line = try readLine(input)
+    let keys = EditingKeys(saved)
+    let line = try readLine(input, keys, stoppingWith: stop)
     if text == nil { write(output, "\n") }
     guard let line else { return .cancelled }
-    return try discardsMore(input, quiet) ? .severalLines : .line(line)
+    if try discardsMore(input, quiet, stoppedBy: keys.stop) { return .severalLines }
+    return holdsControlCharacter(line) ? .controlCharacter : .line(line)
   }
 
-  /// One line without its end; `nil` when the input ends before anything is typed.
-  private static func readLine(_ input: Int32) throws -> [UInt8]? {
+  /// One line without its end, edited with `keys`; `nil` when it is closed with nothing in it, or when the terminal is
+  /// gone, so that a line which was cut off is never taken for a whole one. `stop` is called for each Control-Z.
+  private static func readLine(_ input: Int32, _ keys: EditingKeys, stoppingWith stop: () -> Void) throws -> [UInt8]? {
     var line: [UInt8] = []
     var byte: UInt8 = 0
     while true {
       let count = read(input, &byte, 1)
       if count == 1 {
-        if byte == UInt8(ascii: "\n") { return line }
-        line.append(byte)
+        switch byte {
+        case keys.stop:
+          line.removeAll()
+          stop()
+        case UInt8(ascii: "\n"): return line
+        case keys.endOfFile: return line.isEmpty ? nil : line
+        case keys.erase: eraseCharacter(&line)
+        case keys.kill: line.removeAll()
+        case keys.wordErase: eraseWord(&line)
+        default: line.append(byte)
+        }
       } else if count == 0 {
-        return line.isEmpty ? nil : line
+        return nil
       } else if errno != EINTR {
         throw KeystowError.promptUnavailable(reason: "the terminal cannot be read")
       }
     }
   }
 
+  /// Removes the last character whole: its UTF-8 continuation bytes, and the byte that leads them.
+  private static func eraseCharacter(_ line: inout [UInt8]) {
+    while let byte = line.popLast(), byte & 0xC0 == 0x80 {}
+  }
+
+  /// Removes the spaces and tabs at the end, and then everything back to the space or tab before them, as the terminal
+  /// does.
+  private static func eraseWord(_ line: inout [UInt8]) {
+    while let byte = line.last, isBlank(byte) { line.removeLast() }
+    while let byte = line.last, !isBlank(byte) { line.removeLast() }
+  }
+
+  private static func isBlank(_ byte: UInt8) -> Bool {
+    byte == UInt8(ascii: " ") || byte == UInt8(ascii: "\t")
+  }
+
+  /// Whether `line` holds a control character other than a tab.
+  private static func holdsControlCharacter(_ line: [UInt8]) -> Bool {
+    let firstPrintable = UInt8(ascii: " ")
+    let tab = UInt8(ascii: "\t")
+    let delete: UInt8 = 0x7F
+    return line.contains { (byte: UInt8) -> Bool in (byte < firstPrintable && byte != tab) || byte == delete }
+  }
+
   /// Reads and discards whatever arrives until the input stays quiet, with echo still off, and tells whether anything
-  /// did. Leaving canonical mode makes a partial line readable too.
-  private static func discardsMore(_ input: Int32, _ quiet: termios) throws -> Bool {
+  /// did. `stop` is the key for Control-Z, which the terminal takes itself again, so that one right after Return is no
+  /// further input.
+  private static func discardsMore(_ input: Int32, _ quiet: termios, stoppedBy stop: cc_t?) throws -> Bool {
     var raw = quiet
-    raw.c_lflag &= ~tcflag_t(ICANON)
     // The terminal's own timer waits for the quiet, since poll(2) does not: on macOS it answers at once for
     // `/dev/tty`, with POLLNVAL, so a paste that comes in pieces would go on to the shell.
     withUnsafeMutableBytes(of: &raw.c_cc) { characters in
       // A read gives what has come, and nothing once the input stayed quiet.
       characters[Int(VMIN)] = 0
       characters[Int(VTIME)] = quietTenths
+      if let stop { characters[Int(VSUSP)] = stop }
     }
     guard tcsetattr(input, TCSANOW, &raw) == 0 else {
-      throw KeystowError.promptUnavailable(reason: "the terminal's settings cannot be changed")
+      throw KeystowError.promptUnavailable(reason: settingsNotChanged)
     }
     var discarded = false
     var buffer = [UInt8](repeating: 0, count: 4096)
@@ -117,6 +177,32 @@ enum TerminalPrompt {
   private static func write(_ output: Int32, _ text: String) {
     let bytes = Array(text.utf8)
     _ = bytes.withUnsafeBytes { Darwin.write(output, $0.baseAddress, $0.count) }
+  }
+}
+
+/// The keys that edit a line, as the terminal's settings name them; `nil` for one that is turned off.
+private struct EditingKeys {
+  /// What the settings hold for a key that is turned off: `_POSIX_VDISABLE`, which Swift does not import.
+  static let turnedOff: cc_t = 0xFF
+
+  let erase: UInt8?
+  let kill: UInt8?
+  let wordErase: UInt8?
+  let endOfFile: UInt8?
+  let stop: UInt8?
+
+  init(_ settings: termios) {
+    let key = { (index: Int32) -> UInt8? in
+      let character: cc_t = withUnsafeBytes(of: settings.c_cc) { $0[Int(index)] }
+      return character == Self.turnedOff ? nil : character
+    }
+    erase = key(VERASE)
+    kill = key(VKILL)
+    // As in the terminal, a word is erased only where the extended keys are on.
+    wordErase = settings.c_lflag & tcflag_t(IEXTEN) != 0 ? key(VWERASE) : nil
+    endOfFile = key(VEOF)
+    // Control-Z stops only where the terminal's keys send signals.
+    stop = settings.c_lflag & tcflag_t(ISIG) != 0 ? key(VSUSP) : nil
   }
 }
 

@@ -5,6 +5,9 @@ private enum PassphraseText {
   static let prompt = "Passphrase for the backup: "
   static let repeatPrompt = "The same passphrase again: "
   static let severalLines = "came as several lines at the prompt"
+  static let controlCharacter =
+    "came with a control character at the prompt, such as an arrow key adds; "
+    + "a passphrase that holds one comes on standard input"
   static let notRepeated = "was not repeated the same"
 }
 
@@ -19,13 +22,14 @@ func readPassphrase(confirming: Bool, _ context: Context) throws -> [UInt8] {
   case .line(let line): passphrase = try checked(line)
   case .cancelled: throw KeystowError.cancelled
   case .severalLines: throw KeystowError.passphraseRefused(reason: PassphraseText.severalLines)
+  case .controlCharacter: throw KeystowError.passphraseRefused(reason: PassphraseText.controlCharacter)
   }
   guard confirming else { return passphrase }
 
   switch try context.input.prompt(PassphraseText.repeatPrompt) {
   case .line(let again) where again == passphrase: return passphrase
   case .cancelled: throw KeystowError.cancelled
-  case .line, .severalLines: throw KeystowError.passphraseRefused(reason: PassphraseText.notRepeated)
+  case .line, .severalLines, .controlCharacter: throw KeystowError.passphraseRefused(reason: PassphraseText.notRepeated)
   }
 }
 

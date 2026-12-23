@@ -248,6 +248,8 @@ public enum PromptAnswer: Sendable, Equatable {
   /// More than one line arrived at once, as when a value with several lines is pasted. The rest was discarded, so
   /// the shell never runs it.
   case severalLines
+  /// One line that holds a control character other than a tab, as an arrow key adds. It was discarded.
+  case controlCharacter
 }
 
 /// The process's standard input and its terminal.
