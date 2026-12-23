@@ -8,8 +8,9 @@ import KeystowCore
 /// until the prompt is done, so the terminal is never left without echo. After the line, whatever else arrives, as the
 /// rest of a paste does, is read and discarded with echo still off, so the shell never runs it.
 enum TerminalPrompt {
-  /// How long the input must stay quiet after the line: a paste arrives in quick chunks.
-  static let quietMilliseconds: Int32 = 200
+  /// How long the input must stay quiet after the line, in the tenths of a second that the terminal counts: a paste
+  /// arrives in quick chunks.
+  static let quietTenths: cc_t = 2
 
   /// What takes a terminal to its alternate screen, cleared and with the cursor at its top, as a pager does.
   static let alternateScreen = "\u{1B}[?1049h\u{1B}[2J\u{1B}[H"
@@ -89,18 +90,25 @@ enum TerminalPrompt {
   private static func discardsMore(_ input: Int32, _ quiet: termios) throws -> Bool {
     var raw = quiet
     raw.c_lflag &= ~tcflag_t(ICANON)
+    // The terminal's own timer waits for the quiet, since poll(2) does not: on macOS it answers at once for
+    // `/dev/tty`, with POLLNVAL, so a paste that comes in pieces would go on to the shell.
     withUnsafeMutableBytes(of: &raw.c_cc) { characters in
+      // A read gives what has come, and nothing once the input stayed quiet.
       characters[Int(VMIN)] = 0
-      characters[Int(VTIME)] = 0
+      characters[Int(VTIME)] = quietTenths
     }
     guard tcsetattr(input, TCSANOW, &raw) == 0 else {
       throw KeystowError.promptUnavailable(reason: "the terminal's settings cannot be changed")
     }
     var discarded = false
     var buffer = [UInt8](repeating: 0, count: 4096)
-    var waiting = pollfd(fd: input, events: Int16(POLLIN), revents: 0)
-    while poll(&waiting, 1, quietMilliseconds) > 0, read(input, &buffer, buffer.count) > 0 {
-      discarded = true
+    while true {
+      let count = read(input, &buffer, buffer.count)
+      if count > 0 {
+        discarded = true
+      } else if count == 0 || errno != EINTR {
+        break
+      }
     }
     buffer.withUnsafeMutableBytes { _ = memset_s($0.baseAddress, $0.count, 0, $0.count) }
     return discarded
