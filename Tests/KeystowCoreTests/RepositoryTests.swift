@@ -43,6 +43,26 @@ import Testing
     }
   }
 
+  @Test(arguments: ["\u{200D}", "\u{301}", "\u{FE0F}"])
+  func aCombiningCharacterAfterASlashHidesNoDirectory(mark: String) throws {
+    try withTemporaryDirectory { directory in
+      try make(directory, ".git")
+      try make(directory, "inner/.git")
+      try make(directory, "inner/\(mark)web/deep")
+      let inner = directory.path + "/inner"
+      #expect(Repository.find(from: inner + "/" + mark + "web") == Repository(root: inner))
+      #expect(Repository.find(from: inner + "/" + mark + "web/deep") == Repository(root: inner))
+    }
+  }
+
+  @Test func aDirectoryWhoseGitCannotBeLookedUpEndsTheSearch() throws {
+    try withTemporaryDirectory { directory in
+      try make(directory, ".git")
+      let tooLong = String(repeating: "a", count: 300)
+      #expect(Repository.find(from: directory.path + "/" + tooLong) == nil)
+    }
+  }
+
   @Test func noneGivesNil() throws {
     try withTemporaryDirectory { directory in
       try make(directory, "a")

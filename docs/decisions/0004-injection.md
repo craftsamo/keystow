@@ -39,7 +39,7 @@ GH_TOKEN = "github/TOKEN"
 
 ### Declarations
 
-A repository's declaration is `keystow.toml` at the root of the repository a launch runs in: the nearest directory, from the working directory up, that holds `.git`, as a directory or, in a linked worktree or a submodule, as a file. The file may be committed, or kept out of the repository's history for one person's use. A command's declaration has the same keys under its entry in the configuration.
+A repository's declaration is `keystow.toml` at the root of the repository a launch runs in: the nearest directory, from the working directory up, that holds `.git`, as a directory or, in a linked worktree or a submodule, as a file. The path is taken apart byte for byte, as the file system reads it, and where a lookup fails in a way that leaves open whether a directory holds `.git`, the launch runs in no repository. The file may be committed, or kept out of the repository's history for one person's use. A command's declaration has the same keys under its entry in the configuration.
 
 ```toml
 folders = ["acme/web/"]

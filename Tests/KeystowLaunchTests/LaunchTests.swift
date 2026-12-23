@@ -96,6 +96,20 @@ import Testing
     }
   }
 
+  @Test(arguments: ["web", "\u{200D}web"])
+  func passesNothingBelowAnInnerRepositoryThatDeclaresNothing(below: String) throws {
+    try launch { sandbox, store in
+      try store.addItem("acme/token")
+      try sandbox.configure("[commands.gh]\n", store: store)
+      try sandbox.declare("[secrets]\nTOKEN = \"acme/token\"\n")
+      let inner = sandbox.repo + "/inner"
+      for path in [inner + "/.git", inner + "/" + below] {
+        try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+      }
+      #expect(decide(sandbox, store, in: inner + "/" + below).additions.isEmpty)
+    }
+  }
+
   @Test func takesNothingFromTheRepositoryWhenTheEntryDoesNotAskForIt() throws {
     try launch { sandbox, store in
       try sandbox.configure("[commands.gh]\nrepository = false\n[commands.gh.settings]\nOWN = \"own\"\n", store: store)
