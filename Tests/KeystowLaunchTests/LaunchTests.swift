@@ -66,6 +66,22 @@ import Testing
     }
   }
 
+  @Test func passesNothingOfAnAllowedDeclarationThatARepositoryOnlyLinksTo() throws {
+    try launch { sandbox, store in
+      try store.addItem("acme/token")
+      try sandbox.configure("[commands.gh]\n", store: store)
+      let target = try sandbox.declare("[secrets]\nTOKEN = \"acme/token\"\n")
+      let linking = sandbox.directory + "/linking"
+      try FileManager.default.createDirectory(atPath: linking + "/.git", withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(atPath: linking + "/keystow.toml", withDestinationPath: target)
+      let file = try #require(Repository.find(from: linking)).declarationFile
+      let decision = decide(sandbox, store, in: linking)
+      #expect(decision.additions.isEmpty)
+      #expect(
+        decision.messages == ["keystow: \(file) is not allowed, so it is left out; run keystow allow to allow it"])
+    }
+  }
+
   @Test func leavesAVariableTheEnvironmentHoldsAloneAndNeverAsksForItsItem() throws {
     try launch { sandbox, store in
       try sandbox.configure(

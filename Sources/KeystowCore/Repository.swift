@@ -41,7 +41,8 @@ public struct Repository: Equatable, Sendable {
 
 /// Where the approvals of a repository's declaration are recorded (decision 0004).
 public struct ApprovalPaths: Equatable, Sendable {
-  /// The declaration's own path with every link resolved.
+  /// The declaration's path under the repository's own path: the root with every link resolved, and the declaration's
+  /// name. The file itself is not resolved.
   public let declaration: String
 
   /// The main worktree of the repository that lists the root as a linked worktree; nil when none does.
@@ -64,11 +65,13 @@ public struct ApprovalPaths: Equatable, Sendable {
 }
 
 extension Repository {
-  /// The paths for this root's declaration; nil when the declaration's path cannot be resolved, as when the file is
-  /// gone.
+  /// The paths for this root's declaration; nil when the root cannot be resolved, as when it is gone. An approval is of
+  /// this repository, so a declaration that is a link is recorded under the repository's own path and not under the file
+  /// it leads to, which may be another repository's.
   public func approvalPaths() -> ApprovalPaths? {
-    guard let declaration = Paths.resolved(declarationFile) else { return nil }
-    return ApprovalPaths(declaration: declaration, repository: LinkedWorktree.find(at: root)?.repository)
+    guard let resolved = Paths.resolved(root) else { return nil }
+    return ApprovalPaths(
+      declaration: Repository(root: resolved).declarationFile, repository: LinkedWorktree.find(at: root)?.repository)
   }
 }
 

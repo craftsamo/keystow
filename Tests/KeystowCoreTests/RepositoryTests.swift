@@ -145,12 +145,41 @@ import Testing
     #expect(paths.taken == ["/keystow.toml", "/wt/keystow.toml"])
   }
 
-  @Test func aDeclarationThatIsGoneHasNoPaths() throws {
+  @Test func aRootWithoutADeclarationHasPathsAndARootThatIsGoneHasNone() throws {
     try withTemporaryDirectory { directory in
       try make(directory, ".git")
-      #expect(Repository(root: directory.path).approvalPaths() == nil)
+      let root = try #require(Paths.resolved(directory.path))
+      #expect(Repository(root: directory.path).approvalPaths()?.declaration == root + "/keystow.toml")
       let worktree = try HandMadeWorktree.make(in: directory.path)
-      #expect(Repository(root: worktree.root).approvalPaths() == nil)
+      #expect(Repository(root: worktree.root).approvalPaths()?.declaration == worktree.root + "/keystow.toml")
+      #expect(Repository(root: directory.path + "/gone").approvalPaths() == nil)
+    }
+  }
+
+  @Test func aDeclarationThatIsALinkRecordsUnderTheRepositorysOwnPath() throws {
+    try withTemporaryDirectory { directory in
+      try make(directory, "repo/.git")
+      try Data("x".utf8).write(to: directory.appendingPathComponent("elsewhere.toml"))
+      let root = try #require(Paths.resolved(directory.path + "/repo"))
+      try FileManager.default.createSymbolicLink(
+        atPath: root + "/keystow.toml", withDestinationPath: directory.path + "/elsewhere.toml")
+      let paths = try #require(Repository(root: root).approvalPaths())
+      #expect(paths.declaration == root + "/keystow.toml")
+      #expect(paths.recorded == root + "/keystow.toml")
+      #expect(paths.taken == [root + "/keystow.toml"])
+    }
+  }
+
+  @Test func aDeclarationThatIsALinkInALinkedWorktreeRecordsUnderTheRepositorysPath() throws {
+    try withTemporaryDirectory { directory in
+      let worktree = try HandMadeWorktree.make(in: directory.path)
+      try Data("x".utf8).write(to: directory.appendingPathComponent("elsewhere.toml"))
+      try FileManager.default.createSymbolicLink(
+        atPath: worktree.root + "/keystow.toml", withDestinationPath: directory.path + "/elsewhere.toml")
+      let paths = try #require(Repository(root: worktree.root).approvalPaths())
+      #expect(paths.declaration == worktree.root + "/keystow.toml")
+      #expect(paths.recorded == worktree.repository + "/keystow.toml")
+      #expect(paths.taken == [worktree.repository + "/keystow.toml", worktree.root + "/keystow.toml"])
     }
   }
 
