@@ -8,6 +8,9 @@ import Testing
 /// through a script of the sandbox that makes the redirections before it, since a process started by
 /// ``LaunchSandbox`` is given all three streams. Every store and every sandbox here is a throwaway one.
 @Suite struct ClosedStreamsTests {
+  /// What a command says when its result cannot be written.
+  private static let unwritable = "keystow: the result cannot be written to standard output\n"
+
   /// A command that says how far it gets once it has sent itself SIGPIPE.
   private static let signalsItself = "printf started; kill -PIPE $$; printf survived"
 
@@ -143,6 +146,36 @@ import Testing
       try sandbox.writeExecutable(script, to: sandbox.bin + "/lists")
       let outcome = try sandbox.start(sandbox.bin + "/lists")
       #expect(outcome.output.hasSuffix("f1\nn/dev/null\nf2\nn/dev/null"))
+    }
+  }
+
+  @Test(arguments: ["--version", "--help"])
+  func aResultThatCannotBeWrittenExitsWithOne(argument: String) throws {
+    try commandLine { sandbox, _ in
+      let keystow = sandbox.shims + "/keystow"
+      let outcome = try start(sandbox, keystow, [argument], redirecting: ">&-")
+      #expect(outcome.status == 1)
+      #expect(outcome.error == Self.unwritable)
+      let silent = try start(sandbox, keystow, [argument], redirecting: ">&- 2>&-")
+      #expect(silent.status == 1)
+    }
+  }
+
+  @Test func aCommandWhoseReaderHasGoneEndsBySIGPIPEWithNothingSaid() throws {
+    try commandLine { sandbox, _ in
+      let outcome = try start(
+        sandbox, sandbox.shims + "/keystow", ["ls"], redirecting: ">&4 4>&-", after: Self.unreadPipe(in: sandbox))
+      #expect(outcome.status == SIGPIPE)
+      #expect(outcome.error.isEmpty)
+    }
+  }
+
+  @Test func getDoesNotWriteTheValueElsewhereWhenStandardOutputIsClosed() throws {
+    try commandLine { sandbox, _ in
+      let outcome = try start(sandbox, sandbox.shims + "/keystow", ["get", "acme/token"], redirecting: ">&-")
+      #expect(outcome.status == 1)
+      #expect(outcome.error == Self.unwritable)
+      #expect(!outcome.error.contains(fakeValue))
     }
   }
 

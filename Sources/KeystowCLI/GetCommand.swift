@@ -21,7 +21,7 @@ struct GetCommand: ParsableCommand {
     let (document, data) = try store.reveal(name)
     var bytes = try value(of: name, document: document, data: data, in: store, context).data
     if context.outputIsTerminal, bytes.last != UInt8(ascii: "\n") { bytes.append(UInt8(ascii: "\n")) }
-    context.streams.output(String(decoding: bytes, as: UTF8.self))
+    try context.streams.output(String(decoding: bytes, as: UTF8.self))
   }
 
   /// The item's value: its data, or for a protected item what its data opens to, after one dialog.

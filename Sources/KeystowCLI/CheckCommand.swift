@@ -22,7 +22,7 @@ struct CheckCommand: ParsableCommand {
     let state = snapshot.state.rawValue
     let problems = snapshot.problems
     if json {
-      context.streams.output(
+      try context.streams.output(
         JSONOutput.encode([
           "format": JSONOutput.format, "store": ["path": storePath, "state": state],
           "problems": problems.map(\.object),
@@ -30,7 +30,7 @@ struct CheckCommand: ParsableCommand {
     } else {
       var lines = ["store: \(storePath) (\(state))"] + problems.map(\.line)
       if problems.isEmpty { lines.append("no problems found") }
-      context.streams.output(lines.joined(separator: "\n") + "\n")
+      try context.streams.output(lines.joined(separator: "\n") + "\n")
     }
     if !problems.isEmpty { throw ExitCode(Self.problemsExitCode) }
   }

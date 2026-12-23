@@ -1,8 +1,26 @@
 import Darwin
 import KeystowCore
+import KeystowTestSupport
+import Synchronization
 import Testing
 
 @testable import KeystowCLI
+
+/// Streams whose standard output cannot be written to, which keep what is said on standard error.
+private final class UnwritableOutput: Streams {
+  private let said = Mutex("")
+
+  /// Everything written to standard error.
+  var error: String { said.withLock { $0 } }
+
+  func output(_ text: String) throws {
+    throw KeystowError.outputUnwritable
+  }
+
+  func error(_ text: String) {
+    said.withLock { $0 += text }
+  }
+}
 
 @Suite struct EntryTests {
   @Test(arguments: [["--help"], ["-h"], []])
@@ -36,6 +54,20 @@ import Testing
     #expect(CLI.run([], context: context) == 0)
     #expect(streams.output.contains("USAGE: keystow"))
     #expect(streams.error.isEmpty)
+  }
+
+  @Test(arguments: [["ls"], ["check"], ["--version"], ["--help"]])
+  func aResultThatCannotBeWrittenExitsWithOneAndSaysSo(_ arguments: [String]) throws {
+    try withTestStore { store throws in
+      try store.open().add(
+        ItemName("acme/token"), value: SecretValue(Array("not-a-real-value-1".utf8)),
+        document: ItemDocument(exposure: .inject))
+      let streams = UnwritableOutput()
+      var context = testContext(store: store)
+      context.streams = streams
+      #expect(CLI.run(arguments, context: context) == 1)
+      #expect(streams.error == "keystow: the result cannot be written to standard output\n")
+    }
   }
 
   @Test(arguments: [["--bogus"], ["bogus"], ["--verbose", "ls"], ["--json"]])

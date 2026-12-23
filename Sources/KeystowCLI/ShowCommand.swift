@@ -21,9 +21,9 @@ struct ShowCommand: ParsableCommand {
     if json {
       var object = JSONOutput.item(details.item)
       object["referred_by"] = details.referredBy.map(\.rawValue)
-      context.streams.output(JSONOutput.encode(["format": JSONOutput.format, "item": object]))
+      try context.streams.output(JSONOutput.encode(["format": JSONOutput.format, "item": object]))
     } else {
-      context.streams.output(
+      try context.streams.output(
         Self.describe(details.item, referredBy: details.referredBy, existing: details.existing))
     }
   }
