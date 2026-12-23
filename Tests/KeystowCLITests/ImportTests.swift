@@ -245,6 +245,27 @@ import Testing
     }
   }
 
+  @Test func neitherRepeatsNorStoresAnyPartOfAValueOfSeveralLines() throws {
+    let block: [String] = [
+      "-----BEGIN NOT A REAL KEY-----", "notARealKeyLineOne", "FAKEnotArealTail0123456789abcdefQ=",
+      "-----END NOT A REAL KEY-----",
+    ]
+    let padded: [String] = [
+      "-----BEGIN NOT A REAL CERTIFICATE-----", "notARealCertificateLine", "FAKEnotArealEnd0123456789abcdefQ==",
+      "-----END NOT A REAL CERTIFICATE-----",
+    ]
+    let text = "TICKS=`\(block.joined(separator: "\n"))`\nBARE=\(padded.joined(separator: "\n"))\nGOOD=abc123\n"
+    try sandbox { store, directory in
+      let result = run(["import", try dotenv(text, in: directory), "f"], store: store)
+      let listed = run(["ls"], store: store)
+      #expect(result.code == 6 && listed.code == 0)
+      #expect(try store.open().items().map(\.name.rawValue) == ["f/GOOD"])
+      for part in ["notAReal", "FAKEnot", "NOT A REAL"] {
+        #expect(!result.error.contains(part) && !listed.output.contains(part))
+      }
+    }
+  }
+
   @Test func isNotRefusedUnderNoReveal() throws {
     try sandbox { store, directory in
       let path = try dotenv("A=abc123\n", in: directory)
