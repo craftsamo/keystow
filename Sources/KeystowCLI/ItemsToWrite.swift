@@ -22,13 +22,15 @@ struct ItemsToWrite {
   /// What the partial failure says of a record that was written before it.
   private static let recordStored = "the record of the store's keys was stored"
 
-  /// Checks every name and writes the items to `store`, in order. Returns the names that the store held before.
+  /// Checks every name and writes the items to `store`, in order. Returns the names that the store held before. A
+  /// store that has lost its password takes none, and stops the command with 7.
   ///
   /// Without `replacing`, every name that is taken is named on standard error and the command exits with the code of
   /// that error, 5. With it, an item this version cannot read stops it with 7, and so does a protected item whose
   /// new value the store cannot seal. Nothing is written then.
   @discardableResult
   func write(to store: Store, replacing: Bool, _ context: Context) throws -> Set<ItemName> {
+    try store.checkItsPasswordIsNotLost()
     let existing = Dictionary(uniqueKeysWithValues: try store.items().map { ($0.name, $0) })
     try checkTakenNames(existing: existing, replacing: replacing, context)
     let entries = try sealingForProtectedItems(existing: existing, in: store, context)

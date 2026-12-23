@@ -20,9 +20,10 @@ struct RecoverCommand: ParsableCommand {
     let store = try context.makeStore()
     let protection = context.protection(of: store)
     // What would stop the command whatever key is typed comes first, so that nobody types one to no end: a store
-    // that lost its file, an item that cannot be read as protected or not, and a Mac on which Touch ID cannot be
-    // asked for, which makes no keys.
+    // that lost its file or its password, an item that cannot be read as protected or not, and a Mac on which Touch ID
+    // cannot be asked for, which makes no keys.
     try store.checkItsFileIsNotLost()
+    try store.checkItsPasswordIsNotLost()
     _ = try protection.protectedItems()
     let keys = try protection.makeKeys()
     let recovery = try RecoveryKeyEntry.typedIn(context)
