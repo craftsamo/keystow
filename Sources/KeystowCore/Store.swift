@@ -164,13 +164,28 @@ public final class Store {
 
   /// Changes an item's value, its document or both, and reads it back. What is not given stays as it is. An item
   /// whose document this version cannot read is refused.
-  public func update(_ name: ItemName, value: SecretValue? = nil, document: ItemDocument? = nil) throws {
-    guard let keychain = try keychain() else { throw KeystowError.notFound(name) }
-    try requireReadable(name, in: keychain)
+  ///
+  /// `expected` is for a caller that writes what it settled by an earlier read: the item is read again right before it
+  /// is changed, and `KeystowError.itemChanged` is thrown, with nothing changed, when it is gone, when this version
+  /// cannot read its document any more, when its document is another than `expected`, or, with `data`, when it holds
+  /// another value than `data`. That read and the write are two calls of the Keychain with nothing between them, and
+  /// no lock is taken. When neither a value nor a document is given, nothing is compared.
+  public func update(
+    _ name: ItemName, value: SecretValue? = nil, document: ItemDocument? = nil,
+    expecting expected: ItemDocument? = nil, holding data: SecretValue? = nil
+  ) throws {
     let encoded = document?.encoded()
     var changes: [String: Any] = [:]
     if let value { changes[kSecValueData as String] = Data(value.data) }
     if let encoded { changes[kSecAttrGeneric as String] = Data(encoded) }
+    let keychain: SecKeychain
+    if let expected, !changes.isEmpty {
+      keychain = try keychainStillHolding(name, as: expected, data: data)
+    } else {
+      guard let found = try self.keychain() else { throw KeystowError.notFound(name) }
+      try requireReadable(name, in: found)
+      keychain = found
+    }
     guard !changes.isEmpty else { return }
     let status = SecItemUpdate(itemQuery(name, keychain) as CFDictionary, changes as CFDictionary)
     guard status == errSecSuccess else { throw Self.error(status, "changing \(name)", name) }
@@ -208,6 +223,27 @@ public final class Store {
     guard let attributes = try attributes(of: name, in: keychain) else { throw KeystowError.notFound(name) }
     guard Self.storedItem(attributes)?.document != nil else { throw KeystowError.unreadable(name) }
     return attributes
+  }
+
+  /// The keychain, when the item `name` in it has the document `expected` and, with `data`, holds that value, both
+  /// read in one call. Throws `KeystowError.itemChanged` otherwise.
+  private func keychainStillHolding(_ name: ItemName, as expected: ItemDocument, data: SecretValue?) throws
+    -> SecKeychain
+  {
+    // An open keychain stays open once its file is gone, so the file is looked for as well.
+    guard exists, let keychain = try keychain() else { throw KeystowError.itemChanged(name) }
+    do {
+      if let data {
+        let now = try reveal(name)
+        guard now.document == expected, now.value == data else { throw KeystowError.itemChanged(name) }
+      } else {
+        guard try item(name).document == expected else { throw KeystowError.itemChanged(name) }
+      }
+    } catch KeystowError.notFound, KeystowError.unreadable, KeystowError.valueRefused {
+      // What no value can be, which only another program stores, is another value than the one that was read.
+      throw KeystowError.itemChanged(name)
+    }
+    return keychain
   }
 
   /// Checks that `name` reads back with `value` and `document`, each when given.
