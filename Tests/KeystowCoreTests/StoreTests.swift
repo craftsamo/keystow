@@ -108,6 +108,83 @@ import Testing
     }
   }
 
+  @Test func hasLostNoPasswordBeforeItIsMade() throws {
+    try withTestStore { testStore in
+      let keeper = CountingKeeper(testStore.keeper)
+      let store = try testStore.open(keeper: keeper)
+      #expect(try !store.hasLostItsPassword())
+      try store.checkItsPasswordIsNotLost()
+      #expect(keeper.timesAsked == 0 && !store.exists)
+    }
+  }
+
+  @Test func asksNothingMoreOfItsKeeperOnceItSawThePasswordItself() throws {
+    try withTestStore { testStore in
+      let making = CountingKeeper(testStore.keeper)
+      let made = try testStore.open(keeper: making)
+      try made.add(name, value: value, document: document)
+      let askedToMakeIt = making.timesAsked
+      #expect(try !made.hasLostItsPassword())
+      #expect(making.timesAsked == askedToMakeIt)
+
+      testStore.lock()
+      let unlocking = CountingKeeper(testStore.keeper)
+      let unlocked = try testStore.open(keeper: unlocking)
+      #expect(try unlocked.value(of: name) == value)
+      #expect(try !unlocked.hasLostItsPassword())
+      #expect(unlocking.timesAsked == 1)
+    }
+  }
+
+  @Test func asksItsKeeperOfAStoreThatItFoundUnlocked() throws {
+    try withTestStore { testStore in
+      try testStore.open().add(name, value: value, document: document)
+      let keeper = CountingKeeper(testStore.keeper)
+      let store = try testStore.open(keeper: keeper)
+      #expect(try !store.hasLostItsPassword())
+      try store.checkItsPasswordIsNotLost()
+      #expect(keeper.timesAsked == 2)
+    }
+  }
+
+  @Test func hasLostItsPasswordWhenItIsOpenAndNoneIsKept() throws {
+    try withTestStore { testStore in
+      try testStore.open().add(name, value: value, document: document)
+      try withThrowawayKeychain { empty in
+        let store = try testStore.open(keeper: try SecurityToolPasswordKeeper(keychainPath: empty.path))
+        #expect(try store.hasLostItsPassword())
+        #expect(throws: KeystowError.passwordLost(path: testStore.path)) { try store.checkItsPasswordIsNotLost() }
+        expectExitCode(7) { try store.checkItsPasswordIsNotLost() }
+        #expect(try store.value(of: name) == value)
+      }
+    }
+  }
+
+  @Test func takesAKeeperThatThrowsForNoProofThatItsPasswordIsLost() throws {
+    try withTestStore { testStore in
+      try testStore.open().add(name, value: value, document: document)
+      let unavailable = KeystowError.storeUnavailable(reason: "no keeper here")
+      let store = try testStore.open(keeper: DeferredPasswordKeeper { throw unavailable })
+      #expect(try !store.hasLostItsPassword())
+      try store.checkItsPasswordIsNotLost()
+    }
+  }
+
+  @Test func isUnavailableRatherThanAskedAboutWhenItIsLockedAndNoPasswordIsKept() throws {
+    try withTestStore { testStore in
+      try testStore.open().add(name, value: value, document: document)
+      testStore.lock()
+      try withThrowawayKeychain { empty in
+        let store = try testStore.open(keeper: try SecurityToolPasswordKeeper(keychainPath: empty.path))
+        #expect(
+          throws: KeystowError.storeUnavailable(reason: "its password is missing from the keychain that keeps it")
+        ) {
+          try store.hasLostItsPassword()
+        }
+      }
+    }
+  }
+
   @Test(arguments: [
     "/Users/someone/Library/Keychains/k.keychain-db", "relative/k.keychain-db", "/tmp/somewhere/login.keychain-db",
   ])
@@ -153,6 +230,29 @@ import Testing
       #expect(try store.item(later).document == nil)
       expectExitCode(7) { try store.value(of: later) }
     }
+  }
+}
+
+/// A keeper that passes every call on to another one, and counts how often it was asked for a password.
+private final class CountingKeeper: StorePasswordKeeper {
+  private let keeper: any StorePasswordKeeper
+  private(set) var timesAsked = 0
+
+  init(_ keeper: any StorePasswordKeeper) {
+    self.keeper = keeper
+  }
+
+  func password(for storePath: String) throws -> String? {
+    timesAsked += 1
+    return try keeper.password(for: storePath)
+  }
+
+  func keep(_ password: String, for storePath: String) throws {
+    try keeper.keep(password, for: storePath)
+  }
+
+  func forget(for storePath: String) throws {
+    try keeper.forget(for: storePath)
   }
 }
 
