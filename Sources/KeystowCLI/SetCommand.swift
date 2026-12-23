@@ -27,7 +27,7 @@ struct SetCommand: ParsableCommand {
     let context = Context.running
     let name = try ItemName(self.name)
     let changes = try FieldChanges(assignments: assignments, references: references, exposure: exposure)
-    let prepared = try PreparedSet.prepare(name, changes: changes, replace: replace, in: context)
+    let prepared = try PreparedSet.prepare(name, changes: changes, for: replace ? .either : .new, in: context)
     let value = try readValue(for: name, context)
     report(try prepared.write(value), to: context.streams)
   }

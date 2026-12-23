@@ -1,6 +1,6 @@
 # The interface at a terminal
 
-Settled on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76). What its building settled, the reads and changes on threads of their own, the value row that waits for the other rows, the scrolling of long lists and reports, and how a copy that a stop or a failure overtakes is cleared, was added on 2026-12-17 in the same issue. That a store that has lost its password opens no form for a value was added on 2026-12-24 in [#89](https://github.com/craftsamo/keystow/issues/89).
+Settled on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76). What its building settled, the reads and changes on threads of their own, the value row that waits for the other rows, the scrolling of long lists and reports, and how a copy that a stop or a failure overtakes is cleared, was added on 2026-12-17 in the same issue. That a store that has lost its password opens no form for a value was added on 2026-12-24 in [#89](https://github.com/craftsamo/keystow/issues/89), and that `v` never makes an item on the same day in [#92](https://github.com/craftsamo/keystow/issues/92).
 
 ## Decision
 
@@ -54,7 +54,7 @@ Settled on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76). 
 | `c`                                         | lists the problems that `check` finds; Enter goes to the item                                    |
 | `o`                                         | opens the item's `url` in the browser, as `open` does                                            |
 | `n`                                         | stores a new item, as `set` does                                                                 |
-| `v`                                         | gives the item a new value, as `set --replace` does with no field                                |
+| `v`                                         | gives the item a new value, as `set --replace` does with no field, and never makes one           |
 | `e`                                         | changes the item's fields, references and exposure, as `edit` does                               |
 | `m`                                         | renames the item, or the folder with every item under it, as `mv` does                           |
 | `d`                                         | removes the item, as `rm` does                                                                   |

@@ -46,6 +46,16 @@ import Testing
     }
   }
 
+  @Test func aStoreEffectThatReplacesMakesNoItemWhereNoneHasTheName() throws {
+    try withTestStore { store in
+      let buffer = SecretBytes(copying: Array(value.utf8))
+      let effect = InterfaceEffect.store(name: name, changes: try changes(), replace: true, value: buffer)
+      let change = try #require(effect.change)
+      #expect(throws: KeystowError.notFound(name)) { try change.work(testContext(store: store)) }
+      #expect(try store.open().items().isEmpty)
+    }
+  }
+
   @Test func anEditEffectChangesTheFieldsAndWarnsOfAReferenceToAMissingItem() throws {
     try withTestStore { store in
       set([], in: store)
