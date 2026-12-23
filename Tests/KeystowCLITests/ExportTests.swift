@@ -99,6 +99,33 @@ import Testing
     }
   }
 
+  /// What `shell` holds in the variable ODD once it evaluated `script`, as `eval "$(keystow export)"` does.
+  private func read(_ script: String, by shell: String) throws -> [UInt8] {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: shell)
+    process.arguments = ["-c", "eval \"$1\"; printf %s \"$ODD\"", "shell", script]
+    process.environment = [:]
+    let output = Pipe()
+    process.standardOutput = output
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    let read = output.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return Array(read)
+  }
+
+  @Test(
+    arguments: [
+      "it's", "'", "''", "'\\''", "\u{301}'", "'\u{301}", "a'\u{200D}b'\u{FE0F}", "'\u{301}; echo more; '\u{301}",
+    ], ["/bin/sh", "/bin/zsh"])
+  func aShellReadsBackEachValueAsItIs(value: String, shell: String) throws {
+    try exporting { setup in
+      try setup.add("acme/odd", value)
+      try setup.declare("[secrets]\nODD = \"acme/odd\"\n")
+      #expect(try read(setup.export().output, by: shell) == Array(value.utf8))
+    }
+  }
+
   @Test func printsAJSONDocument() throws {
     try exporting { setup in
       try setup.add("acme/token", fake)
