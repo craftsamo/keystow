@@ -107,9 +107,10 @@ extension Launch {
     return Paths.resolved(String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self))
   }
 
-  /// Writes `messages` to standard error, each followed by a line feed, in one write.
+  /// Writes `messages` to standard error, each followed by a line feed, in one write. Messages that cannot be written
+  /// are dropped.
   private static func write(_ messages: [String]) {
     guard !messages.isEmpty else { return }
-    FileHandle.standardError.write(Data(messages.map { $0 + "\n" }.joined().utf8))
+    StandardDescriptors.writeMessage(messages.map { $0 + "\n" }.joined())
   }
 }

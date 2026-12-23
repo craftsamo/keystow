@@ -1,4 +1,5 @@
 import Foundation
+import KeystowCore
 
 /// Where a command writes: its result to standard output, and its messages to standard error.
 ///
@@ -7,7 +8,7 @@ public protocol Streams: AnyObject, Sendable {
   /// Writes part of the command's result to standard output.
   func output(_ text: String)
 
-  /// Writes a message, a warning or an error to standard error.
+  /// Writes a message, a warning or an error to standard error. A message that cannot be written is dropped.
   func error(_ text: String)
 }
 
@@ -20,6 +21,6 @@ public final class StandardStreams: Streams {
   }
 
   public func error(_ text: String) {
-    FileHandle.standardError.write(Data(text.utf8))
+    StandardDescriptors.writeMessage(text)
   }
 }
