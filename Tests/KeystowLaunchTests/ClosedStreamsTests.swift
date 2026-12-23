@@ -75,6 +75,31 @@ import Testing
     }
   }
 
+  @Test(arguments: [
+    ("2>&-", "0:open 1:open 2:closed "),
+    ("<&-", "0:closed 1:open 2:open "),
+    (">&-", "0:open 1:closed 2:open "),
+    ("<&- >&- 2>&-", "0:closed 1:closed 2:closed "),
+  ])
+  func theCommandFindsTheStreamsThatWereClosedStillClosed(redirections: String, expected: String) throws {
+    // A duplication of a closed descriptor fails. What the command finds goes to a file, since its standard output
+    // may be closed.
+    let script = """
+      found=
+      for n in 0 1 2; do
+        if (exec 3<&$n); then found="$found$n:open "; else found="$found$n:closed "; fi
+      done
+      printf '%s' "$found" >"$HOME/found"
+      exit 7
+      """
+    try launch(script) { sandbox in
+      let outcome = try start(sandbox, sandbox.shims + "/gh", redirecting: redirections)
+      let found = try String(contentsOfFile: sandbox.home + "/found", encoding: .utf8)
+      #expect(found == expected)
+      #expect(outcome.status == 7)
+    }
+  }
+
   @Test func aLaunchStartsTheCommandWhenNobodyReadsStandardErrorAndLeavesSIGPIPEAsItWas() throws {
     try launch(Self.signalsItself) { sandbox in
       let outcome = try start(
@@ -91,6 +116,43 @@ import Testing
         after: "trap '' PIPE\n" + Self.unreadPipe(in: sandbox))
       #expect(outcome.output == "startedsurvived")
       #expect(outcome.status == 0)
+    }
+  }
+
+  @Test func aFileThatIsOpenedNeverTakesTheNumberOfAClosedStream() throws {
+    try commandLine { sandbox, _ in
+      // `set` waits for its standard input, a FIFO that the script holds open, and `lsof` lists what its descriptors
+      // 1 and 2 are meanwhile.
+      let input = sandbox.directory + "/input"
+      let script = """
+        #!/bin/sh
+        /usr/bin/mkfifo '\(input)'
+        exec 3<>'\(input)'
+        '\(sandbox.shims)/keystow' set acme/new <'\(input)' 3>&- >&- 2>&- &
+        tries=0
+        while [ $tries -lt 100 ]; do
+          held=$(/usr/sbin/lsof -a -p $! -d 1,2 -Fn)
+          case $held in *f1*n/dev/null*f2*n/dev/null*) break ;; esac
+          tries=$((tries + 1))
+          /bin/sleep 0.1
+        done
+        printf '%s' "$held"
+        kill $!
+        wait
+        """
+      try sandbox.writeExecutable(script, to: sandbox.bin + "/lists")
+      let outcome = try sandbox.start(sandbox.bin + "/lists")
+      #expect(outcome.output.hasSuffix("f1\nn/dev/null\nf2\nn/dev/null"))
+    }
+  }
+
+  @Test func setStoresNothingWhenStandardInputIsClosed() throws {
+    try commandLine { sandbox, store in
+      let outcome = try start(sandbox, sandbox.shims + "/keystow", ["set", "acme/new"], redirecting: "<&-")
+      // The status alone could be that of SIGABRT, which is 6 too.
+      #expect(outcome.status == 6)
+      #expect(outcome.error == "keystow: the value cannot be read from standard input\n")
+      #expect(try store.open().items().map(\.name.rawValue) == ["acme/token"])
     }
   }
 }

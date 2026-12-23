@@ -1,7 +1,23 @@
 import Darwin
 
-/// This process's standard output and error, as descriptors: a write to one that fails does not end the process.
+/// This process's standard input, output and error, as descriptors: none of their numbers goes to a file that keystow
+/// opens, and a write to one that fails does not end the process.
 public enum StandardDescriptors {
+  /// Takes the number of each standard stream that the process was started without, so that no file opened later gets
+  /// it and receives what is written to that stream. Each such number holds `/dev/null`, opened the other way round, so
+  /// a read from standard input and a write to standard output or error fail as on a closed descriptor. It is closed on
+  /// `execve`, so the program that the process becomes finds the stream closed. A number that cannot be taken is left
+  /// as it is.
+  public static func reserveClosed() {
+    for number in STDIN_FILENO...STDERR_FILENO {
+      guard fcntl(number, F_GETFD) == -1, errno == EBADF else { continue }
+      let otherWay = number == STDIN_FILENO ? O_WRONLY : O_RDONLY
+      // The lowest free number is this one, since the lower ones are taken by now.
+      let opened = open("/dev/null", otherWay | O_CLOEXEC)
+      if opened >= 0, opened != number { close(opened) }
+    }
+  }
+
   /// Writes all of `bytes` to `descriptor`, waiting while it takes no more, and returns whether everything was written.
   /// It leaves every signal as it is.
   public static func write(_ bytes: [UInt8], to descriptor: Int32) -> Bool {
