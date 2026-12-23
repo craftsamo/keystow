@@ -1,6 +1,6 @@
 # Import and backups
 
-Settled on 2026-12-10 in [#17](https://github.com/craftsamo/keystow/issues/17). What `import --replace` does with a `protected` item, and what a backup holds of such an item and of a store's keys, were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
+Settled on 2026-12-10 in [#17](https://github.com/craftsamo/keystow/issues/17). What `import --replace` does with a `protected` item, and what a backup holds of such an item and of a store's keys, were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18). What a backup is for once a store has lost its password was added on 2026-12-24 in [#89](https://github.com/craftsamo/keystow/issues/89).
 
 ## Decision
 
@@ -61,20 +61,21 @@ Stores every item of a backup with the name, value, fields, references and expos
 
 - They read FILE in full and check every item before they write, then write one item at a time. When a keychain error stops them partway, they exit with 1 and list what they had written, as `mv` and `rm` do. The first write creates the store.
 - With `--replace` they refuse an existing item in a format this version cannot read, with 7, before they change anything. `import` refuses an existing `protected` item only when the store cannot seal its new value, for want of a recovery key or because its keys are another Mac's.
+- They store nothing in a store that has lost its password, and exit with 7 ([decision 0002](0002-keychain-storage.md)). `backup` still writes every item of it. With that store's file moved away, `restore` makes a new store, which has a password of its own.
 - They are not refused under `KEYSTOW_NO_REVEAL`: like `set`, they take values in and print none.
 
 ### Exit codes
 
-| Code | `import`                                   | `backup`                                                           | `restore`                                                                                                                         |
-| ---- | ------------------------------------------ | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | FILE cannot be read or is not UTF-8        | the file cannot be written                                         | FILE cannot be read, is damaged or is not a document of format 1                                                                  |
-| 3    |                                            | the prompt was closed with no input                                | the prompt was closed with no input                                                                                               |
-| 4    | FILE does not exist                        | the store holds no item                                            | FILE does not exist                                                                                                               |
-| 5    | a name it would write is taken             | FILE's name is taken                                               | a name it would write is taken                                                                                                    |
-| 6    | a line was left out                        | the passphrase breaks a value's rules or was not repeated          | the passphrase breaks a value's rules                                                                                             |
-| 7    | `--replace` meets an item it cannot change | an item cannot be read, or a `protected` one could not be restored | `--replace` meets an item it cannot change, or the backup's `protected` items are sealed to another recovery key than the store's |
-| 8    |                                            | `KEYSTOW_NO_REVEAL` is set                                         |                                                                                                                                   |
-| 11   |                                            |                                                                    | the passphrase does not open FILE                                                                                                 |
+| Code | `import`                                                                       | `backup`                                                           | `restore`                                                                                                                                                          |
+| ---- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | FILE cannot be read or is not UTF-8                                            | the file cannot be written                                         | FILE cannot be read, is damaged or is not a document of format 1                                                                                                   |
+| 3    |                                                                                | the prompt was closed with no input                                | the prompt was closed with no input                                                                                                                                |
+| 4    | FILE does not exist                                                            | the store holds no item                                            | FILE does not exist                                                                                                                                                |
+| 5    | a name it would write is taken                                                 | FILE's name is taken                                               | a name it would write is taken                                                                                                                                     |
+| 6    | a line was left out                                                            | the passphrase breaks a value's rules or was not repeated          | the passphrase breaks a value's rules                                                                                                                              |
+| 7    | `--replace` meets an item it cannot change, or the store has lost its password | an item cannot be read, or a `protected` one could not be restored | `--replace` meets an item it cannot change, the backup's `protected` items are sealed to another recovery key than the store's, or the store has lost its password |
+| 8    |                                                                                | `KEYSTOW_NO_REVEAL` is set                                         |                                                                                                                                                                    |
+| 11   |                                                                                |                                                                    | the passphrase does not open FILE                                                                                                                                  |
 
 11 is a new code. The others keep the meaning that decision 0003 gives them, and its table gains these conditions. As for every command, a store that is unavailable exits with 7 and a configuration that cannot be read with 1.
 

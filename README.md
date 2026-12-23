@@ -306,6 +306,7 @@ keystow restore ~/keystow-backup.age
 - **`backup`** writes every item with its value to a new file, encrypted to a passphrase that it asks for. The file is in the age format, so `age` opens it too. `--plaintext` writes the JSON document as it is.
 - **`restore`** stores the items of a backup. A name that is taken stops it before it writes anything, unless `--replace` is given.
 - **A protected item stays sealed** in a backup, whose passphrase opens none. On the Mac that made the backup it reads with a touch again, and on another Mac after `keystow recover`.
+- **Keep a backup, and a copy of it off this Mac.** Only your login keychain keeps the store's password. When your login password was reset and the old one is not known, macOS puts a new login keychain in its place, and after the next logout nothing opens the store. Until then `keystow check` reports it, no new value is stored, and `keystow backup` still writes every item. Move the store's file away after that, and `keystow restore` makes a new store.
 
 [Decision 0005](docs/decisions/0005-import-and-backups.md) has the lines that `import` takes and the document of a backup.
 
