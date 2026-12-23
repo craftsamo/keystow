@@ -533,8 +533,19 @@ struct InterfaceState {
   /// The names of the items that this version cannot read, which a move is refused for before anything else.
   var unreadableNames: Set<ItemName> { Set(snapshot.items.filter { $0.document == nil }.map(\.name)) }
 
-  /// `n`: opens the form of a new item, in the folder of the selected row.
+  /// Whether the last read found that the store has lost its password, which the bottom line then says: a form that
+  /// stores a value is not opened, since what it stores would be refused.
+  private mutating func refusesNewValues() -> Bool {
+    for case .passwordLost(let path) in snapshot.problems {
+      message = InterfaceMessage(text: KeystowError.passwordLost(path: path).message, isError: true)
+      return true
+    }
+    return false
+  }
+
+  /// `n`: opens the form of a new item, in the folder of the selected row, or says why it cannot.
   private mutating func openNewItemForm() {
+    guard !refusesNewValues() else { return }
     let folder =
       switch selected {
       case .folder(let folder)?: folder.path
@@ -546,6 +557,7 @@ struct InterfaceState {
 
   /// `v`: opens the form of a new value for the selected item, or says why it cannot.
   private mutating func openNewValueForm() {
+    guard !refusesNewValues() else { return }
     guard case .item(let name)? = selected else {
       message = InterfaceMessage(text: Self.selectToGiveValue, isError: true)
       return
