@@ -54,7 +54,7 @@ Stores every item of a backup with the name, value, fields, references and expos
 - When a name it would write is taken, `restore` writes nothing, names every such item and exits with 5. With `--replace`, an existing item gets the backup's value, exposure and fields in place of its own, a `protected` one included: nothing is opened. An item that the backup lacks is left alone.
 - **A protected item is stored as the backup holds it**, sealed. A store that has no record of keys takes the backup's first, so on the Mac that made the backup the restored store reads its protected items with Touch ID alone.
 - **A store has one recovery key.** One whose recovery key is another than the backup's refuses a backup that holds a protected item, with 7 and before it writes anything: `keystow rekey --existing` gives the store the backup's key first. A store that has a record of its own keeps it otherwise.
-- **On another Mac** the restored items are sealed to keys that it does not have. `restore` says how many of them this Mac's keys do not open, and names `keystow recover`, which makes keys for this Mac with the recovery key.
+- **On another Mac** the restored items are sealed to keys that it does not have. `restore` says how many of them this Mac's keys do not open, and names `keystow recover`, which makes keys for this Mac with the recovery key, and asks for another where one does not open every item.
 - A reference to an item that is neither in the backup nor in the store is written with a warning, as `set` writes one.
 - It says on standard error how many items it stored, and prints nothing on standard output. For a document with no item it says so and opens no store.
 
@@ -165,7 +165,7 @@ A reader of `ls --json` already reads a backup's items, and format 1 only gains 
 - A passphrase that is lost loses its backup: keystow keeps none.
 - Opening or writing an encrypted backup takes about 0.3 s and 256 MiB of memory for scrypt.
 - A backup restores in the version that wrote it and in later ones. An earlier version refuses a document of a later format, and an exposure it does not know.
-- A backup's passphrase opens no `protected` value. Whoever restores a backup on another Mac needs the recovery key for those, and whoever has lost both the Mac and that key has lost them, backup or not.
+- A backup's passphrase opens no `protected` value. Whoever restores a backup on another Mac needs the recovery key for those, and whoever has lost both the Mac and that key has lost them, backup or not. The key is the one that the store had when the backup was made: `keystow rekey` says to keep the key that it replaces for as long as such a backup.
 - The scrypt and age code are keystow's to keep right: its tests run the test vectors, and a change to it runs the check against `age` again.
 
 ## Measurements

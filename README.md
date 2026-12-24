@@ -292,7 +292,7 @@ The Mac's keys work only with the fingers that were enrolled when they were made
 keystow recover
 ```
 
-It asks for the recovery key, makes keys for this Mac and seals every protected value to them. `keystow rekey` on a store that has a key replaces it, which takes a touch once the store holds protected items. Without keystow, the [`age`](https://age-encryption.org) program opens a sealed value with the recovery key.
+It asks for the recovery key, makes keys for this Mac and seals every protected value to them. Where a key does not open every item it asks for another, and it leaves as it is what no key opens. `keystow rekey` on a store that has a key replaces it, which takes a touch once the store holds protected items. Keep the old key for as long as a backup that was made before, and both keys for as long as `keystow check` reports that the replacement was cut short or that a protected item does not open. Without keystow, the [`age`](https://age-encryption.org) program opens a sealed value with the recovery key.
 
 [Decision 0006](docs/decisions/0006-touch-id-tier.md) has the format, what a touch approves and what was measured.
 
