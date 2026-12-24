@@ -39,6 +39,10 @@ extension TierSuite {
 
 /// What `keystow rekey` does (decision 0006): it sets the tier up, and replaces a recovery key.
 @Suite struct RekeyTests: TierSuite {
+  private let olderBackups =
+    "keystow: the protected items of a backup made before still open with the recovery key that was replaced: "
+    + "keep it for as long as that backup\n"
+
   @Test func setsTheTierUpAndCreatesTheStore() throws {
     try withTestStore { store in
       let keys = SoftwareMacKeys()
@@ -143,7 +147,9 @@ extension TierSuite {
       let second = FakeInput(terminal: [.keyShown])
       let result = rekey(store, keys: keys, second)
       #expect(result.code == 0 && result.output.isEmpty)
-      #expect(result.error == "keystow: replaced the recovery key, and sealed 2 protected items to the new one\n")
+      #expect(
+        result.error
+          == "keystow: replaced the recovery key, and sealed 2 protected items to the new one\n" + olderBackups)
       #expect(keys.reasons == ["seal 2 protected items to a new recovery key"])
       let new = try RecoveryKey(text: try #require(second.keyShown))
       #expect(new.text != old.text)
@@ -170,7 +176,9 @@ extension TierSuite {
       rekey(store, keys: keys)
       protect("keys/PHRASE", in: store, keys: keys)
       let result = rekey(store, keys: keys)
-      #expect(result.error == "keystow: replaced the recovery key, and sealed 1 protected item to the new one\n")
+      #expect(
+        result.error
+          == "keystow: replaced the recovery key, and sealed 1 protected item to the new one\n" + olderBackups)
       #expect(keys.reasons == ["seal the protected item keys/PHRASE to a new recovery key"])
     }
   }
@@ -185,7 +193,7 @@ extension TierSuite {
       keys.unavailable = .notInReach
       let input = FakeInput(terminal: [.keyShown])
       let result = rekey(store, keys: keys, input)
-      #expect(result.code == 0 && result.error == "keystow: replaced the recovery key\n")
+      #expect(result.code == 0 && result.error == "keystow: replaced the recovery key\n" + olderBackups)
       #expect(keys.reasons.isEmpty)
       let after = try #require(try store.open().protectionRecord())
       #expect(after.keys == before.keys && after.recovery != before.recovery)
@@ -215,6 +223,42 @@ extension TierSuite {
       }
       #expect(keys.reasons.count == 2)
       #expect(try store.open().protectionRecord()?.recovery == other.recipient)
+    }
+  }
+
+  @Test func leavesNoNoteOfAReplacementThatIsDone() throws {
+    try withTestStore { store in
+      let keys = SoftwareMacKeys()
+      rekey(store, keys: keys)
+      #expect(try store.open().recoveryReplacement() == nil)
+      // A store with no protected item gets its key in one write.
+      #expect(rekey(store, keys: keys).code == 0)
+      #expect(try store.open().recoveryReplacement() == nil)
+      protect("keys/PHRASE", in: store, keys: keys)
+      #expect(rekey(store, keys: keys).code == 0)
+      #expect(try store.open().recoveryReplacement() == nil)
+      // A note that an earlier replacement left goes with the next one, also where nothing is sealed.
+      #expect(run(["rm", "keys/PHRASE"], store: store, keys: keys).code == 0)
+      try store.open().beginRecoveryReplacement(RecoveryReplacement(recovery: try RecoveryKey().recipient))
+      #expect(rekey(store, keys: keys).code == 0)
+      #expect(try store.open().recoveryReplacement() == nil)
+    }
+  }
+
+  @Test func saysThatOlderBackupsNeedTheReplacedKeyWhenTheKeyIsAnother() throws {
+    try withTestStore { store in
+      let keys = SoftwareMacKeys()
+      let first = rekey(store, keys: keys)
+      #expect(!first.error.contains("backup"))
+      let another = rekey(store, keys: keys)
+      #expect(another.error == "keystow: replaced the recovery key\n" + olderBackups)
+
+      let key = try RecoveryKey()
+      for expected in [olderBackups, ""] {
+        let typed = FakeInput(terminal: [.answer(.line(Array(key.text.utf8)))])
+        let result = run(["rekey", "--existing"], store: store, input: typed, keys: keys)
+        #expect(result.error == "keystow: replaced the recovery key\n" + expected)
+      }
     }
   }
 
