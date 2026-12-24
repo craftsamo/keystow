@@ -124,18 +124,49 @@ public struct Protection {
       : "seal \(names.count) protected items to a new recovery key"
   }
 
+  /// The reason that the dialog shows when `recover` opens the items named `names` with the Mac's keys.
+  public static func reasonToRecover(_ names: [ItemName]) -> String {
+    names.count == 1 ? "recover the protected item \(names[0])" : "recover \(names.count) protected items"
+  }
+
   /// The store's protected items, each with the sealed value that it holds, sorted by name. It asks for nothing.
   /// Throws `KeystowError.unreadable` for an item in a format that this version cannot read, of which it cannot tell
   /// whether it is protected, and `KeystowError.sealedValueUnreadable` for a protected item that holds no sealed
   /// value.
   public func protectedItems() throws -> [(name: ItemName, sealed: SealedValue)] {
-    try store.items().compactMap { item in
+    try heldByProtectedItems().map { item in
+      guard let sealed = item.sealed else { throw KeystowError.sealedValueUnreadable(item.name) }
+      return (item.name, sealed)
+    }
+  }
+
+  /// The store's protected items, sorted by name, each with what it holds: the sealed value, or `nil` for data that is
+  /// none. It asks for nothing. Throws `KeystowError.unreadable` as ``protectedItems()`` does.
+  public func heldByProtectedItems() throws -> [(name: ItemName, sealed: SealedValue?)] {
+    try store.items().compactMap { item -> (name: ItemName, sealed: SealedValue?)? in
       guard let listed = item.document else { throw KeystowError.unreadable(item.name) }
       guard listed.exposure == .protected else { return nil }
-      // The document is read again with the data, in one read, so that it is about that very data.
-      let (document, data) = try store.reveal(item.name)
-      guard document.exposure == .protected else { return nil }
-      return (item.name, try Self.sealedValue(of: item.name, in: data))
+      do {
+        // The document is read again with the data, in one read, so that it is about that very data.
+        let (document, data) = try store.reveal(item.name)
+        guard document.exposure == .protected else { return nil }
+        return (item.name, try? Self.sealedValue(of: item.name, in: data))
+      } catch KeystowError.valueRefused {
+        // What no value can be, which only another program stores, is no sealed value either.
+        return (item.name, nil)
+      }
+    }
+  }
+
+  /// The names of those `items` that are sealed to the store's keys while those are this Mac's own, so that this Mac
+  /// may still open them: whether such keys still work, as after a finger was added, shows only after a touch. A store
+  /// with no record of keys, or with one that this version cannot read, has none. It asks for nothing.
+  public func sealedToThisMacsKeys(among items: [(name: ItemName, sealed: SealedValue)]) throws -> [ItemName] {
+    do {
+      guard case .ready(_, let publicKeys) = try standing() else { return [] }
+      return items.filter { $0.sealed.isSealed(to: publicKeys) }.map(\.name)
+    } catch KeystowError.keysRecordUnreadable {
+      return []
     }
   }
 
@@ -153,17 +184,22 @@ public struct Protection {
     }
     var found: [ItemName: Unopenable] = [:]
     for item in protected {
-      guard let (document, data) = try revealed(item.name), document.exposure == .protected else { continue }
-      guard let sealed = try? Self.sealedValue(of: item.name, in: data) else {
+      do {
+        guard let (document, data) = try revealed(item.name), document.exposure == .protected else { continue }
+        guard let sealed = try? Self.sealedValue(of: item.name, in: data) else {
+          found[item.name] = .notSealed
+          continue
+        }
+        switch standing {
+        case nil: found[item.name] = .recordUnreadable
+        case .noRecord?: found[item.name] = .noRecord
+        case .keysNotThisMacs?: found[item.name] = .keysNotThisMacs
+        case .ready(_, let publicKeys)?:
+          if !sealed.isSealed(to: publicKeys) { found[item.name] = .sealedToOtherKeys }
+        }
+      } catch KeystowError.valueRefused {
+        // What no value can be, which only another program stores, is no sealed value either.
         found[item.name] = .notSealed
-        continue
-      }
-      switch standing {
-      case nil: found[item.name] = .recordUnreadable
-      case .noRecord?: found[item.name] = .noRecord
-      case .keysNotThisMacs?: found[item.name] = .keysNotThisMacs
-      case .ready(_, let publicKeys)?:
-        if !sealed.isSealed(to: publicKeys) { found[item.name] = .sealedToOtherKeys }
       }
     }
     return found

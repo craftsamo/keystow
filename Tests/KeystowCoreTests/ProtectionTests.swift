@@ -1,5 +1,6 @@
 import Foundation
 import KeystowTestSupport
+import Security
 import Testing
 
 @testable import KeystowCore
@@ -196,6 +197,70 @@ import Testing
         try Protection.sealedValue(of: name("acme/KEY"), in: value("not-a-real-key"))
       }
     }
+  }
+
+  @Test func listsAProtectedItemThatHoldsNoSealedValueWithNone() throws {
+    try withTestStore { testStore in
+      let tier = try Tier(testStore)
+      let sealed = try tier.protection.seal(value("not-a-real-key"))
+      let protected = ItemDocument(exposure: .protected)
+      try tier.store.add(name("a"), value: value("not-a-real-key"), document: protected)
+      try tier.store.add(name("b"), value: sealed.itemData, document: protected)
+      try tier.store.add(name("c"), value: value("not-a-real-key"), document: protected)
+      try tier.store.add(name("d"), value: value("not-a-real-key"), document: ItemDocument(exposure: .inject))
+      // Bytes that no value can be, which only another program stores, are no sealed value either.
+      let keychain = try #require(try tier.store.keychain())
+      let written: [String: Any] = [kSecValueData as String: Data([0])]
+      let query = tier.store.itemQuery(name("c"), keychain)
+      #expect(SecItemUpdate(query as CFDictionary, written as CFDictionary) == errSecSuccess)
+
+      let held = try tier.protection.heldByProtectedItems()
+      #expect(held.map(\.name) == [name("a"), name("b"), name("c")])
+      let values: [SealedValue?] = [nil, sealed, nil]
+      #expect(held.map(\.sealed) == values)
+      #expect(throws: KeystowError.sealedValueUnreadable(name("a"))) { try tier.protection.protectedItems() }
+      try tier.store.remove(name("a"))
+      #expect(throws: KeystowError.sealedValueUnreadable(name("c"))) { try tier.protection.protectedItems() }
+      try tier.store.remove(name("c"))
+      #expect(try tier.protection.protectedItems().map(\.sealed) == [sealed])
+      #expect(tier.keys.reasons.isEmpty)
+    }
+  }
+
+  @Test func saysWhichItemsThisMacsKeysMayStillOpenAndAsksForNothing() throws {
+    try withTestStore { testStore in
+      let tier = try Tier(testStore)
+      let earlier = try tier.keys.publicKeys(of: try tier.keys.make())
+      var items = try items(tier)
+      let foreign = try SealedValue.seal(value("not-a-real-key"), to: earlier, recovery: tier.recovery.recipient)
+      items.append((name("acme/RESTORED"), foreign))
+      // Whether the keys work, or can be asked for, is no part of it.
+      tier.keys.refusesAfterApproval = true
+      tier.keys.unavailable = .lockedOut
+      let own = try tier.protection.sealedToThisMacsKeys(among: items)
+      #expect(own == [name("acme/KEY"), name("acme/PHRASE")])
+      #expect(try tier.onAnotherMac().protection.sealedToThisMacsKeys(among: items) == [])
+      try testStore.writeKeysRecord(Array(#"{"v":2}"#.utf8))
+      #expect(try tier.protection.sealedToThisMacsKeys(among: items) == [])
+      try withTestStore { emptyStore in
+        let protection = Protection(store: try emptyStore.open(), keys: tier.keys)
+        #expect(try protection.sealedToThisMacsKeys(among: items) == [])
+      }
+      #expect(tier.keys.reasons.isEmpty)
+    }
+  }
+
+  @Test func givesTheDialogOfARecoveryTheItemOrHowManyThereAre() {
+    #expect(Protection.reasonToRecover([name("acme/KEY")]) == "recover the protected item acme/KEY")
+    let both = [name("acme/KEY"), name("acme/PHRASE")]
+    #expect(Protection.reasonToRecover(both) == "recover 2 protected items")
+  }
+
+  @Test func givesADamagedValueTheExitCodeOfAKeyThatDoesNotOpenIt() {
+    let error = KeystowError.sealedValueDamaged(name("acme/KEY"))
+    #expect(error.exitCode == 11)
+    #expect(
+      error.message == "acme/KEY: what the item holds was changed after it was sealed, and no key opens it")
   }
 
   @Test func givesEachRefusalItsExitCodeAndNamesTheWayOn() {

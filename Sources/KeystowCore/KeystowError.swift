@@ -108,6 +108,8 @@ public enum KeystowError: Error, Equatable, Sendable {
   case notOpenedByRecoveryKey(ItemName)
   /// A backup's protected items are sealed to another recovery key than the store's.
   case otherRecoveryKey
+  /// What a protected item holds was changed after it was sealed, or is no sealed value, as recovery finds it.
+  case sealedValueDamaged(ItemName)
 
   /// The exit code of decision 0003.
   public var exitCode: Int32 {
@@ -123,7 +125,7 @@ public enum KeystowError: Error, Equatable, Sendable {
       7
     case .refused: 8
     case .requiredMissing: 10
-    case .notOpened, .notOpenedByRecoveryKey: 11
+    case .notOpened, .notOpenedByRecoveryKey, .sealedValueDamaged: 11
     case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath,
       .keysRecordNotVerified, .terminalNeeded, .clipboardUnavailable, .tierChanged, .itemChanged, .outputUnwritable:
       1
@@ -239,6 +241,8 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .otherRecoveryKey:
       "the backup holds protected items, and its recovery key is another than the store's: "
         + "keystow rekey --existing gives the store the backup's key first"
+    case .sealedValueDamaged(let name):
+      "\(name): what the item holds was changed after it was sealed, and no key opens it"
     }
   }
 
