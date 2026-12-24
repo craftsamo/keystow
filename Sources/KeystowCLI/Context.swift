@@ -13,7 +13,8 @@ public struct Context: Sendable {
   /// Whether standard output is a terminal.
   public var outputIsTerminal: Bool
 
-  /// The directory the command runs in, as an absolute path. The repository it lies in is found from it.
+  /// The directory the command runs in, as an absolute path, or an empty text when that directory was removed. The
+  /// repository it lies in is found from it.
   public var workingDirectory: String
 
   /// Where keystow finds its configuration and keeps its own data.
@@ -90,9 +91,10 @@ public struct Context: Sendable {
     Protection(store: store, keys: macKeys())
   }
 
-  /// `path` as an absolute path: itself when it begins with `/`, and otherwise the working directory joined to it.
+  /// `path` as an absolute path: itself when it begins with `/`, and otherwise the working directory joined to it. In a
+  /// working directory that was removed, which has no path, it is `path` as it is, and no file is found there.
   func absolutePath(_ path: String) -> String {
-    path.hasPrefix("/") ? path : workingDirectory + "/" + path
+    path.hasPrefix("/") || workingDirectory.isEmpty ? path : workingDirectory + "/" + path
   }
 
   /// Throws the refusal of a reveal command while `KEYSTOW_NO_REVEAL` is set.
