@@ -4,8 +4,9 @@ import Foundation
 /// The records of the declarations that the user has allowed (decision 0004).
 ///
 /// A record is a file named by the SHA-256 of the declaration's path, a NUL byte and its content, so any change to
-/// the file, or a move of the repository, needs another record. The record holds the path, so that the records of
-/// repositories whose directory is gone can be removed.
+/// the file, or a move of the repository, needs another record. The path is the repository's own: its root with every
+/// link resolved, and the declaration's name, whatever the file there links to. The record holds the path, so that the
+/// records of repositories whose directory is gone can be removed.
 public struct AllowedDeclarations: Equatable, Sendable {
   /// The mode of a record.
   private static let recordMode: mode_t = 0o600
@@ -34,9 +35,9 @@ public struct AllowedDeclarations: Equatable, Sendable {
     self.directory = directory
   }
 
-  /// The name of the record for the declaration at `path`, which is its path with every link resolved, or in a linked
-  /// worktree the path it has in the main worktree, where the file need not exist, that holds `content`: the SHA-256
-  /// of the path's UTF-8 bytes, one NUL byte and the content, as 64 lowercase hex digits.
+  /// The name of the record for the declaration at `path`, which is its path under the repository's own path, or in a
+  /// linked worktree the path it has in the main worktree, where the file need not exist, that holds `content`: the
+  /// SHA-256 of the path's UTF-8 bytes, one NUL byte and the content, as 64 lowercase hex digits.
   public static func recordName(path: String, content: [UInt8]) -> String {
     var hash = SHA256()
     hash.update(data: Array(path.utf8))

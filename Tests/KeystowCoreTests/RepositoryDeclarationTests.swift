@@ -182,7 +182,7 @@ import Testing
         atPath: root + "/keystow.toml", withDestinationPath: "config/keystow.toml")
       let allowed = AllowedDeclarations(directory: base + "/allowed")
       let recorded = try #require(Repository(root: root).approvalPaths()).recorded
-      #expect(recorded == root + "/config/keystow.toml")
+      #expect(recorded == root + "/keystow.toml")
       try allowed.allow(path: recorded, content: Array(text.utf8))
       #expect(try isDeclared(Repository(root: root), allowed))
 
@@ -195,6 +195,54 @@ import Testing
       #expect(LinkedWorktree.find(at: worktree) == nil)
       #expect(
         try RepositoryDeclaration.find(in: borrowing, allowed: allowed) == .notAllowed(file: borrowing.declarationFile))
+    }
+  }
+
+  @Test func borrowsNoApprovalOfAnotherRepositoryThroughADeclarationThatIsALinkToItsFile() throws {
+    try withTemporaryDirectory { directory throws in
+      let base = try #require(Paths.resolved(directory.path))
+      let (first, second) = (Repository(root: base + "/first"), Repository(root: base + "/second"))
+      for repository in [first, second] {
+        try FileManager.default.createDirectory(
+          atPath: repository.root + "/.git", withIntermediateDirectories: true)
+      }
+      try write(text, to: first.declarationFile)
+      try FileManager.default.createSymbolicLink(
+        atPath: second.declarationFile, withDestinationPath: first.declarationFile)
+      let allowed = AllowedDeclarations(directory: base + "/allowed")
+      let recorded = try #require(first.approvalPaths()).recorded
+      try allowed.allow(path: recorded, content: Array(text.utf8))
+      #expect(try isDeclared(first, allowed))
+      #expect(
+        try RepositoryDeclaration.find(in: second, allowed: allowed) == .notAllowed(file: second.declarationFile))
+
+      try allowed.allow(path: try #require(second.approvalPaths()).recorded, content: Array(text.utf8))
+      #expect(try isDeclared(second, allowed))
+
+      try write(text + "B = \"b\"\n", to: first.declarationFile)
+      for repository in [first, second] {
+        #expect(
+          try RepositoryDeclaration.find(in: repository, allowed: allowed)
+            == .notAllowed(file: repository.declarationFile))
+      }
+    }
+  }
+
+  @Test func borrowsNoApprovalOfAnotherRepositoryThroughALinkInALinkedWorktree() throws {
+    try withTemporaryDirectory { directory throws in
+      let worktree = try HandMadeWorktree.make(in: directory.path)
+      let base = try #require(Paths.resolved(directory.path))
+      let other = Repository(root: base + "/other")
+      try FileManager.default.createDirectory(atPath: other.root + "/.git", withIntermediateDirectories: true)
+      try write(text, to: other.declarationFile)
+      let linked = Repository(root: worktree.root)
+      try FileManager.default.createSymbolicLink(
+        atPath: linked.declarationFile, withDestinationPath: other.declarationFile)
+      let allowed = AllowedDeclarations(directory: base + "/allowed")
+      try allowed.allow(path: try #require(other.approvalPaths()).recorded, content: Array(text.utf8))
+      #expect(try isDeclared(other, allowed))
+      #expect(
+        try RepositoryDeclaration.find(in: linked, allowed: allowed) == .notAllowed(file: linked.declarationFile))
     }
   }
 

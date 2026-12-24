@@ -20,14 +20,20 @@ public struct Repository: Equatable, Sendable {
   /// The repository that `workingDirectory`, an absolute path, lies in; nil when no directory from it up to `/`
   /// holds `.git`, or when the path is not absolute. Links are not resolved, and the root is returned as written.
   public static func find(from workingDirectory: String) -> Repository? {
-    guard workingDirectory.hasPrefix("/") else { return nil }
-    var components = workingDirectory.split(separator: "/", omittingEmptySubsequences: true)
+    let slash = UInt8(ascii: "/")
+    guard workingDirectory.utf8.first == slash else { return nil }
+    // The path is taken apart by bytes: a `/` and a combining character after it are one Character to Swift's text,
+    // which would hide a directory, and the root in it, from the search.
+    var components = workingDirectory.utf8.split(separator: slash, omittingEmptySubsequences: true)
+      .map { String(decoding: $0, as: UTF8.self) }
     while true {
       let directory = components.isEmpty ? "/" : "/" + components.joined(separator: "/")
       let entry = directory == "/" ? "/\(marker)" : "\(directory)/\(marker)"
       var status = stat()
       if lstat(entry, &status) == 0 { return Repository(root: directory) }
-      guard !components.isEmpty else { return nil }
+      // Any other failure leaves it open whether `.git` is there, so a directory above must not be taken for the root.
+      let failure = errno
+      guard failure == ENOENT || failure == ENOTDIR, !components.isEmpty else { return nil }
       components.removeLast()
     }
   }
@@ -35,7 +41,8 @@ public struct Repository: Equatable, Sendable {
 
 /// Where the approvals of a repository's declaration are recorded (decision 0004).
 public struct ApprovalPaths: Equatable, Sendable {
-  /// The declaration's own path with every link resolved.
+  /// The declaration's path under the repository's own path: the root with every link resolved, and the declaration's
+  /// name. The file itself is not resolved.
   public let declaration: String
 
   /// The main worktree of the repository that lists the root as a linked worktree; nil when none does.
@@ -58,11 +65,13 @@ public struct ApprovalPaths: Equatable, Sendable {
 }
 
 extension Repository {
-  /// The paths for this root's declaration; nil when the declaration's path cannot be resolved, as when the file is
-  /// gone.
+  /// The paths for this root's declaration; nil when the root cannot be resolved, as when it is gone. An approval is of
+  /// this repository, so a declaration that is a link is recorded under the repository's own path and not under the file
+  /// it leads to, which may be another repository's.
   public func approvalPaths() -> ApprovalPaths? {
-    guard let declaration = Paths.resolved(declarationFile) else { return nil }
-    return ApprovalPaths(declaration: declaration, repository: LinkedWorktree.find(at: root)?.repository)
+    guard let resolved = Paths.resolved(root) else { return nil }
+    return ApprovalPaths(
+      declaration: Repository(root: resolved).declarationFile, repository: LinkedWorktree.find(at: root)?.repository)
   }
 }
 
