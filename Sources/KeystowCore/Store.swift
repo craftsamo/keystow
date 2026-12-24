@@ -16,6 +16,9 @@ public final class Store {
   private let keeper: any StorePasswordKeeper
   private var opened: SecKeychain?
 
+  /// Whether this store saw the kept password itself: it unlocked the file with it, or kept it and read it back.
+  private var sawItsPassword = false
+
   /// A store at `path`, an absolute path outside `/Library/Keychains`, whose password `keeper` keeps. Nothing is
   /// opened yet.
   public init(path: String, keeper: any StorePasswordKeeper) throws {
@@ -48,6 +51,25 @@ public final class Store {
         reason: "its file is missing while its password is kept; restore the file, or forget the password to start anew"
       )
     }
+  }
+
+  /// Whether the store is open while its keeper keeps no password for it any more, as after the login keychain was
+  /// replaced: nothing opens such a store once it is locked. It opens the store as a read does. A store that does not
+  /// exist yet has lost none, and a keeper that cannot be asked proves nothing. The keeper is not asked when this store
+  /// saw the password itself.
+  public func hasLostItsPassword() throws -> Bool {
+    guard try keychain() != nil, !sawItsPassword else { return false }
+    do {
+      return try keeper.password(for: path) == nil
+    } catch {
+      return false
+    }
+  }
+
+  /// Throws `KeystowError.passwordLost` when the store has lost its password (``hasLostItsPassword()``), so that nothing
+  /// more is stored where it could not be read again.
+  public func checkItsPasswordIsNotLost() throws {
+    guard try !hasLostItsPassword() else { throw KeystowError.passwordLost(path: path) }
   }
 
   // MARK: Reading
@@ -295,6 +317,7 @@ public final class Store {
       guard SecKeychainUnlock(keychain, UInt32(bytes.count), bytes, true) == errSecSuccess else {
         throw KeystowError.storeUnavailable(reason: "it does not unlock with its password")
       }
+      sawItsPassword = true
     }
     opened = keychain
     return keychain
@@ -341,6 +364,7 @@ public final class Store {
       throw error
     }
     opened = keychain
+    sawItsPassword = true
     return keychain
   }
 }

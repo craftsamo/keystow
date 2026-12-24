@@ -39,6 +39,8 @@ public enum KeystowError: Error, Equatable, Sendable {
   case valueRefused(reason: String)
   /// The store cannot be opened, unlocked or created.
   case storeUnavailable(reason: String)
+  /// The store is open while its keeper keeps no password for it any more.
+  case passwordLost(path: String)
   /// The item's document is in a format this version cannot read.
   case unreadable(ItemName)
   /// A Keychain call failed in a way keystow does not expect.
@@ -110,8 +112,9 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .notFound, .emptyFolder, .noURL, .noDeclaration, .noVariant, .noFile, .nothingToBackUp: 4
     case .alreadyExists, .fileExists: 5
     case .valueRefused, .linesLeftOut, .passphraseRefused, .recoveryKeyRefused: 6
-    case .storeUnavailable, .unreadable, .keysRecordUnreadable, .noRecoveryKey, .noKeysForThisMac, .keysNotThisMacs,
-      .sealedToOtherKeys, .sealedValueUnreadable, .touchIDUnavailable, .keysRefused, .otherRecoveryKey:
+    case .storeUnavailable, .passwordLost, .unreadable, .keysRecordUnreadable, .noRecoveryKey, .noKeysForThisMac,
+      .keysNotThisMacs, .sealedToOtherKeys, .sealedValueUnreadable, .touchIDUnavailable, .keysRefused,
+      .otherRecoveryKey:
       7
     case .refused: 8
     case .requiredMissing: 10
@@ -157,6 +160,10 @@ public enum KeystowError: Error, Equatable, Sendable {
       "the value \(reason)"
     case .storeUnavailable(let reason):
       "the store is unavailable: \(reason)"
+    case .passwordLost(let path):
+      "run keystow backup now: the login keychain no longer keeps the store's password, so nothing opens the store "
+        + "once it is locked, as logging out does; then move \(DisplayText.escaped(path)) away and run keystow restore, "
+        + "which makes a new store"
     case .unreadable(let name):
       "\(name): the item is in a format this version of keystow cannot read"
     case .keychain(let operation, let status):

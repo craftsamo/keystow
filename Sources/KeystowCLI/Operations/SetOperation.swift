@@ -13,12 +13,14 @@ struct PreparedSet {
   private let name: ItemName
   private let references: [(field: FieldKey, target: ItemName)]
 
-  /// Opens the store of `context` and checks `name`: refused when it exists and `replace` is false, or when this
-  /// version cannot read it; and, for a protected item, whether the store can seal. Nothing is written.
+  /// Opens the store of `context`, refused when it has lost its password, and checks `name`: refused when it exists and
+  /// `replace` is false, or when this version cannot read it; and, for a protected item, whether the store can seal.
+  /// Nothing is written.
   static func prepare(_ name: ItemName, changes: FieldChanges, replace: Bool, in context: Context) throws
     -> PreparedSet
   {
     let store = try context.makeStore()
+    try store.checkItsPasswordIsNotLost()
     // The name is checked before the value is asked for, so a refusal never wastes a typed or piped value.
     var existing: ItemDocument?
     do {

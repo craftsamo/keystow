@@ -1,11 +1,12 @@
 # Keychain storage and the item model
 
-Settled on 2026-12-09 in [#10](https://github.com/craftsamo/keystow/issues/10). The default exposure of each type, and the stores keystow refuses to make, were added on 2026-12-09 in [#15](https://github.com/craftsamo/keystow/issues/15). What a `protected` item keeps in place of its value was added on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). Where the store keeps the record of its keys was added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18).
+Settled on 2026-12-09 in [#10](https://github.com/craftsamo/keystow/issues/10). The default exposure of each type, and the stores keystow refuses to make, were added on 2026-12-09 in [#15](https://github.com/craftsamo/keystow/issues/15). What a `protected` item keeps in place of its value was added on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). Where the store keeps the record of its keys was added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18). What a store that has lost its password still does was added on 2026-12-24 in [#89](https://github.com/craftsamo/keystow/issues/89).
 
 ## Decision
 
 - **Where items live.** keystow keeps its items in a keychain file of its own, outside `~/Library/Keychains`; by default `~/Library/Application Support/keystow/keystow.keychain-db`. The path can be set in keystow's configuration, which also says what `~` stands for ([decision 0004](0004-injection.md)), and keystow refuses one that contains `/Library/Keychains`, or that names the file like the login keychain, since Apple adds a new keychain of that name to the user's search list ([StorageManager.cpp](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/OSX/libsecurity_keychain/lib/StorageManager.cpp#L119-L135)).
 - **How the store unlocks.** The file's password is random. It is kept in the login keychain as a generic password with the service `keystow` and the file's path as its account, and keystow writes and reads it through Apple's `security` command. The file has no automatic lock: keystow unlocks it the first time it is needed after login, and it stays unlocked until logout. A store whose file is missing while its password is kept is not made again: the file may come back from a backup, and only the kept password unlocks it, so keystow asks for the file, or for the kept password to be forgotten first.
+- **A store that has lost its password.** Only the login keychain keeps the password, and macOS puts a new login keychain in its place when the login password was reset and the old one is not known ([Keychain Access User Guide](https://support.apple.com/guide/keychain-access/if-you-need-to-update-your-keychain-password-kyca2429/mac)). A store that is open then stays open until logout, and nothing opens it afterwards. Until then everything in it can be read, `keystow check` reports the loss, and no new value is stored in it ([decision 0003](0003-commands.md)). The way back is a backup, restored into a new store with a password of its own ([decision 0005](0005-import-and-backups.md)). A login keychain that is locked, or that cannot be read, is no proof that the password is lost.
 - **Who may read an item.** Every item lets any program decrypt it.
 - **How an item is laid out.** One item is one generic password in keystow's file:
 
@@ -101,6 +102,7 @@ An item created without an access object trusts only the program that created it
 - **The login keychain, with keystow signed with a Developer ID**: a paid Apple Developer account, and signed binaries instead of builds from source.
 - **A keychain file per project**: the unlock and its password once per project, for no protection that one file lacks.
 - **A password the user types to unlock the file**: automations stop until someone types it.
+- **A new password for an open store that has lost its own**: macOS changes a keychain's password only for whoever gives the old one, even while the keychain is open. On macOS 27.2.1 `SecKeychainChangePassword` refused a wrong one, and none at all, with `errSecAuthFailed` (-25293).
 - **An access list that trusts keystow alone**: a rebuilt keystow is refused, as above.
 - **Project, repository and stage layers in the store**: what a launch receives belongs in declarations, where it can be reviewed and limited.
 - **A well-known `passphrase` field**: one relation among many, and references already cover it.
@@ -117,6 +119,7 @@ An item created without an access object trusts only the program that created it
 ## Consequences
 
 - keystow relies on APIs that the SDK has marked deprecated since macOS 10.10 and that still work on macOS 27.2.1. Should keychains outside `~/Library/Keychains` record partitions, keystow moves to reading through `security` or to a Developer ID signature.
+- The store lasts no longer than the login keychain that keeps its password. A login keychain that is lost while the store is locked takes every item along, a `protected` one as well, since its sealed value lies in the same file. Only a backup made before brings them back.
 - Values are read one at a time: one `SecItemCopyMatching` call cannot return the values of several password items ([SecItemCopyMatching](<https://developer.apple.com/documentation/security/secitemcopymatching(_:_:)>)), while the attributes of every item come in one call. The latency budget of decision 0004 counts on it.
 - Tests create throwaway keychains outside `~/Library/Keychains`, which stay out of the search list and leave the user's keychains alone.
 - Listings, filters and the list of what refers to an item parse every item's JSON document.

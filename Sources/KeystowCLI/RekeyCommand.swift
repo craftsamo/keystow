@@ -25,6 +25,7 @@ struct RekeyCommand: ParsableCommand {
     try context.refuseWhileNotRevealing()
     try RecoveryKeyEntry.requireTerminal(showing: !existing, context)
     let store = try context.makeStore()
+    try store.checkItsPasswordIsNotLost()
     let protection = context.protection(of: store)
     // What needs neither a touch nor a key is found first, so that nobody is asked for either to no end.
     let items = try protection.protectedItems()

@@ -67,6 +67,20 @@ extension InterfaceStateTests {
     #expect(state.form?.kind == .newValue(token) && state.form?.focus == .value)
   }
 
+  @Test(arguments: ["n", "v"] as [Character])
+  func nAndVOpenNoFormInAStoreThatLostItsPasswordAndSayWhy(_ key: Character) {
+    let path = "/tmp/keystow.keychain-db"
+    var state = InterfaceState(snapshot: Fixtures.snapshot(problems: [.passwordLost(path: path)]))
+    state.select(token)
+    press(&state, [.character(key)])
+    #expect(state.form == nil)
+    #expect(state.message == InterfaceMessage(text: KeystowError.passwordLost(path: path).message, isError: true))
+    // A read that no longer finds the problem lets the form open.
+    state.apply(Fixtures.snapshot())
+    press(&state, [.character(key)])
+    #expect(state.form != nil && state.message == nil)
+  }
+
   @Test func vOnAProtectedItemOpensNoFormWhereTheStoreCannotSealAndSaysWhy() {
     let sealed = StoredItem(
       name: Fixtures.name("acme/SEALED"), document: ItemDocument(exposure: .protected), created: nil, modified: nil)
