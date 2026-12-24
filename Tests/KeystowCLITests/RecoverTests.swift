@@ -1,4 +1,3 @@
-import Foundation
 import KeystowCore
 import KeystowTestSupport
 import Testing
@@ -7,17 +6,7 @@ import Testing
 
 /// `keystow recover` (decision 0006): a Mac whose keys do not open a store's protected values gets keys of its own,
 /// with the recovery key.
-@Suite struct RecoverTests: TierSuite {
-  /// A terminal whose owner types `key`.
-  private func typing(_ key: RecoveryKey) -> FakeInput {
-    FakeInput(terminal: [.answer(.line(Array(key.text.utf8)))])
-  }
-
-  /// Runs `recover` on a Mac whose keys are `keys`, with `key` typed at its terminal.
-  private func recover(_ store: TestStore, keys: SoftwareMacKeys, typing key: RecoveryKey) -> Run {
-    run(["recover"], store: store, input: typing(key), keys: keys)
-  }
-
+@Suite struct RecoverTests: RecoverySuite {
   @Test func makesKeysForThisMacAndSealsEveryProtectedValueToThem() throws {
     try withTestStore { store in
       // A store as another Mac left it: its keys, two protected items and one that is not.
@@ -95,16 +84,11 @@ import Testing
       let sealedBefore = try sealed("keys/SEED", in: store)
 
       let one = recover(store, keys: SoftwareMacKeys(mac: 2), typing: recovery)
-      #expect(one.code == 11 && one.output.isEmpty)
-      #expect(one.error == "keystow: keys/SEED: the recovery key does not open the item\n")
+      #expect(one.code == 3 && one.output.isEmpty)
+      #expect(one.error == closed("keys/SEED") + "keystow: cancelled\n")
       let neither = recover(store, keys: SoftwareMacKeys(mac: 2), typing: try RecoveryKey())
-      #expect(neither.code == 11)
-      #expect(
-        neither.error == """
-          keystow: keys/PHRASE: the recovery key does not open the item
-          keystow: keys/SEED: the recovery key does not open the item
-
-          """)
+      #expect(neither.code == 3)
+      #expect(neither.error == closed("keys/PHRASE") + closed("keys/SEED") + "keystow: cancelled\n")
       #expect(try store.open().protectionRecord() == before)
       #expect(try sealed("keys/SEED", in: store) == sealedBefore)
     }

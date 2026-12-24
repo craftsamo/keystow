@@ -15,6 +15,8 @@ enum RecoveryKeyEntry {
   private static let notThisKey = "What was typed is not this key.\n\n"
   private static let notTypedBack = "was not typed back as it was shown, so nothing is changed"
   private static let typeInPrompt = "Recovery key: "
+  private static let anotherPrompt = "Another recovery key, or Return to go on without one: "
+  private static let replacePrompt = "Another recovery key, or Return to replace them all the same: "
   private static let mistyped = "A character of that key is wrong, missing or added. "
   private static let notAKey = "That is not written as a recovery key is. "
   private static let notTypedIn = "was not typed in as one is written, so nothing is changed"
@@ -50,19 +52,35 @@ enum RecoveryKeyEntry {
   /// key, the prompt says why and asks again. Throws `KeystowError.recoveryKeyRefused` after the last try, and
   /// `KeystowError.cancelled` for a prompt that is closed.
   static func typedIn(_ context: Context) throws -> RecoveryKey {
-    var prompt = typeInPrompt
+    // An empty line is a try that fails here, so the answer is never that there is no key.
+    guard let key = try typed(context, asking: typeInPrompt, takingNone: false) else {
+      throw KeystowError.recoveryKeyRefused(reason: notTypedIn)
+    }
+    return key
+  }
+
+  /// One more recovery key, typed in as ``typedIn(_:)`` has it, or `nil` for an empty line, by which its owner goes
+  /// on without one. With `replacingThisMacsKeys` the prompt says that going on replaces keys that may still be of use.
+  static func another(_ context: Context, replacingThisMacsKeys: Bool) throws -> RecoveryKey? {
+    try typed(context, asking: replacingThisMacsKeys ? replacePrompt : anotherPrompt, takingNone: true)
+  }
+
+  /// The key that is typed at the prompt `question` in ``tries`` tries, or `nil` for an empty line when `takingNone`.
+  private static func typed(_ context: Context, asking question: String, takingNone: Bool) throws -> RecoveryKey? {
+    var prompt = question
     for _ in 0..<tries {
       switch try context.input.prompt(prompt) {
       case .cancelled: throw KeystowError.cancelled
       case .line(let line):
+        if takingNone, line.isEmpty { return nil }
         do {
           return try RecoveryKey(text: String(decoding: line, as: UTF8.self))
         } catch RecoveryKey.Failure.mistyped {
-          prompt = mistyped + typeInPrompt
+          prompt = mistyped + question
         } catch {
-          prompt = notAKey + typeInPrompt
+          prompt = notAKey + question
         }
-      case .severalLines, .controlCharacter: prompt = notAKey + typeInPrompt
+      case .severalLines, .controlCharacter: prompt = notAKey + question
       }
     }
     throw KeystowError.recoveryKeyRefused(reason: notTypedIn)

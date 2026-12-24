@@ -91,6 +91,48 @@ import Testing
     #expect(input.prompts == 3)
   }
 
+  private let anotherPrompt = "Another recovery key, or Return to go on without one: "
+
+  private func another(_ input: FakeInput, replacing: Bool = false) throws -> RecoveryKey? {
+    try RecoveryKeyEntry.another(testContext(input: input), replacingThisMacsKeys: replacing)
+  }
+
+  @Test(arguments: [false, true])
+  func takesAnEmptyLineForNoFurtherKey(replacing: Bool) throws {
+    let input = FakeInput(terminal: [line("")])
+    #expect(try another(input, replacing: replacing)?.text == nil)
+    let prompt = replacing ? "Another recovery key, or Return to replace them all the same: " : anotherPrompt
+    #expect(input.shown.isEmpty && input.messages == [prompt])
+  }
+
+  @Test func takesAnEmptyLineForNoKeyWhereOneIsAskedForFirst() throws {
+    // It is a try that fails there.
+    let key = try RecoveryKey()
+    let first = FakeInput(terminal: [line(""), line(key.text)])
+    #expect(try RecoveryKeyEntry.typedIn(testContext(input: first)).text == key.text)
+    #expect(first.messages == ["Recovery key: ", "That is not written as a recovery key is. Recovery key: "])
+  }
+
+  @Test func takesAFurtherKeyInThreeTries() throws {
+    let key = try RecoveryKey()
+    let input = FakeInput(terminal: [line("nonsense"), line(mistyped(key)), line(key.text)])
+    #expect(try another(input)?.text == key.text)
+    #expect(
+      input.messages == [
+        anotherPrompt, "That is not written as a recovery key is. " + anotherPrompt,
+        "A character of that key is wrong, missing or added. " + anotherPrompt,
+      ])
+    let left = FakeInput(terminal: [.answer(.severalLines), .answer(.controlCharacter), line("")])
+    #expect(try another(left)?.text == nil)
+    #expect(left.prompts == 3)
+    let wrong = line("nonsense")
+    let never = FakeInput(terminal: [wrong, wrong, wrong, line(key.text)])
+    let refusal = KeystowError.recoveryKeyRefused(reason: "was not typed in as one is written, so nothing is changed")
+    #expect(throws: refusal) { try another(never) }
+    #expect(never.prompts == 3)
+    #expect(throws: KeystowError.cancelled) { try another(FakeInput(terminal: [])) }
+  }
+
   @Test func countsALineThatHoldsAControlCharacterAsATryThatFails() throws {
     let shown = FakeInput(terminal: [.answer(.controlCharacter), .keyShown])
     let made = try RecoveryKeyEntry.made(testContext(input: shown))
