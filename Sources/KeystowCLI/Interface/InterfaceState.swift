@@ -42,7 +42,7 @@ extension StoreProblem {
   /// The item that the problem is about; `nil` for a problem of the store.
   var item: ItemName? {
     switch self {
-    case .storeUnavailable, .passwordLost: nil
+    case .storeUnavailable, .passwordLost, .rekeyUnfinished: nil
     case .missingReference(let item, _, _), .expired(let item, _), .unreadable(let item), .unopenable(let item, _):
       item
     }

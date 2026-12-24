@@ -128,6 +128,28 @@ import Testing
     }
   }
 
+  @Test func reportsAProtectedItemThatHoldsBytesNoValueCanBeAsOneThatHoldsNoSealedValue() throws {
+    try withTestStore { store throws in
+      let keys = SoftwareMacKeys()
+      try setUpTier(of: store, keys: keys)
+      let value = try SecretValue(Array("not a real phrase".utf8))
+      try store.open().add(try ItemName("a"), value: value, document: ItemDocument(exposure: .protected))
+      overwrite("a", of: Store.service, with: [0], in: store)
+      let check = run(["check"], store: store, keys: keys)
+      #expect(check.code == 9 && check.error.isEmpty)
+      #expect(
+        check.output == """
+          store: \(store.path) (unlocked)
+          problem: a: this Mac's keys do not open it: what it holds is no sealed value
+
+          """)
+      let json = run(["check", "--json"], store: store, keys: keys)
+      #expect(json.code == 9)
+      let problems = try document(json.output)["problems"] as? [[String: String]]
+      #expect(problems == [["kind": "unopenable", "item": "a"]])
+    }
+  }
+
   @Test func reportsAStoreThatDoesNotUnlock() throws {
     try withTestStore { store throws in
       stored("a", in: store)
@@ -175,6 +197,62 @@ import Testing
             ["kind": "password-lost"], ["kind": "expired", "item": "a", "expires": "2000-01-01"],
           ])
       }
+    }
+  }
+
+  private let cutShort =
+    "problem: a replacement of the recovery key was cut short, so some protected items may need the new key and others "
+    + "the one before: keystow rekey --existing finishes it with the new key, or keystow recover with both; keep both "
+    + "until then"
+
+  /// Puts `bytes` in place of the data that the store holds for `account` of `service`, which it must have, as
+  /// another program could.
+  private func overwrite(_ account: String, of service: String, with bytes: [UInt8], in store: TestStore) {
+    var keychain: SecKeychain?
+    #expect(SecKeychainOpen(store.path, &keychain) == errSecSuccess)
+    guard let keychain else { return }
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+      kSecAttrAccount as String: account, kSecMatchSearchList as String: [keychain],
+    ]
+    let changes: [String: Any] = [kSecValueData as String: Data(bytes)]
+    #expect(SecItemUpdate(query as CFDictionary, changes as CFDictionary) == errSecSuccess)
+  }
+
+  @Test func reportsAReplacementOfTheRecoveryKeyThatWasCutShort() throws {
+    try withTestStore { store throws in
+      let keys = SoftwareMacKeys()
+      let recovery = try setUpTier(of: store, keys: keys)
+      stored("a", ["expires=2000-01-01"], in: store)
+      try store.open().beginRecoveryReplacement(RecoveryReplacement(recovery: try RecoveryKey().recipient))
+      try withThrowawayKeychain { empty throws in
+        // It is about the store: after a lost password, and before the problems of the items.
+        let otherKeeper = try SecurityToolPasswordKeeper(keychainPath: empty.path)
+        let check = run(["check"], store: store, keeper: otherKeeper, keys: keys)
+        #expect(check.code == 9)
+        let lines = check.output.split(separator: "\n").map(String.init)
+        #expect(lines.count == 4 && lines[1].hasPrefix("problem: run keystow backup now: "))
+        #expect(lines.suffix(2) == [cutShort, "problem: a: expired on 2000-01-01"])
+      }
+      let json = run(["check", "--json"], store: store, keys: keys)
+      #expect(json.code == 9)
+      #expect(
+        try document(json.output)["problems"] as? [[String: String]] == [
+          ["kind": "rekey-unfinished"], ["kind": "expired", "item": "a", "expires": "2000-01-01"],
+        ])
+      #expect(run(["rm", "a"], store: store, keys: keys).code == 0)
+
+      // A note that this version cannot read is reported too.
+      let unknown = Array(#"{"v":2}"#.utf8)
+      overwrite(Store.replacementAccount, of: Store.protectionService, with: unknown, in: store)
+      let later = run(["check"], store: store, keys: keys)
+      #expect(later.code == 9 && later.output == "store: \(store.path) (unlocked)\n\(cutShort)\n")
+
+      // A note of the key that the record names is one of a replacement that was done.
+      try store.open().beginRecoveryReplacement(RecoveryReplacement(recovery: recovery.recipient))
+      let done = run(["check"], store: store, keys: keys)
+      #expect(done.code == 0 && done.output == "store: \(store.path) (unlocked)\nno problems found\n")
+      #expect(keys.reasons.isEmpty)
     }
   }
 
