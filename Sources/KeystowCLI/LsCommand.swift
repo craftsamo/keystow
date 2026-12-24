@@ -35,9 +35,10 @@ struct LsCommand: ParsableCommand {
       expiresBefore: expiresBefore)
     let items = try context.makeStore().items().filter(filter.matches)
     if json {
-      context.streams.output(JSONOutput.encode(["format": JSONOutput.format, "items": items.map(JSONOutput.item)]))
+      try context.streams.output(
+        JSONOutput.encode(["format": JSONOutput.format, "items": items.map(JSONOutput.item)]))
     } else {
-      for item in items { context.streams.output(item.name.rawValue + "\n") }
+      for item in items { try context.streams.output(item.name.rawValue + "\n") }
     }
   }
 }

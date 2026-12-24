@@ -15,14 +15,17 @@ public enum CLI {
       try Context.$current.withValue(context) { try command.run() }
       return 0
     } catch let error as KeystowError {
-      context.streams.error("keystow: \(error.message)\n")
-      return error.exitCode
+      return fail(error, context: context)
     } catch {
       let code = Root.exitCode(for: error)
       let message = Root.fullMessage(for: error)
       if code == .success {
-        if !message.isEmpty { context.streams.output(message + "\n") }
-        return 0
+        do {
+          if !message.isEmpty { try context.streams.output(message + "\n") }
+          return 0
+        } catch {
+          return fail(.outputUnwritable, context: context)
+        }
       }
       if code == .validationFailure {
         context.streams.error(usageError(message))
@@ -31,6 +34,12 @@ public enum CLI {
       if !message.isEmpty { context.streams.error(message + "\n") }
       return code.rawValue
     }
+  }
+
+  /// Says `error` on standard error, and returns its exit code.
+  private static func fail(_ error: KeystowError, context: Context) -> Int32 {
+    context.streams.error("keystow: \(error.message)\n")
+    return error.exitCode
   }
 
   /// The message for a usage error. ArgumentParser's own message quotes the arguments, and an argument may be a value

@@ -47,7 +47,7 @@ struct ExportCommand: ParsableCommand {
     guard injection.missingRequired.isEmpty else {
       throw KeystowError.requiredMissing(injection.missingRequired)
     }
-    context.streams.output(json ? Self.document(injection.variables) : Self.script(injection.variables))
+    try context.streams.output(json ? Self.document(injection.variables) : Self.script(injection.variables))
   }
 
   /// Selects the variant, and turns what cannot be selected into the errors of `export`.

@@ -28,7 +28,7 @@ let package = Package(
     // own (decision 0001).
     .target(name: "KeystowLaunch", dependencies: ["KeystowCore"]),
     // The executable: the command-line interface when started as `keystow`.
-    .executableTarget(name: "keystow", dependencies: ["KeystowCLI", "KeystowLaunch"]),
+    .executableTarget(name: "keystow", dependencies: ["KeystowCLI", "KeystowCore", "KeystowLaunch"]),
     // Throwaway keychains for tests, which never reach a keychain of the user.
     .target(name: "KeystowTestSupport", dependencies: ["KeystowCore"], path: "Tests/KeystowTestSupport"),
     // The tests of the core carry the test vectors of the age format, which they read as files.

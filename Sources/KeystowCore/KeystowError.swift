@@ -95,6 +95,8 @@ public enum KeystowError: Error, Equatable, Sendable {
   case terminalNeeded(reason: String)
   /// The interface cannot write a value to the clipboard: AppKit does not load, or the pasteboard takes no value.
   case clipboardUnavailable(reason: String)
+  /// A command's result cannot be written to standard output, as when it is closed.
+  case outputUnwritable
   /// What was typed for a recovery key is none, or is not the key that was shown.
   case recoveryKeyRefused(reason: String)
   /// The store's record of its keys or its protected items changed while a command that replaces them ran.
@@ -122,7 +124,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .requiredMissing: 10
     case .notOpened, .notOpenedByRecoveryKey: 11
     case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath,
-      .keysRecordNotVerified, .terminalNeeded, .clipboardUnavailable, .tierChanged, .itemChanged:
+      .keysRecordNotVerified, .terminalNeeded, .clipboardUnavailable, .tierChanged, .itemChanged, .outputUnwritable:
       1
     }
   }
@@ -223,6 +225,8 @@ public enum KeystowError: Error, Equatable, Sendable {
       reason
     case .clipboardUnavailable(let reason):
       "the clipboard cannot be written to: \(reason)"
+    case .outputUnwritable:
+      "the result cannot be written to standard output"
     case .recoveryKeyRefused(let reason):
       "the recovery key \(reason)"
     case .tierChanged:
