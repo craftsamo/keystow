@@ -39,7 +39,7 @@ enum RecoveryKeyEntry {
       case .cancelled: throw KeystowError.cancelled
       case .line(let line):
         if (try? RecoveryKey(text: String(decoding: line, as: UTF8.self)))?.text == key.text { return key }
-      case .severalLines: break
+      case .severalLines, .controlCharacter: break
       }
       text = notThisKey + screen(key)
     }
@@ -62,7 +62,7 @@ enum RecoveryKeyEntry {
         } catch {
           prompt = notAKey + typeInPrompt
         }
-      case .severalLines: prompt = notAKey + typeInPrompt
+      case .severalLines, .controlCharacter: prompt = notAKey + typeInPrompt
       }
     }
     throw KeystowError.recoveryKeyRefused(reason: notTypedIn)

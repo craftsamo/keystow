@@ -91,6 +91,25 @@ import Testing
     #expect(input.prompts == 3)
   }
 
+  @Test func countsALineThatHoldsAControlCharacterAsATryThatFails() throws {
+    let shown = FakeInput(terminal: [.answer(.controlCharacter), .keyShown])
+    let made = try RecoveryKeyEntry.made(testContext(input: shown))
+    #expect(shown.shown.count == 2 && shown.keyShown == made.text)
+    #expect(shown.shown[1].hasPrefix("What was typed is not this key."))
+
+    let key = try RecoveryKey()
+    let typed = FakeInput(terminal: [.answer(.controlCharacter), line(key.text)])
+    #expect(try RecoveryKeyEntry.typedIn(testContext(input: typed)).text == key.text)
+    #expect(typed.messages == ["Recovery key: ", "That is not written as a recovery key is. Recovery key: "])
+
+    let wrong = FakeInput.Answer.answer(.controlCharacter)
+    let neverTypedBack = FakeInput(terminal: [wrong, wrong, wrong, .keyShown])
+    #expect(throws: KeystowError.self) { try RecoveryKeyEntry.made(testContext(input: neverTypedBack)) }
+    let neverTypedIn = FakeInput(terminal: [wrong, wrong, wrong, line(key.text)])
+    #expect(throws: KeystowError.self) { try RecoveryKeyEntry.typedIn(testContext(input: neverTypedIn)) }
+    #expect(neverTypedBack.prompts == 3 && neverTypedIn.prompts == 3)
+  }
+
   @Test func needsATerminalToTypeAKeyAt() throws {
     let piped = FakeInput(standardInput: Array("AGE-SECRET-KEY-PQ-1NOTAREALKEY\n".utf8))
     for showing in [true, false] {

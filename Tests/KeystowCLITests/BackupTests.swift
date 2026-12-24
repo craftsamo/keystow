@@ -123,11 +123,17 @@ import Testing
   }
 
   @Test func refusesAPassphraseThatIsNotRepeatedTheSameOrBreaksTheRules() throws {
+    let withControlCharacter: String = """
+      the passphrase came with a control character at the prompt, such as an arrow key adds; \
+      a passphrase that holds one comes on standard input
+      """
     let cases: [(answers: [PromptAnswer], code: Int32, message: String)] = [
       ([line(Self.passphrase), line("not-a-real-passphrase2")], 6, "the passphrase was not repeated the same"),
       ([line(Self.passphrase), .severalLines], 6, "the passphrase was not repeated the same"),
       ([line("")], 6, "the passphrase is empty"),
       ([.severalLines], 6, "the passphrase came as several lines at the prompt"),
+      ([.controlCharacter], 6, withControlCharacter),
+      ([line(Self.passphrase), .controlCharacter], 6, "the passphrase was not repeated the same"),
       ([], 3, "cancelled"),
       ([line(Self.passphrase)], 3, "cancelled"),
     ]
