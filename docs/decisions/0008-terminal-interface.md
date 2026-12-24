@@ -1,6 +1,6 @@
 # The interface at a terminal
 
-Settled on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76). What its building settled, the reads and changes on threads of their own, the value row that waits for the other rows, the scrolling of long lists and reports, and how a copy that a stop or a failure overtakes is cleared, was added on 2026-12-17 in the same issue. That a store that has lost its password opens no form for a value was added on 2026-12-24 in [#89](https://github.com/craftsamo/keystow/issues/89), and that `v` never makes an item on the same day in [#92](https://github.com/craftsamo/keystow/issues/92).
+Settled on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76). What its building settled, the reads and changes on threads of their own, the value row that waits for the other rows, the scrolling of long lists and reports, and how a copy that a stop or a failure overtakes is cleared, was added on 2026-12-17 in the same issue. That a store that has lost its password opens no form for a value was added on 2026-12-24 in [#89](https://github.com/craftsamo/keystow/issues/89), that `v` never makes an item on the same day in [#92](https://github.com/craftsamo/keystow/issues/92), and how the loop waits on the same day in [#103](https://github.com/craftsamo/keystow/issues/103).
 
 ## Decision
 
@@ -171,6 +171,7 @@ A value that a person takes out of keystow most often goes into another program:
 - Putting the terminal back is safe in a signal handler, as the prompt of `set` does it, but clearing the pasteboard is not: AppKit may not be called there.
 - So the handlers only tell the loop, and the loop puts the terminal back, clears the clipboard and ends keystow by the same signal, so that the shell sees how it ended. A hangup is what a terminal window that is closed sends.
 - Control-Z stops a process that cannot keep time while it is stopped, so the clipboard is cleared before it stops.
+- The loop waits with `select(2)`. The `poll(2)` of macOS does not support devices ([poll(2)](https://keith.github.io/xcode-man-pages/poll.2.html)): on `/dev/tty` it answers at once that the descriptor is not open. A script whose own input is a pipe opens the interface with `keystow </dev/tty`, and there a loop on `poll(2)` would wait in its read for a key, and neither show the store nor clear the clipboard on time.
 
 ## Why no library
 

@@ -111,8 +111,8 @@ final class TerminalSession {
   }
 
   /// Writes all of `bytes` to `output`, trying again after a signal and after a write of a part, and tells whether it
-  /// did. The whole write has `writeTimeout`: it waits for room in the terminal with `poll(2)` before each write of at
-  /// most `writeChunk` bytes, and stops at the deadline or at any error other than a signal or a full terminal. A
+  /// did. The whole write has `writeTimeout`: it waits for room in the terminal with `DescriptorWait` before each write
+  /// of at most `writeChunk` bytes, and stops at the deadline or at any error other than a signal or a full terminal. A
   /// terminal that takes some of a chunk and holds the rest back can still keep one `write(2)` waiting for it, as the
   /// descriptor is not changed to non-blocking: it is the user's, and other programs share it. The interface may ignore
   /// the result when it draws; `take()` and `putBack()` do not.
@@ -186,14 +186,15 @@ final class TerminalSession {
     write(Self.putBackSequence)
   }
 
-  /// Waits until `output` has room, or fails at `deadline`. A descriptor that reports an error counts as ready, so that
-  /// the write finds the error out.
+  /// Waits until `output` has room, or fails at `deadline`. A descriptor that cannot be waited on counts as ready, so
+  /// that the write finds the error out.
   private func waitUntilWritable(_ deadline: ContinuousClock.Instant) -> Bool {
-    var waiting = pollfd(fd: output, events: Int16(POLLOUT), revents: 0)
     while true {
-      let ready = poll(&waiting, 1, PollTimeout.milliseconds(until: deadline))
-      if ready > 0 { return true }
-      if ready == 0 || errno != EINTR { return false }
+      switch DescriptorWait.wait(writing: [output], milliseconds: PollTimeout.milliseconds(until: deadline)) {
+      case .ready, .failed: return true
+      case .timedOut: return false
+      case .interrupted: continue
+      }
     }
   }
 }

@@ -1,10 +1,10 @@
-/// How long `poll(2)` waits for a deadline.
+/// How long a wait for a deadline is, in the milliseconds that `DescriptorWait` and `poll(2)` take.
 enum PollTimeout {
-  /// What `poll` waits for no deadline: for ever.
+  /// The timeout for no deadline: for ever.
   static let forever: Int32 = -1
 
-  /// The time left until `deadline`, as the timeout of `poll`: whole milliseconds, rounded up. Never negative, as a
-  /// negative timeout waits for ever: a deadline that has passed is 0, and `nil` is `forever`.
+  /// The time left until `deadline`, as a timeout: whole milliseconds, rounded up. Never negative, as a negative
+  /// timeout waits for ever: a deadline that has passed is 0, and `nil` is `forever`.
   static func milliseconds(until deadline: ContinuousClock.Instant?) -> Int32 {
     guard let deadline else { return forever }
     let remaining = deadline - ContinuousClock.now
