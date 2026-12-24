@@ -110,9 +110,125 @@ import Testing
     #expect(file.variables.map(\.name) == ["B"])
   }
 
+  private let begin = "-----BEGIN NOT A REAL KEY-----"
+  private let end = "-----END NOT A REAL KEY-----"
+
+  /// A made-up block whose last line of text ends in `tail`.
+  private func block(_ tail: String = "=") -> String {
+    "\(begin)\nnotARealKeyLineOne\nFAKEnotArealTail0123456789abcdefQ\(tail)\n\(end)"
+  }
+
+  /// Expects `A`, which begins on line 1, to be left out as a whole and `B`, on the line `line`, to be taken.
+  private func expectLeftWhole(_ text: String, _ reason: DotenvFile.Reason, then line: Int) {
+    let file = read(text)
+    #expect(file.leftOut == [Left(line: 1, name: "A", reason: reason)])
+    #expect(file.variables == [.init(name: "B", line: line, value: Array("2".utf8))])
+  }
+
+  @Test(arguments: ["=", "=="])
+  func leavesOutABlockInBackticksAsAWhole(_ tail: String) {
+    expectLeftWhole("A=`\(block(tail))`\nB=2", .backticks, then: 5)
+  }
+
+  @Test func leavesOutAValueOfSeveralLinesInBackticksAsAWhole() {
+    expectLeftWhole("A=`x\nnotARealKeyLineOne=\nFAKEtail==\n` # c\nB=2", .backticks, then: 5)
+  }
+
+  @Test func readsTheLinesAfterBackticksThatSomethingFollowsOrThatNothingCloses() {
+    let followed = read("A=`x\nB=2\nC=`y`")
+    #expect(
+      followed.leftOut == [Left(line: 1, name: "A", reason: .backticks), Left(line: 3, name: "C", reason: .backticks)])
+    #expect(followed.variables == [.init(name: "B", line: 2, value: Array("2".utf8))])
+    expectLeftWhole("A=`x\nB=2\n", .backticks, then: 2)
+  }
+
+  @Test func leavesOutABlockInNoQuotesAsAWhole() {
+    expectLeftWhole("A=\(block())\nB=2", .unquotedBlock, then: 5)
+    expectLeftWhole("A=\(block("=="))\nB=2".replacingOccurrences(of: "\n", with: "\r\n"), .unquotedBlock, then: 5)
+    expectLeftWhole("A=\(block())\n\(block("=="))\nB=2", .unquotedBlock, then: 9)
+    expectLeftWhole("A=\(begin)\nFAKEtail==\n \t\(end) trailing\nB=2", .unquotedBlock, then: 4)
+    // A following block that nothing ends is no part of the chain, so its lines are read on their own.
+    let chain = read("A=\(block())\n\(begin)\nB=2")
+    #expect(
+      chain.leftOut == [
+        Left(line: 1, name: "A", reason: .unquotedBlock), Left(line: 5, name: nil, reason: .notAnAssignment),
+      ])
+    #expect(chain.variables == [.init(name: "B", line: 6, value: Array("2".utf8))])
+  }
+
+  @Test func readsTheNextLineAfterABlockInNoQuotesThatNothingEnds() {
+    expectLeftWhole("A=\(begin)\nB=2\n", .unquotedBlock, then: 2)
+    let file = read("A=\(begin)\nB=2\nC='\(block())'")
+    #expect(file.leftOut == [Left(line: 1, name: "A", reason: .unquotedBlock)])
+    #expect(file.variables.map(\.name) == ["B", "C"])
+    #expect(file.variables.last?.value == Array(block().utf8))
+  }
+
+  @Test func takesABlockOnOneLineAndABlockInQuotes() {
+    let line = "-----BEGIN X----- abc -----END X-----"
+    #expect(read("KEY=\(line)").variables == [.init(name: "KEY", line: 1, value: Array(line.utf8))])
+    for quote in ["'", "\""] {
+      let file = read("KEY=\(quote)\(block())\(quote)")
+      #expect(file.variables == [.init(name: "KEY", line: 1, value: Array(block().utf8))])
+      #expect(file.leftOut.isEmpty)
+    }
+  }
+
+  @Test func leavesOutABlockInAQuoteThatDoesNotCloseAfterIt() {
+    expectLeftWhole("A=\"\(block())\nB=2", .unclosedQuote, then: 5)
+    let file = read("A=\"\(block())\nB=\"x\"")
+    #expect(file.leftOut == [Left(line: 1, name: "A", reason: .afterQuote)])
+    #expect(file.variables == [.init(name: "B", line: 5, value: Array("x".utf8))])
+    expectLeftWhole("A=`\(block())\nB=2", .backticks, then: 5)
+  }
+
+  @Test func leavesOutABareBlockAsAWhole() {
+    let file = read("KEY=\n\(block())\nB=2")
+    #expect(
+      file.leftOut == [
+        Left(line: 1, name: "KEY", reason: .empty), Left(line: 2, name: nil, reason: .notAnAssignment),
+      ])
+    #expect(file.variables == [.init(name: "B", line: 6, value: Array("2".utf8))])
+  }
+
+  @Test(arguments: ["KEY==", "KEY====", "KEY= = # c"])
+  func neverTakesAValueOfNothingButEquals(_ text: String) {
+    let file = read(text)
+    #expect(file.leftOut == [Left(line: 1, name: "KEY", reason: .padding)])
+    #expect(file.variables.isEmpty)
+  }
+
+  @Test func takesAValueThatHoldsMoreThanEqualsOrIsQuoted() {
+    #expect(read("KEY==abc").variables.map(\.value) == [Array("=abc".utf8)])
+    #expect(read("KEY=\"=\"").variables.map(\.value) == [Array("=".utf8)])
+  }
+
+  @Test func countsALineOfNothingButEqualsAsGivingItsKeyButKeepsItsReason() {
+    #expect(read("A=1\nA==").leftOut.map(\.reason) == [.givenTwice, .padding])
+    #expect(read("A==\nA==").leftOut.map(\.reason) == [.padding, .padding])
+    #expect(read("A=1\nA==").variables.isEmpty)
+  }
+
+  @Test(arguments: [DotenvFile.Reason.empty, .dollar, .givenTwice])
+  func namesAVariableOnlyWhenItsNameCanBeNoTextOfAValue(_ reason: DotenvFile.Reason) {
+    let mixed = Left(line: 3, name: "notARealKeyLineOne", reason: reason)
+    #expect(mixed.message(file: "/a/.env") == "/a/.env: line 3 is left out: \(reason.phrase)")
+    #expect(mixed.name == "notARealKeyLineOne")
+    for name in ["API_KEY_2", "api.key-2"] {
+      let message = Left(line: 3, name: name, reason: reason).message(file: "/a/.env")
+      #expect(message == "/a/.env: line 3: \(name) is left out: \(reason.phrase)")
+    }
+  }
+
+  @Test(arguments: ["KEY", "key", "Key"])
+  func neverNamesAVariableOfNothingButEquals(_ name: String) {
+    let left = Left(line: 3, name: name, reason: .padding)
+    #expect(left.message(file: "/a/.env") == "/a/.env: line 3 is left out: \(DotenvFile.Reason.padding.phrase)")
+  }
+
   @Test func saysOnlyAnEmptyValueIsNoRefusal() {
     #expect(Left(line: 1, name: "A", reason: .empty).isRefusal == false)
-    #expect(DotenvFile.Reason.allCases.filter { Left(line: 1, name: nil, reason: $0).isRefusal }.count == 11)
+    #expect(DotenvFile.Reason.allCases.filter { Left(line: 1, name: nil, reason: $0).isRefusal }.count == 13)
     #expect(Set(DotenvFile.Reason.allCases.map(\.phrase)).count == DotenvFile.Reason.allCases.count)
   }
 

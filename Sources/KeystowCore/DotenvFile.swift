@@ -14,7 +14,7 @@ public struct DotenvFile: Equatable, Sendable {
   /// Why a line was left out.
   public enum Reason: Equatable, Sendable, CaseIterable {
     case empty, dollar, backslash, hash, controlCharacter, otherWhiteSpace, backticks, unclosedQuote, afterQuote,
-      colon, givenTwice, notAnAssignment
+      unquotedBlock, padding, colon, givenTwice, notAnAssignment
 
     /// The reason as a message gives it: a fixed phrase that takes nothing from the file.
     public var phrase: String {
@@ -30,6 +30,9 @@ public struct DotenvFile: Equatable, Sendable {
       case .backticks: "its value is in backticks, which only some readers of dotenv take for quotes"
       case .unclosedQuote: "nothing closes the quote that its value begins with"
       case .afterQuote: "something other than a comment follows the quote that closes its value"
+      case .unquotedBlock:
+        "its value begins a block of several lines, such as a key or a certificate, that stands in no quotes"
+      case .padding: "nothing but = follows its =, as at the end of a text in base64"
       case .colon: "it is written KEY: value, which only some readers of dotenv take"
       case .givenTwice: "the file gives it more than once"
       case .notAnAssignment: "it is not KEY=value"
@@ -37,7 +40,7 @@ public struct DotenvFile: Equatable, Sendable {
     }
   }
 
-  /// A line that was left out.
+  /// A line that was left out, with the lines after it that belong to its value or block.
   public struct LeftOut: Equatable, Sendable {
     public let line: Int
     /// Its variable, when the line names one.
@@ -47,11 +50,22 @@ public struct DotenvFile: Equatable, Sendable {
     /// Whether it was left out for anything but an empty value, so that the file was not taken whole.
     public var isRefusal: Bool { reason != .empty }
 
-    /// The line for standard error, without the `keystow: ` in front. It names the file, the line and the variable,
-    /// and never the line's text.
+    /// The line for standard error, without the `keystow: ` in front. It names the file, the line and, when the name
+    /// can be no text of a value, the variable, and never the line's text. A line of a value of several lines can read
+    /// as an assignment, its text in base64 as the name, so no name is shown for `.padding`, nor one that holds both
+    /// a lowercase and an uppercase ASCII letter, as a line of base64 does.
     public func message(file path: String) -> String {
-      let subject = name.map { "line \(line): \($0) is" } ?? "line \(line) is"
+      let subject = shownName.map { "line \(line): \($0) is" } ?? "line \(line) is"
       return "\(DisplayText.escaped(path)): \(subject) left out: \(reason.phrase)"
+    }
+
+    /// The name that a message may give.
+    private var shownName: String? {
+      guard let name, reason != .padding else { return nil }
+      let lowercase: ClosedRange<UInt8> = UInt8(ascii: "a")...UInt8(ascii: "z")
+      let uppercase: ClosedRange<UInt8> = UInt8(ascii: "A")...UInt8(ascii: "Z")
+      let mixedCase = name.utf8.contains(where: lowercase.contains) && name.utf8.contains(where: uppercase.contains)
+      return mixedCase ? nil : name
     }
   }
 
@@ -74,6 +88,9 @@ public struct DotenvFile: Equatable, Sendable {
         variables.append(variable)
       case .variable(let variable):
         leftOut.append(LeftOut(line: variable.line, name: variable.name, reason: .givenTwice))
+      case .leftOut(let line) where line.reason == .padding:
+        // It may be the end of a text in base64, so it keeps the reason whose message names no variable.
+        leftOut.append(line)
       case .leftOut(let line) where line.name.map({ counts[$0] == 1 }) ?? true:
         leftOut.append(line)
       case .leftOut(let line):
@@ -135,6 +152,9 @@ private struct Reader {
   private static let nul: UInt8 = 0
   private static let delete: UInt8 = 0x7F
   private static let exportKeyword = Array("export".utf8)
+  /// What a block of several lines, such as a key or a certificate, begins and ends with.
+  private static let blockBegin = Array("-----BEGIN ".utf8)
+  private static let blockEnd = Array("-----END ".utf8)
 
   /// The byte order mark, which no reader agrees on, as a scalar.
   private static let byteOrderMark: Unicode.Scalar = "\u{FEFF}"
@@ -146,7 +166,7 @@ private struct Reader {
     self.bytes = bytes
   }
 
-  /// Reads every line, counting the lines that a quoted value spans.
+  /// Reads every line, counting the lines that a quoted value or a block spans.
   mutating func readAll() {
     var start = 0
     var line = 1
@@ -169,7 +189,7 @@ private struct Reader {
     let exported = exportedKey(at: first, to: content)
     guard let (key, separator) = exported ?? keyAndSeparator(at: first, to: content) else {
       entries.append(.leftOut(.init(line: number, name: nil, reason: .notAnAssignment)))
-      return next
+      return afterBlock(at: first) ?? next
     }
     guard case .assignment(let valueStart) = separator else {
       record(.left(.colon), name: key, line: number)
@@ -181,32 +201,41 @@ private struct Reader {
       return next
     }
     switch bytes[value] {
-    case Self.backtick:
-      record(.left(.backticks), name: key, line: number)
-    case Self.singleQuote, Self.doubleQuote:
+    case Self.backtick, Self.singleQuote, Self.doubleQuote:
       return readQuoted(from: value, key: key, line: number, next: next)
     default:
+      let ownLine = bytes[value..<content]
+      if ownLine.starts(with: Self.blockBegin), ownLine.firstRange(of: Self.blockEnd) == nil {
+        record(.left(.unquotedBlock), name: key, line: number)
+        return afterBlock(at: value) ?? next
+      }
       record(Self.unquoted(bytes[valueStart..<content]), name: key, line: number)
     }
     return next
   }
 
-  /// Reads a quoted value whose opening quote is at `open`, and returns where reading goes on: after the line that
-  /// holds the closing quote when the quoted text was read, and after the assignment's own line when it was not.
+  /// Reads a value in quotes or backticks whose opening one is at `open`, and returns where reading goes on: after the
+  /// line that holds the closing one when only blanks and a comment follow it. Otherwise it goes on after the block
+  /// that begins directly after the opening one and has an end, and without such a block after the assignment's own
+  /// line.
   private mutating func readQuoted(from open: Int, key: String, line: Int, next: Int) -> Int {
     let quote = bytes[open]
+    let backticks = quote == Self.backtick
     guard let close = bytes[(open + 1)...].firstIndex(of: quote) else {
-      record(.left(.unclosedQuote), name: key, line: line)
-      return next
+      record(.left(backticks ? .backticks : .unclosedQuote), name: key, line: line)
+      return afterBlock(at: open + 1) ?? next
     }
     let closeLineEnd = lineEnd(from: close)
     let closeContent = contentEnd(lineEnd: closeLineEnd, after: close)
     let rest = skipBlanks(from: close + 1, to: closeContent)
     guard rest == closeContent || bytes[rest] == Self.hash else {
-      record(.left(.afterQuote), name: key, line: line)
-      return next
+      record(.left(backticks ? .backticks : .afterQuote), name: key, line: line)
+      return afterBlock(at: open + 1) ?? next
     }
-    record(Self.quoted(bytes[(open + 1)..<close], doubleQuoted: quote == Self.doubleQuote), name: key, line: line)
+    let outcome: Outcome =
+      backticks
+      ? .left(.backticks) : Self.quoted(bytes[(open + 1)..<close], doubleQuoted: quote == Self.doubleQuote)
+    record(outcome, name: key, line: line)
     return min(closeLineEnd + 1, bytes.count)
   }
 
@@ -215,6 +244,35 @@ private struct Reader {
     case .taken(let value): entries.append(.variable(.init(name: name, line: line, value: value)))
     case .left(let reason): entries.append(.leftOut(.init(line: line, name: name, reason: reason)))
     }
+  }
+
+  // MARK: Blocks
+
+  /// Where reading goes on after the block that begins at `index`, or nil when none begins there or nothing ends it.
+  /// A block that begins on the next line belongs to it too, as in a chain of certificates.
+  private func afterBlock(at index: Int) -> Int? {
+    var after: Int?
+    var opening = index
+    while bytes[opening...].starts(with: Self.blockBegin), let end = afterEndLine(of: opening) {
+      after = end
+      opening = skipBlanks(from: end, to: bytes.count)
+    }
+    return after
+  }
+
+  /// The end of the first line after the one that holds `opening` that begins with `-----END `, its line feed
+  /// included, or nil when another block begins first or no line does.
+  private func afterEndLine(of opening: Int) -> Int? {
+    var start = lineEnd(from: opening) + 1
+    while start < bytes.count {
+      let end = lineEnd(from: start)
+      if bytes[skipBlanks(from: start, to: end)..<end].starts(with: Self.blockEnd) {
+        return min(end + 1, bytes.count)
+      }
+      guard bytes[start..<end].firstRange(of: Self.blockBegin) == nil else { return nil }
+      start = end + 1
+    }
+    return nil
   }
 
   // MARK: Keys
@@ -259,6 +317,7 @@ private struct Reader {
     while let last = value.last, isBlank(last) { value.removeLast() }
     while let first = value.first, isBlank(first) { value.removeFirst() }
     guard !value.isEmpty else { return .left(.empty) }
+    if value.allSatisfy({ $0 == equals }) { return .left(.padding) }
     if value.contains(dollar) { return .left(.dollar) }
     if value.contains(backslash) { return .left(.backslash) }
     if value.contains(hash) { return .left(.hash) }
