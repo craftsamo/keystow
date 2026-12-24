@@ -1,5 +1,4 @@
 import ArgumentParser
-import Foundation
 import KeystowCore
 
 /// `keystow export`, a reveal command: prints what a launch in the current directory would receive from the
@@ -73,10 +72,19 @@ struct ExportCommand: ParsableCommand {
 
   /// One `export NAME='value'` line for each variable. A `'` in a value is written `'\''`.
   static func script(_ variables: [Injection.Variable]) -> String {
-    variables.map { variable in
-      let value = String(decoding: variable.value, as: UTF8.self).replacingOccurrences(of: "'", with: "'\\''")
-      return "export \(variable.name)='\(value)'\n"
-    }.joined()
+    variables.map { "export \($0.name)=\(singleQuoted($0.value))\n" }.joined()
+  }
+
+  /// `value` between single quotes, with each `'` in it written `'\''`. A `'` is found by its byte, as a shell finds
+  /// it: with a combining character after it, it is part of a longer Character to Swift's text, and would be missed.
+  private static func singleQuoted(_ value: [UInt8]) -> String {
+    let quote = UInt8(ascii: "'")
+    var quoted = [quote]
+    for byte in value {
+      if byte == quote { quoted += Array("'\\''".utf8) } else { quoted.append(byte) }
+    }
+    quoted.append(quote)
+    return String(decoding: quoted, as: UTF8.self)
   }
 
   /// The JSON document of format 1: the variables, by name.
