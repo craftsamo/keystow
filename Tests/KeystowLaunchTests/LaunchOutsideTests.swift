@@ -257,7 +257,8 @@ import Testing
     try outside { sandbox, store in
       try inside(sandbox, store)
       let decision = decide("tool", sandbox, store, passedEnvironment.merging([launch: ""]) { $1 })
-      #expect(decision == .run(command: sandbox.bin + "/tool", additions: [], messages: []))
+      #expect(decision.command == sandbox.bin + "/tool")
+      #expect(decision.allAdditionNames.isEmpty && decision.messages.isEmpty)
     }
   }
 

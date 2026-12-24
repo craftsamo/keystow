@@ -25,6 +25,8 @@ final class LaunchSandbox {
   var repo: String { directory + "/repo" }
   /// How often a context asked for the keeper of the store's password.
   var keeperMakes = 0
+  /// How often a context asked for the place of the process.
+  var placeReads = 0
 
   init(directory: String) throws {
     self.directory = directory
@@ -99,15 +101,21 @@ final class LaunchSandbox {
   }
 
   /// The context of a launch of `name`: `environment` is added to `HOME` and a `PATH` of the links, then the real
-  /// commands. The keeper is made from `keeper`; when it is nil, making it fails.
+  /// commands. The command is called with `arguments` by a process at `place`. The keeper is made from `keeper`; when
+  /// it is nil, making it fails.
   func context(
     _ name: String, environment: [String: String] = [:], workingDirectory: String? = nil,
-    knowsItself: Bool = true, keeper: (any StorePasswordKeeper)? = nil
+    arguments: [[UInt8]] = [], place: String = launchPlace, knowsItself: Bool = true,
+    keeper: (any StorePasswordKeeper)? = nil
   ) -> LaunchContext {
     LaunchContext(
       name: name, environment: Environment(["HOME": home, "PATH": "\(shims):\(bin)"].merging(environment) { $1 }),
       workingDirectory: workingDirectory ?? repo,
       ownExecutable: knowsItself ? Paths.resolved(prefix + "/keystow") : nil,
+      place: {
+        self.placeReads += 1
+        return place
+      }, arguments: arguments,
       accountHome: { self.home },
       makeKeeper: {
         self.keeperMakes += 1
@@ -119,6 +127,9 @@ final class LaunchSandbox {
 
 /// The value of an item that a test adds; it is plainly fake.
 let fakeValue = "not-a-real-value-1"
+
+/// The place that the context of a launch gives its process, unless a test changes it.
+let launchPlace = "3"
 
 extension TestStore {
   /// Adds the item `name` holding `text`, with `exposure`.
@@ -158,21 +169,31 @@ extension LaunchDecision {
     if case .refuse(let code, _) = self { code } else { nil }
   }
 
-  /// The variables added, in order, `KEYSTOW_LAUNCH` and `KEYSTOW_PASSED` included.
+  /// The variables added, in order, `KEYSTOW_LAUNCH` and `KEYSTOW_PASSED` included, and `KEYSTOW_STARTED`, which
+  /// every command that runs gets, left out.
   private var addedVariables: [Injection.Variable] {
     guard case .run(_, let additions, _) = self else { return [] }
-    return additions
+    return additions.filter { $0.name != KeystowVariable.started }
+  }
+
+  /// The value of `KEYSTOW_STARTED` as text; nil for a refusal.
+  var started: String? {
+    guard case .run(_, let additions, _) = self else { return nil }
+    let note = additions.first { $0.name == KeystowVariable.started }
+    return note.map { String(decoding: $0.value, as: UTF8.self) }
   }
 
   /// The marks that a launch leaves, which no declaration passes.
   private static let marks = [KeystowVariable.launch, KeystowVariable.passed]
 
-  /// Every variable added, by name, with its value as text, `KEYSTOW_LAUNCH` and `KEYSTOW_PASSED` included.
+  /// Every variable added but `KEYSTOW_STARTED`, by name, with its value as text, `KEYSTOW_LAUNCH` and
+  /// `KEYSTOW_PASSED` included.
   var allAdditions: [String: String] {
     Dictionary(uniqueKeysWithValues: addedVariables.map { ($0.name, String(decoding: $0.value, as: UTF8.self)) })
   }
 
-  /// The names of every variable added, in order, `KEYSTOW_LAUNCH` and `KEYSTOW_PASSED` included.
+  /// The names of every variable added but `KEYSTOW_STARTED`, in order, `KEYSTOW_LAUNCH` and `KEYSTOW_PASSED`
+  /// included.
   var allAdditionNames: [String] { addedVariables.map(\.name) }
 
   /// The variables the declarations pass, by name, with their values as text: ``allAdditions`` without the marks
