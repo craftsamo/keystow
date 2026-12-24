@@ -10,6 +10,7 @@ extension Launch {
     let context = LaunchContext(
       name: name, environment: Environment(entries: entries.map(bytes)),
       workingDirectory: FileManager.default.currentDirectoryPath, ownExecutable: ownExecutablePath(),
+      place: { ProcessPlace.current() }, arguments: launchArguments(),
       accountHome: { FileManager.default.homeDirectoryForCurrentUser.path },
       makeKeeper: { try SecurityToolPasswordKeeper.login() })
     switch decide(context) {
@@ -96,6 +97,11 @@ extension Launch {
     bytes.withUnsafeBufferPointer { buffer in
       buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { strdup($0) }
     }
+  }
+
+  /// What this process was started with after its name, each argument as its bytes.
+  private static func launchArguments() -> [[UInt8]] {
+    (0..<Int(CommandLine.argc)).dropFirst().map { bytes(CommandLine.unsafeArgv[$0]) }
   }
 
   /// This executable's path with every link resolved; nil when it cannot be found.

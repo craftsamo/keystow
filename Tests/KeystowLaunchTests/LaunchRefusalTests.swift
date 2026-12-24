@@ -35,9 +35,9 @@ import Testing
   private func expectSilentRun(
     _ sandbox: LaunchSandbox, _ store: TestStore, environment: [String: String]
   ) {
-    #expect(
-      decide(sandbox, store, environment: environment)
-        == .run(command: sandbox.bin + "/gh", additions: [], messages: []))
+    let decision = decide(sandbox, store, environment: environment)
+    #expect(decision.command == sandbox.bin + "/gh")
+    #expect(decision.allAdditionNames.isEmpty && decision.messages.isEmpty)
   }
 
   /// The environment of a launch that a link in `directory` started: its directory comes first in the path.
@@ -87,11 +87,10 @@ import Testing
     try launch { sandbox, store in
       try sandbox.configure("[commands.other]\n", store: store)
       try sandbox.declare("[settings]\nTHEIRS = \"theirs\"\n")
-      #expect(
-        decide(sandbox, store)
-          == .run(
-            command: sandbox.bin + "/gh", additions: [],
-            messages: ["keystow: gh \(notInConfiguration)"]))
+      let decision = decide(sandbox, store)
+      #expect(decision.command == sandbox.bin + "/gh")
+      #expect(decision.allAdditionNames.isEmpty)
+      #expect(decision.messages == ["keystow: gh \(notInConfiguration)"])
     }
   }
 
@@ -103,9 +102,10 @@ import Testing
       let other = sandbox.directory + "/other"
       try FileManager.default.createDirectory(atPath: other, withIntermediateDirectories: true)
       let environment = inAnotherDirectory ? ["XDG_CONFIG_HOME": other] : [:]
-      #expect(
-        decide(sandbox, store, environment: environment)
-          == .run(command: sandbox.bin + "/gh", additions: [], messages: ["keystow: gh \(notInConfiguration)"]))
+      let decision = decide(sandbox, store, environment: environment)
+      #expect(decision.command == sandbox.bin + "/gh")
+      #expect(decision.allAdditionNames.isEmpty)
+      #expect(decision.messages == ["keystow: gh \(notInConfiguration)"])
     }
   }
 

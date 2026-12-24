@@ -60,16 +60,19 @@ extension LaunchSandbox {
   }
 
   /// Starts the file at `path`, which lies in the sandbox, with `arguments` and `input` on its standard input, and
-  /// waits for it. The process gets ``processEnvironment`` and nothing else. The call traps before it starts anything
-  /// unless the sandbox is a throwaway directory, the file and every variable lie inside it, and the store that its
-  /// configuration names is a throwaway one.
+  /// waits for it. The process gets ``processEnvironment``, with `searchPath` as its `PATH` when one is given, and
+  /// nothing else. The call traps before it starts anything unless the sandbox is a throwaway directory, the file and
+  /// every variable lie inside it, and the store that its configuration names is a throwaway one.
   func start(
-    _ path: String, _ arguments: [String] = [], workingDirectory: String? = nil, input: String = ""
+    _ path: String, _ arguments: [String] = [], workingDirectory: String? = nil, input: String = "",
+    searchPath: String? = nil
   ) throws -> ProcessOutcome {
     let inside = directory + "/"
     precondition(directory.contains(Self.throwawayMark), "a sandbox is a throwaway directory")
     precondition(path.hasPrefix(inside), "only a file of the sandbox is started")
-    for (name, value) in processEnvironment {
+    var environment = processEnvironment
+    if let searchPath { environment["PATH"] = searchPath }
+    for (name, value) in environment {
       precondition(value.split(separator: ":").allSatisfy { $0.hasPrefix(inside) }, "\(name) leaves the sandbox")
     }
     precondition(namesNoStoreOfTheUser, "the configuration names a store that is no throwaway one")
@@ -77,7 +80,7 @@ extension LaunchSandbox {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: path)
     process.arguments = arguments
-    process.environment = processEnvironment
+    process.environment = environment
     process.currentDirectoryURL = URL(fileURLWithPath: workingDirectory ?? repo)
     let (standardInput, output, error) = (Pipe(), Pipe(), Pipe())
     process.standardInput = standardInput

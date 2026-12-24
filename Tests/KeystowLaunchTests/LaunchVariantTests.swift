@@ -111,7 +111,8 @@ import Testing
     try withGhSandbox { sandbox, store in
       try sandbox.configure("[commands.gh]\n", store: store)
       let decision = decide(sandbox, store, [variant: "staging"])
-      #expect(decision == .run(command: sandbox.bin + "/gh", additions: [], messages: []))
+      #expect(decision.command == sandbox.bin + "/gh")
+      #expect(decision.allAdditionNames.isEmpty && decision.messages.isEmpty)
     }
   }
 
@@ -132,9 +133,9 @@ import Testing
       try sandbox.configure("[commands.other]\n", store: store)
       for asked in ["production", "not a name"] {
         let decision = decide(sandbox, store, [variant: asked])
-        #expect(
-          decision == .run(command: sandbox.bin + "/gh", additions: [], messages: ["keystow: gh \(notInConfiguration)"])
-        )
+        #expect(decision.command == sandbox.bin + "/gh")
+        #expect(decision.allAdditionNames.isEmpty)
+        #expect(decision.messages == ["keystow: gh \(notInConfiguration)"])
       }
     }
   }

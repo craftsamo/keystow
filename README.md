@@ -89,6 +89,8 @@ not-a-real-token
 
 The `printenv` that ran is the real one. keystow started it with `API_TOKEN` added to its environment, and passed its arguments on as they were.
 
+A version manager such as pyenv, rbenv, asdf, aqua or mise has a directory of its own in `PATH`. keystow's goes before it, so in the profile the line above comes after those that set up the version manager. A command that both know is then started by keystow and picked by the version manager, and where that has no version of it, the next one in `PATH` runs.
+
 ### A repository that declares its secrets
 
 A repository says in a `keystow.toml` at its root what the commands launched in it receive.
