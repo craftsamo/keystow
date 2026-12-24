@@ -55,6 +55,18 @@ import Testing
     }
   }
 
+  // An empty working directory is none, as for a process whose directory was removed.
+  @Test func readsNoRelativeFileFromTheRootDirectoryWithoutAWorkingDirectory() throws {
+    try sandbox { store, directory in
+      let path = try dotenv("A=abc123\n", in: directory)
+      let relative = String(path.dropFirst())
+      let result = run(["import", relative, "f"], store: store, workingDirectory: "")
+      #expect(result.code == 4)
+      #expect(result.error.hasPrefix("keystow: \(relative): "))
+      #expect(value("f/A", in: store).code == 4)
+    }
+  }
+
   @Test func namesTheLinesLeftOutStoresTheRestAndExitsWithSix() throws {
     try sandbox { store, directory in
       let path = try dotenv("A=abc123\nB=$x\nC=\nnot a line\nD='d'\n", in: directory)

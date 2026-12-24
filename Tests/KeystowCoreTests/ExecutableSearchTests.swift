@@ -110,6 +110,19 @@ import Testing
     #expect(ExecutableSearch.absolute("bin:.:/abs", from: "/work/") == "/work/bin:/work:/abs")
   }
 
+  // An empty working directory is none, as for a process whose directory was removed.
+  @Test(arguments: [("bin:.:/abs:./x", "/abs"), ("/a::/b:", "/a:/b"), ("bin", "")])
+  func leavesEachRelativeEntryOutWithoutAWorkingDirectory(_ path: String, _ expected: String) {
+    #expect(ExecutableSearch.absolute(path, from: "") == expected)
+  }
+
+  @Test func findsNothingUnderTheRootDirectoryWithoutAWorkingDirectory() {
+    #expect(ExecutableSearch.file(for: "echo", inPath: "bin", from: "") == nil)
+    #expect(ExecutableSearch.file(for: "bin/echo", inPath: "/bin", from: "") == nil)
+    #expect(ExecutableSearch.file(for: "echo", inPath: "bin:/bin", from: "") == "/bin/echo")
+    #expect(ExecutableSearch.file(for: "/bin/echo", inPath: "", from: "") == "/bin/echo")
+  }
+
   @Test func aCommandWithoutASlashIsSearchedForInThePathFromTheWorkingDirectory() throws {
     try withTemporaryDirectory { base in
       let tool = try makeTool(base, in: "one")

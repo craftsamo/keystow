@@ -129,6 +129,24 @@ import Testing
     }
   }
 
+  // `bin` would lead to the `echo` of the system from the root directory.
+  @Test func findsNothingThroughARelativeEntryOfThePathInADirectoryThatWasRemoved() throws {
+    try launched { sandbox, store in
+      try sandbox.configure("[commands.echo]\n", store: store)
+      try sandbox.linkBuilt("echo")
+      let script = sandbox.directory + "/from-a-removed-directory"
+      let gone = sandbox.directory + "/gone"
+      let text =
+        "#!/bin/sh\n/bin/mkdir '\(gone)' && cd '\(gone)' && /bin/rmdir '\(gone)' || exit 1\n"
+        + "PATH=bin exec '\(sandbox.shims)/echo' found\n"
+      try sandbox.writeExecutable(text, to: script)
+      let outcome = try sandbox.start(script)
+      #expect(outcome.status == 127)
+      #expect(outcome.error == "keystow: echo: command not found\n")
+      #expect(outcome.output.isEmpty)
+    }
+  }
+
   @Test func refusesWithCannotRunWhenTheRealCommandIsNoProgram() throws {
     try launched { sandbox, store in
       try sandbox.configure("[commands.broken]\n", store: store)
