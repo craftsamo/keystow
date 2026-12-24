@@ -55,9 +55,10 @@ struct MoveTarget: Equatable {
 }
 
 /// Renames what `target` names in the store of `context`, and rewrites every reference to a moved item (decision
-/// 0003). It writes to no stream. Every name is checked before anything changes. It returns the notice about items
-/// that this version cannot read, when there is one. A failure after a rename throws `PartialFailure`; a failure
-/// before any rename throws its own error.
+/// 0003). It writes to no stream. Every name is checked before anything changes, and a reference is rewritten only
+/// while its item has the document that it was read with. It returns the notice about items that this version cannot
+/// read, when there is one. A failure after a rename throws `PartialFailure`; a failure before any rename throws its
+/// own error.
 func move(_ target: MoveTarget, in context: Context) throws -> [Notice] {
   let store = try context.makeStore()
   let items = try store.items()
@@ -79,7 +80,7 @@ func move(_ target: MoveTarget, in context: Context) throws -> [Notice] {
         continue
       }
       if let changed = document.renamingReferences({ newNames[$0] }) {
-        try store.update(item.name, document: changed)
+        try store.update(item.name, document: changed, expecting: document)
         rewritten.append(.referencesRewritten(in: item.name))
       }
     }

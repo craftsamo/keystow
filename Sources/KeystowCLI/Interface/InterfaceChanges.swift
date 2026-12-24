@@ -50,7 +50,8 @@ extension InterfaceEffect {
     case .store(let name, let changes, let replace, let value):
       return (
         { context in
-          let prepared = try PreparedSet.prepare(name, changes: changes, replace: replace, in: context)
+          let prepared = try PreparedSet.prepare(
+            name, changes: changes, for: replace ? .existing : .new, in: context)
           return .stored(name, replace: replace, notices: try prepared.write(try value.secretValue()))
         }, value
       )

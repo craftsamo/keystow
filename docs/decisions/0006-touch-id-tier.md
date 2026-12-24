@@ -1,6 +1,6 @@
 # The Touch ID tier
 
-Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). The tag of the Mac's stanza, what keystow checks before it asks, the checks of keystow's own code and of keystow itself, how an item is protected, what `keystow rekey`, `keystow recover` and `keystow run` do and what a backup holds of the tier were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18). The copy of a protected value from the interface of [decision 0008](0008-terminal-interface.md) was added on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76). That a store that has lost its password is given no keys was added on 2026-12-24 in [#89](https://github.com/craftsamo/keystow/issues/89).
+Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). The tag of the Mac's stanza, what keystow checks before it asks, the checks of keystow's own code and of keystow itself, how an item is protected, what `keystow rekey`, `keystow recover` and `keystow run` do and what a backup holds of the tier were added on 2026-12-11 in [#18](https://github.com/craftsamo/keystow/issues/18). The copy of a protected value from the interface of [decision 0008](0008-terminal-interface.md) was added on 2026-12-16 in [#76](https://github.com/craftsamo/keystow/issues/76). That a store that has lost its password is given no keys was added on 2026-12-24 in [#89](https://github.com/craftsamo/keystow/issues/89), and that a value is sealed to the keys of the moment it is stored on the same day in [#92](https://github.com/craftsamo/keystow/issues/92).
 
 ## Decision
 
@@ -43,7 +43,7 @@ Settled on 2026-12-10 in [#13](https://github.com/craftsamo/keystow/issues/13). 
 ### Protecting an item
 
 - **`--exposure protected`**, on `set` and on `edit`, protects an item: `set` stores its value sealed, and `edit` seals the value that the item has. `set --replace` and `import --replace` seal the new value of a protected item.
-- **A store that cannot seal takes no protected value.** Without a recovery key the command exits with 7 and names `keystow rekey`. With keys that are not this Mac's own it names `keystow recover`, since this Mac could not open what it sealed. It refuses before it asks for a value or writes anything.
+- **A store that cannot seal takes no protected value.** Without a recovery key the command exits with 7 and names `keystow rekey`. With keys that are not this Mac's own it names `keystow recover`, since this Mac could not open what it sealed. It refuses before it asks for a value or writes anything. The value is sealed to the keys and the recovery key that the store has when it is stored, which `rekey` may have replaced while the command waited for it.
 - **Taking the protection off** is `edit` with another exposure. The value is opened, after a dialog that says that the protection is taken off the item, and stored unsealed. `set --replace` with another exposure stores the new value unsealed and opens nothing, so it asks for nothing.
 - **`check` reports each protected item that this Mac's keys do not open**, as far as that shows without a dialog: the store has no record of keys, or one that this version cannot read, its keys are not this Mac's own, the item is sealed to other keys, or what it holds is no sealed value.
 

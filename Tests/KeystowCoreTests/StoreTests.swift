@@ -218,6 +218,122 @@ import Testing
     }
   }
 
+  @Test func changesAnItemThatIsStillWhatWasExpected() throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      try store.add(name, value: value, document: document)
+      let changed = ItemDocument(exposure: .explicit, fields: document.fields)
+      let rotated = try SecretValue(Array("rotated".utf8))
+      try store.update(name, document: changed, expecting: document)
+      try store.update(name, value: rotated, expecting: changed, holding: value)
+      let held = try testStore.open().reveal(name)
+      #expect(held.document == changed && held.value == rotated)
+    }
+  }
+
+  @Test(arguments: [false, true])
+  func leavesAnItemWhoseDocumentIsNotTheExpectedOne(withValue: Bool) throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      try store.add(name, value: value, document: document)
+      let other = ItemDocument(exposure: .explicit)
+      let rotated = try SecretValue(Array("rotated".utf8))
+      let held: SecretValue? = withValue ? value : nil
+      #expect(throws: KeystowError.itemChanged(name)) {
+        try store.update(name, value: rotated, document: other, expecting: other, holding: held)
+      }
+      let now = try testStore.open().reveal(name)
+      #expect(now.document == document && now.value == value)
+    }
+  }
+
+  @Test func leavesAnItemThatHoldsAnotherValueThanTheExpectedOne() throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      try store.add(name, value: value, document: document)
+      let other = try SecretValue(Array("another".utf8))
+      let changed = ItemDocument(exposure: .explicit)
+      #expect(throws: KeystowError.itemChanged(name)) {
+        try store.update(name, value: other, document: changed, expecting: document, holding: other)
+      }
+      let now = try testStore.open().reveal(name)
+      #expect(now.document == document && now.value == value)
+    }
+  }
+
+  @Test func leavesAnItemThatHoldsWhatNoValueCanBe() throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      try store.add(name, value: value, document: document)
+      let keychain = try #require(try store.keychain())
+      let written: [String: Any] = [kSecValueData as String: Data([0])]
+      #expect(SecItemUpdate(store.itemQuery(name, keychain) as CFDictionary, written as CFDictionary) == errSecSuccess)
+      let before = try rawItem(of: name, in: testStore)
+      #expect(throws: KeystowError.itemChanged(name)) {
+        try store.update(name, value: value, expecting: document, holding: value)
+      }
+      #expect(try rawItem(of: name, in: testStore) == before)
+    }
+  }
+
+  @Test(arguments: [false, true])
+  func makesNothingOfAnItemThatIsGone(withValue: Bool) throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      try store.add(name, value: value, document: document)
+      try testStore.open().remove(name)
+      let held: SecretValue? = withValue ? value : nil
+      #expect(throws: KeystowError.itemChanged(name)) {
+        try store.update(name, value: value, expecting: document, holding: held)
+      }
+      #expect(try testStore.open().items().isEmpty)
+    }
+  }
+
+  @Test func makesNothingOfAnItemWhoseStoreLostItsFile() throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      try store.add(name, value: value, document: document)
+      testStore.removeFile()
+      #expect(throws: KeystowError.itemChanged(name)) {
+        try store.update(name, value: value, expecting: document)
+      }
+      #expect(!FileManager.default.fileExists(atPath: testStore.path))
+    }
+  }
+
+  @Test(arguments: [false, true])
+  func leavesAnItemThatBecameOneOfALaterFormat(withValue: Bool) throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      try store.add(name, value: value, document: document)
+      try store.remove(name)
+      try testStore.addItemOfALaterFormat(name.rawValue)
+      let before = try rawItem(of: name, in: testStore)
+      let held: SecretValue? = withValue ? value : nil
+      let rotated = try SecretValue(Array("rotated".utf8))
+      #expect(throws: KeystowError.itemChanged(name)) {
+        try store.update(name, value: rotated, document: document, expecting: document, holding: held)
+      }
+      #expect(try rawItem(of: name, in: testStore) == before)
+    }
+  }
+
+  /// The document and the data of the item `name` as the keychain holds them, whether this version reads them or not.
+  private func rawItem(of name: ItemName, in testStore: TestStore) throws -> [Data] {
+    let store = try testStore.open()
+    let keychain = try #require(try store.keychain())
+    var query = store.itemQuery(name, keychain)
+    query[kSecReturnAttributes as String] = true
+    query[kSecReturnData as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    var result: CFTypeRef?
+    #expect(SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess)
+    let found = try #require(result as? [String: Any])
+    let document = try #require(found[kSecAttrGeneric as String] as? Data)
+    return [document, try #require(found[kSecValueData as String] as? Data)]
+  }
+
   @Test func listsAnItemOfALaterFormatButRefusesToReadItsValue() throws {
     try withTestStore { testStore in
       let store = try testStore.open()

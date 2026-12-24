@@ -70,9 +70,9 @@ struct ItemsToWrite {
     }
   }
 
-  /// Writes `record` when there is one, and then `entries` in order: a name that is taken is updated and any other
-  /// is added, with the default document when the entry has none. A failure after the first write lists what was
-  /// stored.
+  /// Writes `record` when there is one, and then `entries` in order: a name that is taken is updated, only while its
+  /// item has the document that `existing` holds for it, and any other is added, with the default document when the
+  /// entry has none. A failure after the first write lists what was stored.
   private static func writeInOrder(
     _ entries: [Entry], after record: ProtectionRecord?, existing: [ItemName: StoredItem], to store: Store,
     _ context: Context
@@ -84,8 +84,8 @@ struct ItemsToWrite {
         stored.append(recordStored)
       }
       for entry in entries {
-        if existing[entry.name] != nil {
-          try store.update(entry.name, value: entry.value, document: entry.document)
+        if let item = existing[entry.name] {
+          try store.update(entry.name, value: entry.value, document: entry.document, expecting: item.document)
         } else {
           let document = entry.document ?? ItemDocument(exposure: .default(for: nil))
           try store.add(entry.name, value: entry.value, document: document)

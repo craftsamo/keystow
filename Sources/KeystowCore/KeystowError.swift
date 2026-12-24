@@ -99,6 +99,8 @@ public enum KeystowError: Error, Equatable, Sendable {
   case recoveryKeyRefused(reason: String)
   /// The store's record of its keys or its protected items changed while a command that replaces them ran.
   case tierChanged
+  /// The item changed between the read that a command settled its write by and that write.
+  case itemChanged(ItemName)
   /// The recovery key that was typed does not open the item.
   case notOpenedByRecoveryKey(ItemName)
   /// A backup's protected items are sealed to another recovery key than the store's.
@@ -120,7 +122,7 @@ public enum KeystowError: Error, Equatable, Sendable {
     case .requiredMissing: 10
     case .notOpened, .notOpenedByRecoveryKey: 11
     case .keychain, .notVerified, .promptUnavailable, .openFailed, .unreadableFile, .ownFileFailed, .noKeystowInPath,
-      .keysRecordNotVerified, .terminalNeeded, .clipboardUnavailable, .tierChanged:
+      .keysRecordNotVerified, .terminalNeeded, .clipboardUnavailable, .tierChanged, .itemChanged:
       1
     }
   }
@@ -225,6 +227,8 @@ public enum KeystowError: Error, Equatable, Sendable {
       "the recovery key \(reason)"
     case .tierChanged:
       "the store's keys or its protected items changed meanwhile, so nothing is changed"
+    case .itemChanged(let name):
+      "\(name): the item changed meanwhile, so it is left as it is"
     case .notOpenedByRecoveryKey(let name):
       "\(name): the recovery key does not open the item"
     case .otherRecoveryKey:

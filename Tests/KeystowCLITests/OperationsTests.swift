@@ -128,7 +128,7 @@ import Testing
       stored("a", in: store)
       let name = try ItemName("a")
       #expect(throws: KeystowError.alreadyExists(name)) {
-        try PreparedSet.prepare(name, changes: try changes(["note=x"]), replace: false, in: testContext(store: store))
+        try PreparedSet.prepare(name, changes: try changes(["note=x"]), for: .new, in: testContext(store: store))
       }
       let opened = try store.open()
       #expect(try opened.value(of: name) == value(token))
@@ -140,7 +140,7 @@ import Testing
     try withTestStore { store throws in
       #expect(throws: KeystowError.self) {
         try PreparedSet.prepare(
-          try ItemName("a"), changes: try changes(exposure: "protected"), replace: false,
+          try ItemName("a"), changes: try changes(exposure: "protected"), for: .new,
           in: testContext(store: store))
       }
       #expect(!FileManager.default.fileExists(atPath: store.path))
@@ -153,13 +153,13 @@ import Testing
       let context = testContext(store: store)
       let name = try ItemName("a")
       let missing = try PreparedSet.prepare(
-        name, changes: try changes(references: ["account=me/email", "backup=me/gone"]), replace: false, in: context
+        name, changes: try changes(references: ["account=me/email", "backup=me/gone"]), for: .new, in: context
       ).write(try value("made-up"))
       #expect(
         missing == [.missingReference(item: name, field: try FieldKey("backup"), target: try ItemName("me/gone"))])
       #expect(try store.open().value(of: name) == value("made-up"))
       let none = try PreparedSet.prepare(
-        try ItemName("b"), changes: try changes(references: ["account=me/email"]), replace: false, in: context
+        try ItemName("b"), changes: try changes(references: ["account=me/email"]), for: .new, in: context
       ).write(try value("made-up"))
       #expect(none.isEmpty)
     }
@@ -169,7 +169,7 @@ import Testing
     try withTestStore { store throws in
       stored("a", ["note=kept"], in: store)
       let name = try ItemName("a")
-      let notices = try PreparedSet.prepare(name, changes: try changes(), replace: true, in: testContext(store: store))
+      let notices = try PreparedSet.prepare(name, changes: try changes(), for: .either, in: testContext(store: store))
         .write(try value("rotated"))
       #expect(notices.isEmpty)
       let (document, held) = try store.open().reveal(name)
@@ -184,7 +184,7 @@ import Testing
       try setUpTier(of: store, keys: keys)
       let name = try ItemName("a")
       let prepared = try PreparedSet.prepare(
-        name, changes: try changes(exposure: "protected"), replace: false, in: testContext(store: store, keys: keys))
+        name, changes: try changes(exposure: "protected"), for: .new, in: testContext(store: store, keys: keys))
       #expect(throws: KeystowError.notFound(name)) { try store.open().item(name) }
       #expect(try prepared.write(try value("made-up")).isEmpty)
       let (document, held) = try store.open().reveal(name)
