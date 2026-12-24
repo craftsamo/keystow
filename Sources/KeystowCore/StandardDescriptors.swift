@@ -29,8 +29,7 @@ public enum StandardDescriptors {
           written += count
         } else if count < 0, errno == EAGAIN {
           // Another program that shares the open file may have made it non-blocking.
-          var waiting = pollfd(fd: descriptor, events: Int16(POLLOUT), revents: 0)
-          _ = poll(&waiting, 1, -1)
+          if DescriptorWait.wait(writing: [descriptor], milliseconds: -1) == .failed { return false }
         } else if count == 0 || errno != EINTR {
           return false
         }

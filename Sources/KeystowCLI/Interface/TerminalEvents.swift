@@ -24,8 +24,8 @@ enum TerminalEvent: Equatable, Sendable {
 
 /// Installs handlers for SIGWINCH, SIGTSTP, SIGCONT, SIGHUP, SIGTERM, SIGINT and SIGQUIT that only set the signal's flag
 /// and write a byte to a pipe, as a handler may, and waits on the terminal, that pipe and a wake-up pipe with
-/// `poll(2)`. The flag is what says that a signal came, so that none is lost when the pipe is full. The loop of the
-/// interface does what the signals ask, so that it can clear the clipboard first, which a handler may not.
+/// `DescriptorWait`. The flag is what says that a signal came, so that none is lost when the pipe is full. The loop of
+/// the interface does what the signals ask, so that it can clear the clipboard first, which a handler may not.
 ///
 /// Only one `TerminalEvents` may be live, from `init` to `release()`, because the handlers are the process's: a second
 /// one stops the program with a precondition failure.
@@ -126,28 +126,24 @@ final class TerminalEvents: @unchecked Sendable {
   /// wait does not shorten it.
   func next(timeout: Duration?) -> TerminalEvent {
     let deadline = timeout.map { ContinuousClock.now + $0 }
-    var waiting = [
-      pollfd(fd: signalsRead, events: Int16(POLLIN), revents: 0),
-      pollfd(fd: wakeRead, events: Int16(POLLIN), revents: 0),
-      pollfd(fd: input, events: Int16(POLLIN), revents: 0),
-    ]
+    let waiting: [Int32] = [signalsRead, wakeRead, input]
     while true {
       if let event = takePendingSignal() { return event }
-      let ready = poll(&waiting, nfds_t(waiting.count), PollTimeout.milliseconds(until: deadline))
-      if ready < 0 {
-        if errno == EINTR || errno == EAGAIN { continue }
-        return .end(signal: SIGHUP)
+      switch DescriptorWait.wait(reading: waiting, milliseconds: PollTimeout.milliseconds(until: deadline)) {
+      case .interrupted: continue
+      case .failed: return .end(signal: SIGHUP)
+      case .timedOut: return .timeout
+      case .ready(let ready):
+        if ready.contains(signalsRead) {
+          drainSignalPipe()
+          continue
+        }
+        if ready.contains(wakeRead) {
+          drainWakeUps()
+          return .wakeUp
+        }
+        if ready.contains(input), let event = readInput() { return event }
       }
-      if ready == 0 { return .timeout }
-      if waiting[0].revents & Int16(POLLIN) != 0 {
-        drainSignalPipe()
-        continue
-      }
-      if waiting[1].revents & Int16(POLLIN) != 0 {
-        drainWakeUps()
-        return .wakeUp
-      }
-      if waiting[2].revents != 0, let event = readInput() { return event }
     }
   }
 
