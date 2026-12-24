@@ -1,11 +1,12 @@
 import Foundation
 import KeystowTestSupport
+import Security
 import Testing
 
 @testable import KeystowCore
 
-/// `ProtectionRecord` as bytes, and where the store keeps it. Every store lives in a throwaway directory, and what
-/// stands for keys of the Secure Enclave is made-up bytes: a record only carries them.
+/// `ProtectionRecord` and `RecoveryReplacement` as bytes, and where the store keeps them. Every store lives in a
+/// throwaway directory, and what stands for keys of the Secure Enclave is made-up bytes: a record only carries them.
 @Suite struct ProtectionRecordTests {
   /// A record whose key representations are made-up bytes, and whose recovery key is made for the test.
   private func record(_ seed: UInt8 = 1) throws -> ProtectionRecord {
@@ -145,6 +146,131 @@ import Testing
       let record = try record()
       try testStore.open().setProtectionRecord(record)
       #expect(try testStore.open().protectionRecord() == record)
+    }
+  }
+
+  private func replacement() throws -> RecoveryReplacement {
+    RecoveryReplacement(recovery: try RecoveryKey().recipient)
+  }
+
+  /// Puts `bytes` where the store keeps its note of a replacement, which it must have.
+  private func overwriteNote(_ bytes: [UInt8], in store: Store) throws {
+    let keychain = try #require(try store.keychain())
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Store.protectionService,
+      kSecAttrAccount as String: Store.replacementAccount, kSecMatchSearchList as String: [keychain],
+    ]
+    let changes: [String: Any] = [kSecValueData as String: Data(bytes)]
+    #expect(SecItemUpdate(query as CFDictionary, changes as CFDictionary) == errSecSuccess)
+  }
+
+  @Test func writesAReplacementAsItsFormatAndThePublicHalfOfTheNewKey() throws {
+    let replacement = try replacement()
+    let encoded = String(decoding: replacement.encoded(), as: UTF8.self)
+    #expect(encoded == #"{"recovery":"\#(replacement.recovery.text)","v":1}"#)
+    #expect(RecoveryReplacement(decoding: replacement.encoded()) == replacement)
+  }
+
+  @Test func doesNotReadAReplacementThatThisVersionDoesNotKnow() throws {
+    let replacement = try replacement()
+    let good: [String: Any] = ["v": 1, "recovery": replacement.recovery.text]
+    let edits: [(inout [String: Any]) -> Void] = [
+      { $0["v"] = 2 },
+      { $0["v"] = "1" },
+      { $0["v"] = 1.5 },
+      { $0["v"] = true },
+      { $0["v"] = nil },
+      { $0["more"] = "x" },
+      { $0["recovery"] = "age1pq1qqqq" },
+      { $0["recovery"] = 7 },
+      { $0["recovery"] = nil },
+    ]
+    for edit in edits {
+      var changed = good
+      edit(&changed)
+      #expect(RecoveryReplacement(decoding: try bytes(changed)) == nil)
+    }
+    #expect(RecoveryReplacement(decoding: []) == nil)
+    #expect(RecoveryReplacement(decoding: Array("[]".utf8)) == nil)
+    #expect(RecoveryReplacement(decoding: try bytes(good)) == replacement)
+  }
+
+  @Test func keepsTheNoteOfAReplacementUntilItIsEnded() throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      // A store that does not exist has no note, and neither reading nor ending one makes the store.
+      #expect(try store.recoveryReplacement() == nil && store.unfinishedReplacement() == nil)
+      try store.endRecoveryReplacement()
+      #expect(!store.exists)
+
+      let first = try replacement()
+      try store.beginRecoveryReplacement(first)
+      #expect(try testStore.open().recoveryReplacement() == first)
+      let second = try replacement()
+      try store.beginRecoveryReplacement(second)
+      testStore.lock()
+      #expect(try testStore.open().recoveryReplacement() == second)
+      try store.endRecoveryReplacement()
+      #expect(try testStore.open().recoveryReplacement() == nil)
+      try store.endRecoveryReplacement()
+      #expect(try store.recoveryReplacement() == nil)
+    }
+  }
+
+  @Test func keepsTheNoteBesideTheRecordAndTheItemsAndInNoListing() throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      let record = try record()
+      try store.setProtectionRecord(record)
+      let name = try ItemName("replacement")
+      let value = try SecretValue(Array("not-a-real-value".utf8))
+      try store.add(name, value: value, document: ItemDocument(exposure: .inject))
+
+      try store.beginRecoveryReplacement(try replacement())
+      #expect(try store.items().map(\.name) == [name])
+      #expect(try store.protectionRecord() == record)
+      #expect(try store.value(of: name) == value)
+      try store.endRecoveryReplacement()
+      #expect(try store.protectionRecord() == record)
+      #expect(try store.value(of: name) == value)
+    }
+  }
+
+  @Test func refusesANoteThatThisVersionCannotReadAndReplacesOrEndsIt() throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      try store.beginRecoveryReplacement(try replacement())
+      try overwriteNote(Array(#"{"v":2}"#.utf8), in: store)
+      #expect(throws: KeystowError.keysRecordUnreadable) { try testStore.open().recoveryReplacement() }
+      #expect(throws: KeystowError.keysRecordUnreadable) { try testStore.open().unfinishedReplacement() }
+      let next = try replacement()
+      try store.beginRecoveryReplacement(next)
+      #expect(try store.recoveryReplacement() == next)
+      try overwriteNote(Array("not a note".utf8), in: store)
+      try store.endRecoveryReplacement()
+      #expect(try store.recoveryReplacement() == nil)
+    }
+  }
+
+  @Test func countsAReplacementAsUnfinishedUntilTheRecordNamesItsKey() throws {
+    try withTestStore { testStore in
+      let store = try testStore.open()
+      let replacement = try replacement()
+      try store.beginRecoveryReplacement(replacement)
+      #expect(try store.unfinishedReplacement() == replacement)
+      var record = try record()
+      try store.setProtectionRecord(record)
+      #expect(try store.unfinishedReplacement() == replacement)
+      record.recovery = replacement.recovery
+      try store.setProtectionRecord(record)
+      #expect(try store.unfinishedReplacement() == nil)
+      #expect(try store.recoveryReplacement() == replacement)
+
+      // What a record that cannot be read names is unknown, which matters only where there is a note.
+      try testStore.writeKeysRecord(Array(#"{"v":2}"#.utf8))
+      #expect(throws: KeystowError.keysRecordUnreadable) { try testStore.open().unfinishedReplacement() }
+      try store.endRecoveryReplacement()
+      #expect(try testStore.open().unfinishedReplacement() == nil)
     }
   }
 }

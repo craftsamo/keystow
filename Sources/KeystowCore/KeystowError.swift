@@ -71,9 +71,10 @@ public enum KeystowError: Error, Equatable, Sendable {
   case passphraseRefused(reason: String)
   /// The passphrase does not open the backup that `restore` was given.
   case notOpened(path: String)
-  /// The store's record of its keys is in a format this version cannot read.
+  /// The store's record of its keys, or its note of a replacement of the recovery key, is in a format this version
+  /// cannot read.
   case keysRecordUnreadable
-  /// The store's record of its keys did not read back as written.
+  /// The store's record of its keys, or its note of a replacement, did not read back as written or removed.
   case keysRecordNotVerified
   /// A value is to be protected in a store that has no recovery key yet.
   case noRecoveryKey
