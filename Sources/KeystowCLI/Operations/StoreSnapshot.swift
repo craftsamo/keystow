@@ -4,6 +4,7 @@ import KeystowCore
 enum StoreProblem {
   case storeUnavailable(reason: String)
   case passwordLost(path: String)
+  case rekeyUnfinished
   case missingReference(item: ItemName, field: FieldKey, target: ItemName)
   case expired(item: ItemName, expires: String)
   case unreadable(item: ItemName)
@@ -13,6 +14,7 @@ enum StoreProblem {
     switch self {
     case .storeUnavailable: ["kind": "store-unavailable"]
     case .passwordLost: ["kind": "password-lost"]
+    case .rekeyUnfinished: ["kind": "rekey-unfinished"]
     case .missingReference(let item, let field, let target):
       ["kind": "missing-reference", "item": item.rawValue, "field": field.rawValue, "target": target.rawValue]
     case .expired(let item, let expires): ["kind": "expired", "item": item.rawValue, "expires": expires]
@@ -25,6 +27,7 @@ enum StoreProblem {
     switch self {
     case .storeUnavailable(let reason): "problem: \(reason)"
     case .passwordLost(let path): "problem: \(KeystowError.passwordLost(path: path).message)"
+    case .rekeyUnfinished: "problem: \(Self.cutShort)"
     case .missingReference(let item, let field, let target):
       "problem: \(item): field \(field) refers to \(target), which does not exist"
     case .expired(let item, let expires): "problem: \(item): expired on \(expires)"
@@ -32,6 +35,11 @@ enum StoreProblem {
     case .unopenable(let item, let why): "problem: \(item): this Mac's keys do not open it: \(Self.describe(why))"
     }
   }
+
+  /// What the line says of a replacement of the recovery key that was cut short.
+  private static let cutShort =
+    "a replacement of the recovery key was cut short, so some protected items may need the new key and others the one "
+    + "before: keystow rekey --existing finishes it with the new key, or keystow recover with both; keep both until then"
 
   /// Why this Mac's keys do not open a protected item, in words.
   private static func describe(_ why: Protection.Unopenable) -> String {
@@ -66,7 +74,8 @@ enum StoreProblem {
 }
 
 /// The store as `check` finds it: its path, whether it opened, every item in it, and every problem, first that an open
-/// store has lost its password. It writes to no stream and asks for no Touch ID (decision 0003).
+/// store has lost its password, then that a replacement of its recovery key was cut short. It writes to no stream and
+/// asks for no Touch ID (decision 0003).
 struct StoreSnapshot {
   /// Whether the store is there, and whether it opened.
   enum State: String {
@@ -93,15 +102,26 @@ struct StoreSnapshot {
       }
       let items = try store.items()
       let unopenable = try context.protection(of: store).unopenable(among: items)
-      let lost: [StoreProblem] = try store.hasLostItsPassword() ? [.passwordLost(path: path)] : []
+      var ofTheStore: [StoreProblem] = try store.hasLostItsPassword() ? [.passwordLost(path: path)] : []
+      if try hasUnfinishedReplacement(store) { ofTheStore.append(.rekeyUnfinished) }
       return StoreSnapshot(
         path: path, state: .unlocked, items: items,
-        problems: lost + StoreProblem.found(in: items, unopenable: unopenable, today: today()))
+        problems: ofTheStore + StoreProblem.found(in: items, unopenable: unopenable, today: today()))
     } catch let error as KeystowError {
       // A store that cannot be opened is the problem check reports, not a failure of check.
       guard case .storeUnavailable = error else { throw error }
       return StoreSnapshot(
         path: path, state: .unavailable, items: [], problems: [.storeUnavailable(reason: error.message)])
+    }
+  }
+
+  /// Whether a replacement of the store's recovery key was cut short. A note or a record that this version cannot read
+  /// beside a note leaves it unknown that the replacement was done, so it counts as cut short.
+  private static func hasUnfinishedReplacement(_ store: Store) throws -> Bool {
+    do {
+      return try store.unfinishedReplacement() != nil
+    } catch KeystowError.keysRecordUnreadable {
+      return true
     }
   }
 }
