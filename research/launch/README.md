@@ -53,3 +53,12 @@ On a Mac with Xcode, whose Swift builds the package:
 research/launch/measure.zsh        # 1,000 starts of each case
 research/launch/measure.zsh 200    # or as many as given
 ```
+
+## What an environment that changes costs
+
+`environment.zsh` shows why a launch leaves the environment of a command the same from one start to the next. SwiftPM keeps what it read of a package's manifest under a key that the whole environment goes into. The program builds keystow's own package in a throwaway directory, and then times `swift package describe` and `swift build` with nothing to do, with a variable that has the same value in every start and with one that has another each time. Nothing of keystow is started.
+
+```sh
+research/launch/environment.zsh       # 10 starts of each
+research/launch/environment.zsh 30    # or as many as given
+```
